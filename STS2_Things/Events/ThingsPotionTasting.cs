@@ -66,7 +66,9 @@ public sealed class ThingsPotionTasting : ThingsEventModel
         });
         // Roll once and keep results hidden until the native reward screen.
         // Returning from the payment menu cannot reroll the reward.
-        _rolledPotions ??= PotionFactory.CreateRandomPotionsOutOfCombat(EventOwner, 2, Rng, foreignModPotions).ToArray();
+        _rolledPotions ??= PotionFactory.CreateRandomPotionsOutOfCombat(EventOwner, 2, Rng, foreignModPotions)
+            .Where(static potion => potion != null)
+            .ToArray();
         _previousPotionPermission = PlayerCanModifyPotions;
         _permissionCaptured = true;
         PlayerCanModifyPotions = false;

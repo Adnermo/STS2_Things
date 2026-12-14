@@ -441,8 +441,8 @@ public sealed class ThingsBitterQuarrel : ThingsEventModel
             int bonusGold = isHive ? HiveUnderdogBonusGold : OvergrowthUnderdogBonusGold;
             extraRewards.Add(new GoldReward(bonusGold, bonusGold, player));
 
-            PotionModel potion = PotionFactory.CreateRandomPotionOutOfCombat(player, Rng).ToMutable();
-            if (Hook.ShouldProcurePotion(runState, player.Creature.CombatState, potion, player))
+            PotionModel? potion = ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(player, Rng)?.ToMutable();
+            if (potion != null && Hook.ShouldProcurePotion(runState, player.Creature.CombatState, potion, player))
                 extraRewards.Add(new PotionReward(potion, player));
             else
                 extraRewards.Add(new GoldReward(PotionBlockedFallbackGold, PotionBlockedFallbackGold, player));

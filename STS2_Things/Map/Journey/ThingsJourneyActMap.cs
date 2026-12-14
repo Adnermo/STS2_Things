@@ -31,7 +31,7 @@ public sealed class ThingsJourneyActMap : ActMap
 
     private static readonly Dictionary<MapPointType, int> LowestRowByPointType = new()
     {
-        [MapPointType.RestSite] = 5,
+        [MapPointType.RestSite] = 4,
         [MapPointType.Elite] = 6
     };
 
@@ -58,6 +58,7 @@ public sealed class ThingsJourneyActMap : ActMap
     private readonly int _mapLength;
     private readonly int _topRow;
     private readonly int _midTreasureRow;
+    private readonly int _lateTreasureRow;
     private readonly Rng _rng;
     private readonly bool _railOnLeft;
     private readonly int _entryEdgeSide;
@@ -97,6 +98,7 @@ public sealed class ThingsJourneyActMap : ActMap
         _mapLength = Math.Max(RailwayStartRow + 10, actModel.GetNumberOfRooms(isMultiplayer) + 1);
         _topRow = _mapLength - 1;
         _midTreasureRow = _mapLength - 7;
+        _lateTreasureRow = _topRow - 1;
         ShouldReplaceTreasureWithElites = shouldReplaceTreasureWithElites;
         Grid = new MapPoint?[MapWidth, _mapLength];
 
@@ -169,6 +171,7 @@ public sealed class ThingsJourneyActMap : ActMap
         row >= RailwayStartRow + 1 &&
         row <= _topRow - 2 &&
         row != _midTreasureRow &&
+        row != _lateTreasureRow &&
         row != _topRow - 7;
 
     private MapPoint GetOrCreatePoint(int col, int row)
@@ -1270,14 +1273,24 @@ public sealed class ThingsJourneyActMap : ActMap
             p.CanBeModified = false;
         });
 
+        MapPointType treasureRowType = ShouldReplaceTreasureWithElites
+            ? MapPointType.Elite
+            : MapPointType.Treasure;
+
         if (_midTreasureRow >= 2 && _midTreasureRow < _topRow)
         {
-            MapPointType midRowType = ShouldReplaceTreasureWithElites
-                ? MapPointType.Elite
-                : MapPointType.Treasure;
             ForEachInRow(_midTreasureRow, p =>
             {
-                p.PointType = midRowType;
+                p.PointType = treasureRowType;
+                p.CanBeModified = false;
+            });
+        }
+
+        if (_lateTreasureRow >= 2 && _lateTreasureRow < _topRow && _lateTreasureRow != _midTreasureRow)
+        {
+            ForEachInRow(_lateTreasureRow, p =>
+            {
+                p.PointType = treasureRowType;
                 p.CanBeModified = false;
             });
         }
@@ -1512,9 +1525,23 @@ public sealed class ThingsJourneyActMap : ActMap
                         MapPoint child = GetOrCreatePoint(nextCol, row + 1);
                         if (child.PointType == MapPointType.Unassigned)
                         {
-                            child.PointType = row + 1 == _topRow ? MapPointType.RestSite : MapPointType.Monster;
-                            if (row + 1 == _topRow)
+                            int childRow = row + 1;
+                            if (childRow == _topRow)
+                            {
+                                child.PointType = MapPointType.RestSite;
                                 child.CanBeModified = false;
+                            }
+                            else if (childRow == _midTreasureRow || childRow == _lateTreasureRow)
+                            {
+                                child.PointType = ShouldReplaceTreasureWithElites
+                                    ? MapPointType.Elite
+                                    : MapPointType.Treasure;
+                                child.CanBeModified = false;
+                            }
+                            else
+                            {
+                                child.PointType = MapPointType.Monster;
+                            }
                         }
                         point.AddChildPoint(child);
                         break;

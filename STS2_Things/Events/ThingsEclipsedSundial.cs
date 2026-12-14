@@ -24,7 +24,6 @@ namespace STS2_Things.Events;
 ///   forces the next Elite combat in this Act to be 「衔日食影兽」 (<see cref="ThingsEclipseDevourerEncounter"/>).
 /// - BLUR_DIAL: Lose 15% Max HP to obtain 「残影晷盘」 (<see cref="ThingsBlurSundial"/>:
 ///   every 12 cards played, gain 1 Blur).
-/// - LEAVE: Clean exit.
 /// </summary>
 public sealed class ThingsEclipsedSundial : ThingsEventModel
 {
@@ -70,7 +69,7 @@ public sealed class ThingsEclipsedSundial : ThingsEventModel
         runState.Players.Any(static player => !player.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "FACE_ECLIPSE", "BLUR_DIAL", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "FACE_ECLIPSE", "BLUR_DIAL");
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
@@ -99,9 +98,7 @@ public sealed class ThingsEclipsedSundial : ThingsEventModel
                 HoverTipFactory.FromRelic<ThingsBlurSundial>())
             .ThatDecreasesMaxHp(maxHpLoss);
 
-        EventOption leaveOption = new(this, LeaveAsync, InitialOptionKey("LEAVE"));
-
-        return [eclipseOption, blurOption, leaveOption];
+        return [eclipseOption, blurOption];
     }
 
     private bool BeginSettlement()
@@ -164,13 +161,6 @@ public sealed class ThingsEclipsedSundial : ThingsEventModel
             await PlayerCmd.GainGold(DuplicateRelicFallbackGold, player);
 
         Finish("BLUR_DIAL.description");
-    }
-
-    private Task LeaveAsync()
-    {
-        if (BeginSettlement())
-            Finish("LEAVE.description");
-        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

@@ -7,12 +7,14 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Factories;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Localization;
 using STS2_Things.Core.Models;
 
@@ -23,6 +25,7 @@ public sealed class ThingsRelicWorkshop : ThingsEventModel
 {
     public const int TradeCost = 50;
     public const int SaleGold = 180;
+    public const int LeaveDamage = 5;
     private const int PageSize = 3;
     private RelicModel? _offer;
     private bool _settling;
@@ -41,6 +44,7 @@ public sealed class ThingsRelicWorkshop : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new GoldVar(TradeCost), new IntVar("SaleGold", SaleGold),
+        new DamageVar("LeaveDamage", LeaveDamage, ValueProp.Unblockable | ValueProp.Unpowered),
         new LocalizedStringVar("Offer", static owner =>
             owner is ThingsRelicWorkshop { _offer: { } r }
                 ? r.Title.GetFormattedText()
@@ -110,7 +114,8 @@ public sealed class ThingsRelicWorkshop : ThingsEventModel
             options.Add(new EventOption(this, ReforgeCard, InitialOptionKey("REFORGE"),
                 HoverTipFactory.Static(StaticHoverTip.Transform)));
         }
-        options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE"))
+            .ThatDoesDamage(LeaveDamage));
         return options;
     }
 
@@ -191,11 +196,19 @@ public sealed class ThingsRelicWorkshop : ThingsEventModel
         SetEventFinished(L10NLookup("THINGS_RELIC_WORKSHOP.pages.REFORGE.description"));
     }
 
-    private Task Leave()
+    private async Task Leave()
     {
-        if (IsFinished || _settling) return Task.CompletedTask;
+        if (IsFinished || _settling) return;
         _settling = true;
-        SetEventFinished(L10NLookup("THINGS_RELIC_WORKSHOP.pages.LEAVE.description"));
-        return Task.CompletedTask;
+        await CreatureCmd.Damage(
+            new ThrowingPlayerChoiceContext(),
+            EventOwner.Creature,
+            LeaveDamage,
+            ValueProp.Unblockable | ValueProp.Unpowered,
+            null,
+            null);
+        SetEventFinished(L10NLookup(EventOwner.Creature.IsDead
+            ? "THINGS_RELIC_WORKSHOP.pages.LEAVE.loss"
+            : "THINGS_RELIC_WORKSHOP.pages.LEAVE.description"));
     }
 }

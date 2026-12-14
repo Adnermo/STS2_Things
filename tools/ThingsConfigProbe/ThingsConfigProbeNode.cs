@@ -142,6 +142,22 @@ public partial class ThingsConfigProbeNode : Node
                 return;
             }
 
+            if (OS.GetCmdlineUserArgs().Contains("--bugfix-only"))
+            {
+                string nativePck = System.Environment.GetEnvironmentVariable("STS2_NEOW_NATIVE_PCK")
+                    ?? throw new InvalidOperationException("STS2_NEOW_NATIVE_PCK must name the native game pack.");
+                Assert(ProjectSettings.LoadResourcePack(nativePck, replaceFiles: false),
+                    "Native localization pack did not load.");
+                SaveManager.Instance.InitSettingsDataForTest();
+                SaveManager.Instance.InitPrefsDataForTest();
+                SaveManager.Instance.SettingsSave.Language = "eng";
+                MegaCrit.Sts2.Core.Localization.LocManager.Initialize();
+                BugFixRegressions.RunHeadlessCoreRegressions();
+                GD.Print("Things bugfix probe: PASS");
+                GetTree().Quit(0);
+                return;
+            }
+
             if (OS.GetCmdlineUserArgs().Length > 1)
             {
                 AddChild(new ConfigNetworkLiveProbe());
@@ -4450,6 +4466,7 @@ public partial class ThingsConfigProbeNode : Node
         {
             [ThingsModConfig.BossOriginFogmogWeightPercent] = 0,
             [ThingsModConfig.BossScaleBeetleEnabled] = false,
+            [ThingsModConfig.BossSnappingJaxtreeEnabled] = false,
         });
         var fallback = (Overgrowth)ModelDb.Act<Overgrowth>().ToMutable();
         fallback.GenerateRooms(new Rng(36), UnlockState.all);

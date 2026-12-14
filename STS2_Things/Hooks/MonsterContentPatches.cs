@@ -224,6 +224,7 @@ internal static class MonsterEncounterCatalog
             (ThingsModConfig.EncounterBloodwingMothNormalEnabled, ModelDb.Encounter<ThingsBloodwingMothNormal>()),
             (ThingsModConfig.BossOriginFogmogEnabled, ModelDb.Encounter<ThingsOriginFogmogBossEncounter>()),
             (ThingsModConfig.BossScaleBeetleEnabled, ModelDb.Encounter<ThingsScaleBeetleBossEncounter>()),
+            (ThingsModConfig.BossSnappingJaxtreeEnabled, ModelDb.Encounter<ThingsSnappingJaxtreeBossEncounter>()),
         ];
         return WrapCachedEncounters(OvergrowthEncounterCache, source, ThingsModConfig.SlotOvergrowth, _overgrowthEncounterCandidates);
     }
@@ -316,6 +317,8 @@ internal static class MonsterEncounterCatalog
                 ModelDb.Encounter<ThingsOriginFogmogBossEncounter>()),
             (ThingsModConfig.BossScaleBeetleEnabled, ThingsModConfig.BossScaleBeetleForced,
                 ModelDb.Encounter<ThingsScaleBeetleBossEncounter>()),
+            (ThingsModConfig.BossSnappingJaxtreeEnabled, ThingsModConfig.BossSnappingJaxtreeForced,
+                ModelDb.Encounter<ThingsSnappingJaxtreeBossEncounter>()),
         ];
         return AddBossesCached(ref _overgrowthBossCache, source, ThingsModConfig.SlotOvergrowth, _overgrowthBossCandidates);
     }

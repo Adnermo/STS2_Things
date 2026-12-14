@@ -509,8 +509,8 @@ public sealed class ThingsSunkenPostbox : ThingsEventModel
 
         Player player = EventOwner;
         await PlayerCmd.GainGold(SatchelGold, player);
-        PotionModel potion = PotionFactory.CreateRandomPotionOutOfCombat(player, Rng).ToMutable();
-        if (!Hook.ShouldProcurePotion(player.RunState, player.Creature.CombatState, potion, player))
+        PotionModel? potion = ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(player, Rng)?.ToMutable();
+        if (potion == null || !Hook.ShouldProcurePotion(player.RunState, player.Creature.CombatState, potion, player))
         {
             await PlayerCmd.GainGold(PotionBlockedGoldFallback, player);
         }

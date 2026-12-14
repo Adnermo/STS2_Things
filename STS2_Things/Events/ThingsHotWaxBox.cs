@@ -51,7 +51,7 @@ public sealed class ThingsHotWaxBox : ThingsEventModel
             && player.GetRelic<ThingsChilledWaxParcel>() == null);
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "ACCEPT_URGENT", "RETAG_CHILLED", "PRY_OPEN", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "ACCEPT_URGENT", "RETAG_CHILLED", "PRY_OPEN");
 
     /// <summary>
     /// Returns the longest forward non-Boss room chain reachable from the player's current map coordinate,
@@ -216,9 +216,18 @@ public sealed class ThingsHotWaxBox : ThingsEventModel
         EventOption pryOption = new EventOption(this, PryOpen, InitialOptionKey("PRY_OPEN"))
             .ThatDoesDamage(PryDamage);
 
-        EventOption leaveOption = new(this, Leave, InitialOptionKey("LEAVE"));
+        bool canUrgent = !ownsParcel && roomsBeforeBoss >= 2;
+        bool canChilled = !ownsParcel && roomsBeforeBoss >= 1 && hasReachableElite && EventOwner.Gold >= ChilledGoldCost;
+        bool canPrySafely = EventOwner.Creature.CurrentHp > PryDamage;
 
-        return [urgentOption, chilledOption, pryOption, leaveOption];
+        List<EventOption> options = [urgentOption, chilledOption, pryOption];
+        // Zero-softlock / non-suicide fallback only when both parcels are locked AND prying would be lethal.
+        if (!canUrgent && !canChilled && !canPrySafely)
+        {
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        }
+
+        return options;
     }
 
     private bool BeginSettlement()
@@ -280,7 +289,8 @@ public sealed class ThingsHotWaxBox : ThingsEventModel
         if (!EventOwner.Creature.IsDead)
         {
             await PlayerCmd.GainGold(PryGold, EventOwner);
-            await RewardsCmd.OfferCustom(EventOwner, [new PotionReward(EventOwner)]);
+            if (ThingsEventHelpers.HasUnlockedPotions(EventOwner))
+                await RewardsCmd.OfferCustom(EventOwner, [new PotionReward(EventOwner)]);
         }
 
         Finish(EventOwner.Creature.IsDead ? "PRY_OPEN.loss" : "PRY_OPEN.description");

@@ -117,11 +117,10 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     private string? _forcedOpeningFormIdForTest;
     private bool _realismTriggered;
     private bool _pendingRealismSwitch;
-    public const int BestiaryFormPageCount = 10;
+    public const int BestiaryFormPageCount = 9;
 
     private List<string> _visitedFormIds = new();
     private int _igBestiaryFormPage = -1;
-    private bool? _aeroEnteredWithPurity;
     private const ulong HurtVfxCooldownMsec = 90;
 
     private bool _deathFlashbackStarted;
@@ -138,10 +137,6 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     // (0 = Starry opening, 1 = Starry revisit, 2 = Collage, 3 = Cubism, 4 = InkWash, 5 = Aero, 6 = Maximalist, 7 = ASCII, 8 = Realism).
     internal int IgBestiaryFormPage => _igBestiaryFormPage;
 
-    internal bool IgAeroShowRevisit => _igBestiaryFormPage >= 0
-        ? _igBestiaryFormPage == 6
-        : (_aeroEnteredWithPurity ?? (TryGetCreature()?.HasPower<ThingsPurityPower>() == true));
-
     internal int IgActiveFormState
     {
         get
@@ -156,10 +151,9 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
                     3 => 3,
                     4 => 4,
                     5 => 5,
-                    6 => 5,
-                    7 => 6,
-                    8 => 7,
-                    9 => 8,
+                    6 => 6,
+                    7 => 7,
+                    8 => 8,
                     _ => 0,
                 };
             }
@@ -185,9 +179,9 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     }
 
     /// <summary>
-    /// Configures a mutable Bestiary/exporter preview instance to resolve one of the 10 split
+    /// Configures a mutable Bestiary/exporter preview instance to resolve one of the 9 split
     /// per-form IntentGraph pages (0 = Opening, 1 = Starry Revisit, 2 = Collage, 3 = Cubism,
-    /// 4 = InkWash, 5 = Aero First, 6 = Aero Revisit +Purity, 7 = Maximalist, 8 = ASCII, 9 = Realism).
+    /// 4 = InkWash, 5 = Aero (One-Time), 6 = Maximalist, 7 = ASCII, 8 = Realism).
     /// Survives <see cref="MonsterModel.SetUpForCombat"/> without mutating combat RNG or state.
     /// </summary>
     internal void ConfigureIntentGraphPreviewState(int pageIndex)
@@ -196,21 +190,13 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         _igBestiaryFormPage = Math.Clamp(pageIndex, 0, BestiaryFormPageCount - 1);
     }
 
-    internal void RecordAeroFormEntryPurity(bool hadPurity)
-    {
-        AssertMutable();
-        _aeroEnteredWithPurity = hadPurity;
-    }
-
-    internal void ClearAeroFormEntryPurity()
-    {
-        AssertMutable();
-        _aeroEnteredWithPurity = null;
-    }
     public IReadOnlyList<IImaginationBeastForm> RegisteredForms => _registeredForms;
     public int FormSwitchCount => _formSwitchCount;
     public IReadOnlyList<string> RemainingFormBag => _formBag.RemainingBag;
     public IReadOnlyList<string> VisitedFormHistory => _visitedFormIds;
+    public bool HasVisitedForm(string formId) =>
+        !string.IsNullOrWhiteSpace(formId) &&
+        _visitedFormIds.Contains(formId.Trim(), StringComparer.Ordinal);
     public bool HasTriggeredRealism => _realismTriggered;
     public bool HasPendingRealismSwitch => _pendingRealismSwitch;
 
@@ -446,7 +432,6 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         _formBag = _formBag.Clone();
         _visitedFormIds = new List<string>(_visitedFormIds);
         _igBestiaryFormPage = -1;
-        _aeroEnteredWithPurity = null;
         _deathFlashbackStarted = false;
         _defeatStingerPrewarmed = false;
         _perfProfileSubscribed = false;
@@ -472,7 +457,6 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         _pendingRealismSwitch = false;
         _visitedFormIds = new List<string>();
         _igBestiaryFormPage = -1;
-        _aeroEnteredWithPurity = null;
         _deathFlashbackStarted = false;
         _defeatStingerPrewarmed = false;
         _perfProfileSubscribed = false;
@@ -710,7 +694,11 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         {
             var peekRng = new Rng(monsterAi.ToSerializable());
             ImaginationFormRotationBag peekBag = _formBag.Clone();
-            string peeked = peekBag.DrawNextForm(_orderedFormIds, peekRng, id => ResolveForm(id).CanEnterForm(this));
+            string peeked = peekBag.DrawNextForm(
+                _orderedFormIds,
+                peekRng,
+                id => ResolveForm(id).CanEnterForm(this),
+                id => ResolveForm(id).IsRetiredForCombat(this));
             if (!string.IsNullOrWhiteSpace(peeked) &&
                 !string.Equals(peeked, activeId, StringComparison.Ordinal) &&
                 _formsById.ContainsKey(peeked))
@@ -732,7 +720,9 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         for (int i = 0; i < candidates.Count; i++)
         {
             string id = candidates[i];
-            if (string.Equals(id, activeId, StringComparison.Ordinal) || !_formsById.TryGetValue(id, out IImaginationBeastForm? form))
+            if (string.Equals(id, activeId, StringComparison.Ordinal) ||
+                !_formsById.TryGetValue(id, out IImaginationBeastForm? form) ||
+                form.IsRetiredForCombat(this))
                 continue;
 
             fallbackCount++;
@@ -1048,7 +1038,13 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         var orderedFormIds = new string[forms.Count];
         var allStates = new List<MonsterState>();
 
-        var openingSelectRouter = new ImaginationFormRouterState(OpeningSelectRouterId, ResolveOpeningFormMove);
+        // Use fixed canonical opening whenever a form declares IsOpeningForm (StarryNight 2-turn corridor paint-over)
+        // or a test pins forcedOpeningFormId; after T2, FormSwitchRouter rotates directly via non-repeating GrabBag!
+        bool useRandomOpeningRouter = explicitOpeningForm == null && forms.Count > 1;
+        var openingSelectRouter = new ImaginationFormRouterState(
+            OpeningSelectRouterId,
+            ResolveOpeningFormMove,
+            initiallyEntered: useRandomOpeningRouter);
         var openingCompleteRouter = new ImaginationFormRouterState(OpeningCompleteRouterId, ResolveAfterOpeningMove);
         var formSwitchRouter = new ImaginationFormRouterState(FormSwitchRouterId, ResolveAfterFormCycleMove);
         bool anyOpeningMoves = false;
@@ -1087,9 +1083,6 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             }
         }
 
-        // Use fixed canonical opening whenever a form declares IsOpeningForm (StarryNight 2-turn corridor paint-over)
-        // or a test pins forcedOpeningFormId; after T2, FormSwitchRouter rotates directly via non-repeating GrabBag!
-        bool useRandomOpeningRouter = explicitOpeningForm == null && forms.Count > 1;
         if (useRandomOpeningRouter)
             allStates.Add(openingSelectRouter);
         if (anyOpeningMoves)
@@ -1113,7 +1106,8 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             _visitedFormIds.Clear();
             _deathFlashbackStarted = false;
             _defeatStingerPrewarmed = false;
-            RecordVisitedForm(_openingFormId);
+            if (!useRandomOpeningRouter)
+                RecordVisitedForm(_openingFormId);
         }
 
         ImaginationFormMoveSet defaultMoveSet = moveSetsByFormId[defaultOpeningForm.FormId];
@@ -1123,15 +1117,33 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         return new MonsterMoveStateMachine(allStates, initialState);
     }
 
+    private bool IsCommittedRouterRoll(Creature? owner, Rng? rng, bool isEntered)
+    {
+        if (!isEntered || !IsMutable)
+            return false;
+
+        Creature? selfCreature = TryGetCreature();
+        if (selfCreature != null && !ReferenceEquals(owner, selfCreature))
+            return false;
+
+        if (ExternalCombatSimulationGuard.IsActive(owner ?? selfCreature))
+            return false;
+
+        if (RunRng?.MonsterAi is { } liveMonsterAi && !ReferenceEquals(rng, liveMonsterAi))
+            return false;
+
+        return true;
+    }
+
     /// <summary>
     /// Uniformly &amp; deterministically picks the combat's opening form from ALL registered eligible forms
     /// using the synchronized combat RNG (<c>RunRng.MonsterAi</c>) — Van Gogh is treated identically to all
     /// other art styles and never forced as the sole opening or transit hub.
     /// Removes the drawn opening form from Round 1's shuffle bag so all 7 forms appear once before repeating.
     /// </summary>
-    private string ResolveOpeningFormMove(Creature owner, Rng rng)
+    private string ResolveOpeningFormMove(Creature owner, Rng rng, bool isEntered)
     {
-        if (!IsMutable || _orderedFormIds.Length == 0)
+        if (!IsMutable || _orderedFormIds.Length == 0 || _moveSetsByFormId.Count == 0)
         {
             IReadOnlyList<IImaginationBeastForm> protoForms = _registeredForms.Count > 0
                 ? _registeredForms
@@ -1139,6 +1151,11 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             ImaginationFormMoveSet protoSet = protoForms[0].BuildMoveSet(this);
             return protoSet.OpeningMoves.Count > 0 ? protoSet.OpeningMoves[0].Id : protoSet.FirstCycleMove.Id;
         }
+
+        bool isCommittedRoll = IsCommittedRouterRoll(owner, rng, isEntered);
+        Rng? effectiveRng = isCommittedRoll
+            ? rng
+            : (rng != null ? new Rng(rng.ToSerializable()) : null);
 
         string chosenId;
         if (!string.IsNullOrWhiteSpace(_forcedOpeningFormIdForTest) &&
@@ -1158,13 +1175,20 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
 
             if (eligible.Count == 0)
                 chosenId = _orderedFormIds[0];
-            else if (eligible.Count == 1 || rng == null)
+            else if (eligible.Count == 1 || effectiveRng == null)
                 chosenId = eligible[0];
             else
-                chosenId = eligible[rng.NextInt(eligible.Count)];
+                chosenId = eligible[effectiveRng.NextInt(eligible.Count)];
         }
 
         IImaginationBeastForm chosenForm = ResolveForm(chosenId);
+        ImaginationFormMoveSet moveSet = _moveSetsByFormId[chosenForm.FormId];
+        string openingMoveId = moveSet.OpeningMoves.Count > 0 ? moveSet.OpeningMoves[0].Id : moveSet.FirstCycleMove.Id;
+        if (!isCommittedRoll)
+        {
+            return openingMoveId;
+        }
+
         _openingFormId = chosenForm.FormId;
         _phase = ImaginationBeastPhase.OpeningPaintOver;
         _openingEnteredForm = false;
@@ -1176,14 +1200,13 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         _visitedFormIds.Clear();
         RecordVisitedForm(chosenForm.FormId);
 
-        ThingsFlowingScribblesPower? scribbles = Creature?.GetPower<ThingsFlowingScribblesPower>();
+        ThingsFlowingScribblesPower? scribbles = TryGetCreature()?.GetPower<ThingsFlowingScribblesPower>();
         if (scribbles != null && scribbles.PaintStage == 0)
         {
             scribbles.SetOpeningFormStyle(chosenForm.FormId, chosenForm.CorridorStyle);
         }
 
-        ImaginationFormMoveSet moveSet = _moveSetsByFormId[chosenForm.FormId];
-        return moveSet.OpeningMoves.Count > 0 ? moveSet.OpeningMoves[0].Id : moveSet.FirstCycleMove.Id;
+        return openingMoveId;
     }
 
     /// <summary>
@@ -1262,14 +1285,68 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         return startedFullPaint;
     }
 
-    private string ResolveAfterOpeningMove(Creature owner, Rng rng) =>
-        ResolveNextFormCycleMoveId(rng, isOpeningComplete: true);
+    private string ResolveAfterOpeningMove(Creature owner, Rng rng, bool isEntered) =>
+        ResolveNextFormCycleMoveId(owner, rng, isEntered, isOpeningComplete: true);
 
-    private string ResolveAfterFormCycleMove(Creature owner, Rng rng) =>
-        ResolveNextFormCycleMoveId(rng, isOpeningComplete: false);
+    private string ResolveAfterFormCycleMove(Creature owner, Rng rng, bool isEntered) =>
+        ResolveNextFormCycleMoveId(owner, rng, isEntered, isOpeningComplete: false);
 
-    private string ResolveNextFormCycleMoveId(Rng rng, bool isOpeningComplete)
+    /// <summary>
+    /// Pure read-only router peek used whenever a client-local preview/advisor mod (e.g. XiaoSpireHint,
+    /// intentgraph2, damage-preview) invokes <c>FollowUpState.GetNextState</c> out-of-band without
+    /// <see cref="MonsterMoveStateMachine"/> entering the router state. Mutates zero boss fields,
+    /// card afflictions, visuals, or caller RNG state.
+    /// </summary>
+    private string PeekNextFormCycleMoveId(Rng? rng, bool isOpeningComplete)
     {
+        if (_orderedFormIds.Length <= 1)
+        {
+            string singleFormId = isOpeningComplete ? _openingFormId : ActiveFormId;
+            return _moveSetsByFormId[singleFormId].FirstCycleMove.Id;
+        }
+
+        if (_switchedDuringCurrentCycle)
+        {
+            return _moveSetsByFormId[ActiveFormId].FirstCycleMove.Id;
+        }
+
+        string nextFormId;
+        if (_pendingRealismSwitch &&
+            !_realismTriggered &&
+            _formsById.ContainsKey(RealismImaginationForm.RealismFormId))
+        {
+            nextFormId = RealismImaginationForm.RealismFormId;
+        }
+        else
+        {
+            Rng? peekRng = rng != null ? new Rng(rng.ToSerializable()) : null;
+            ImaginationFormRotationBag peekBag = _formBag.Clone();
+            nextFormId = peekBag.DrawNextForm(
+                _orderedFormIds,
+                peekRng,
+                id => ResolveForm(id).CanEnterForm(this),
+                id => ResolveForm(id).IsRetiredForCombat(this));
+        }
+
+        IImaginationBeastForm targetForm = ResolveForm(nextFormId);
+        return _moveSetsByFormId[targetForm.FormId].FirstCycleMove.Id;
+    }
+
+    private string ResolveNextFormCycleMoveId(Creature owner, Rng rng, bool isEntered, bool isOpeningComplete)
+    {
+        if (!IsMutable || _orderedFormIds.Length == 0 || _moveSetsByFormId.Count == 0)
+        {
+            IReadOnlyList<IImaginationBeastForm> protoForms = _registeredForms.Count > 0
+                ? _registeredForms
+                : ImaginationBeastFormCatalog.CreateDefaultForms();
+            return protoForms[0].BuildMoveSet(this).FirstCycleMove.Id;
+        }
+
+        if (!IsCommittedRouterRoll(owner, rng, isEntered))
+        {
+            return PeekNextFormCycleMoveId(rng, isOpeningComplete);
+        }
+
         _phase = ImaginationBeastPhase.FormCycle;
 
         // Single-form catalog: loop cleanly with zero RNG consumption.
@@ -1302,7 +1379,11 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         }
         else
         {
-            nextFormId = _formBag.DrawNextForm(_orderedFormIds, rng, id => ResolveForm(id).CanEnterForm(this));
+            nextFormId = _formBag.DrawNextForm(
+                _orderedFormIds,
+                rng,
+                id => ResolveForm(id).CanEnterForm(this),
+                id => ResolveForm(id).IsRetiredForCombat(this));
         }
         IImaginationBeastForm targetForm = ResolveForm(nextFormId);
 
@@ -1392,7 +1473,11 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         }
         else
         {
-            nextFormId = _formBag.DrawNextForm(_orderedFormIds, RunRng?.MonsterAi, id => ResolveForm(id).CanEnterForm(this));
+            nextFormId = _formBag.DrawNextForm(
+                _orderedFormIds,
+                RunRng?.MonsterAi,
+                id => ResolveForm(id).CanEnterForm(this),
+                id => ResolveForm(id).IsRetiredForCombat(this));
         }
         IImaginationBeastForm targetForm = ResolveForm(nextFormId);
 

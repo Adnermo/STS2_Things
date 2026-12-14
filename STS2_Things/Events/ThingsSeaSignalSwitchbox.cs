@@ -75,7 +75,7 @@ public sealed class ThingsSeaSignalSwitchbox : ThingsEventModel
         base.GetAssetPaths(runState)
             .Append(ModelDb.Relic<ThingsOverrunTicket>().PackedIconPath)
             .Append(ModelDb.Relic<ThingsStarRailTimetable>().PackedIconPath)
-            .Append(ModelDb.Potion<ThingsSignalSmokePotion>().ImagePath)
+            .Append(ModelDb.Potion<ThingsSignalSmokePotion>().DirectPackedImagePath)
             .Append(ModelDb.Potion<ThingsSignalSmokePotion>().LargeImagePath)
             .Distinct();
 

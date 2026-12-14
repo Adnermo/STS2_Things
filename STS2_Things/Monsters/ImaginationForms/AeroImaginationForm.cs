@@ -31,14 +31,16 @@ namespace STS2_Things.Monsters.ImaginationForms;
 ///   - Native Spine 4.2 <c>"aero"</c> whale skin (glossy turquoise-cyan translucent gel body,
 ///     sunlit aqua water caustics, lime-aurora fins, and floating iridescent soap bubbles) +
 ///     smooth 60 FPS Frutiger Aero daylight corridor and soap-bubble radial morph wave.
-///   - Grants the Boss the permanent buff <see cref="ThingsPurityPower"/> (【纯净】), causing all
-///     duration-based powers on the Boss that automatically decrease by 1 at end of turn to decrease
-///     by 3 instead. Remains re-enterable (<see cref="CanEnterForm"/> returns <c>true</c>); on revisits
-///     when Purity is already held, Aqua Ripple grants <see cref="VigorPower"/> so its <see cref="BuffIntent"/>
-///     is 100% truthful on every visit!
+///   - Strict one-time per-combat form: grants the Boss the permanent buff <see cref="ThingsPurityPower"/>
+///     (【纯净】), causing all duration-based powers on the Boss that automatically decrease by 1 at end of
+///     turn to decrease by 3 instead. Once visited (or if Purity is already held), <see cref="IsRetiredForCombat"/>
+///     returns <c>true</c> and <see cref="CanEnterForm"/> returns <c>false</c>, permanently retiring Aero from
+///     all subsequent shuffle-bag rounds for the remainder of combat. (A defensive <see cref="VigorPower"/>
+///     fallback remains inside <see cref="ExecuteAquaRippleMoveAsync"/> for single-form test mode or manual
+///     dev <see cref="ThingsImaginationBeast.SwitchToFormAsync"/> calls so <see cref="BuffIntent"/> never lies.)
 ///
-/// Form Cycle (2-move cadence):
-///   1. AQUA_RIPPLE_MOVE    — 3-hit impasto_tide attack + escalating aqua slash VFX + grants Purity (or Vigor on revisit) with aurora bloom VFX + 1 Sloppy Doodle to Discard
+/// Form Cycle (2-move cadence, once per combat):
+///   1. AQUA_RIPPLE_MOVE    — 3-hit impasto_tide attack + escalating aqua slash VFX + grants Purity with aurora bloom VFX + 1 Sloppy Doodle to Discard
 ///   2. BUBBLE_CASCADE_MOVE — Heavy starry_deluge single hit + Block + Strength (+ Purity safeguard) + tidal prism VFX + switches form AFTER hit!
 /// </summary>
 public sealed class AeroImaginationForm : ImaginationBeastFormBase
@@ -75,7 +77,11 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
     public static int BubbleCascadeBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 32, 28) + (IsDread() ? 4 : 0);
 
-    public override bool CanEnterForm(ThingsImaginationBeast boss) => true;
+    public override bool IsRetiredForCombat(ThingsImaginationBeast boss) =>
+        boss.HasVisitedForm(AeroFormId) ||
+        boss.TryGetCreature()?.HasPower<ThingsPurityPower>() == true;
+
+    public override bool CanEnterForm(ThingsImaginationBeast boss) => !IsRetiredForCombat(boss);
 
     public override IEnumerable<string> GetAssetPaths() => base.GetAssetPaths().Concat(
     [
@@ -85,9 +91,6 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
 
     public override Task OnEnterFormAsync(ImaginationFormTransitionContext context)
     {
-        context.Boss.RecordAeroFormEntryPurity(
-            context.Boss.TryGetCreature()?.HasPower<ThingsPurityPower>() == true);
-
         NCreature? bossNode = ResolveBossNode(context.Boss);
         if (bossNode != null)
         {
@@ -95,18 +98,6 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
             NAeroBeastTheatreProps.Find(bossNode)?.PlayAuroraBloomVfx();
         }
 
-        return Task.CompletedTask;
-    }
-
-    public override void OnEnterFormSync(ThingsImaginationBeast boss, ThingsFlowingScribblesPower? scribblesPower)
-    {
-        boss.RecordAeroFormEntryPurity(
-            boss.TryGetCreature()?.HasPower<ThingsPurityPower>() == true);
-    }
-
-    public override Task OnExitFormAsync(ImaginationFormTransitionContext context)
-    {
-        context.Boss.ClearAeroFormEntryPurity();
         return Task.CompletedTask;
     }
 

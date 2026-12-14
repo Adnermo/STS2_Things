@@ -1689,13 +1689,13 @@ public partial class DepthsProbeNode : Node
         MapPoint? beforeElite = run1.Map.GetAllMapPoints().FirstOrDefault(mp => mp.Children.Any(c => c.PointType == MapPointType.Elite));
         Assert(beforeElite != null, "Act 3 map has reachable upcoming Elite");
 
-        // Pre-Boss row (no upcoming Elite) -> Option 1 is locked, Options 2 & 3 unlocked
+        // Pre-Boss row (no upcoming Elite) -> Option 1 is locked, Option 2 unlocked (2 options total)
         visitedCoords.Clear();
         visitedCoords.Add(run1.Map.BossMapPoint.parents.First().coord);
         var evNoElite = BeginEventForPlayer<ThingsEclipsedSundial>(run1.Players[0], run1);
         Assert(evNoElite.IsShared, "ThingsEclipsedSundial is a shared event (IsShared == true)");
-        Assert(evNoElite.CurrentOptions[0].IsLocked && !evNoElite.CurrentOptions[1].IsLocked && !evNoElite.CurrentOptions[2].IsLocked,
-            "EclipsedSundial locks Option 1 when no Elite remains ahead, keeping Options 2 & 3 available");
+        Assert(evNoElite.CurrentOptions.Count == 2 && evNoElite.CurrentOptions[0].IsLocked && !evNoElite.CurrentOptions[1].IsLocked,
+            "EclipsedSundial has 2 options and locks Option 1 when no Elite remains ahead, keeping Option 2 available");
 
         // Restore node before Elite -> Option 1 unlocks, grants ThingsEclipseGnomon & forces next Elite to Eclipse Devourer!
         visitedCoords.Clear();
@@ -1704,7 +1704,8 @@ public partial class DepthsProbeNode : Node
             "Before EclipsedSundial Option 1, next Elite is not Eclipse Devourer");
 
         var ev1 = BeginEventForPlayer<ThingsEclipsedSundial>(run1.Players[0], run1);
-        Assert(!ev1.CurrentOptions[0].IsLocked, "EclipsedSundial Option 1 unlocked when Elite is reachable");
+        Assert(ev1.CurrentOptions.Count == 2 && !ev1.CurrentOptions[0].IsLocked,
+            "EclipsedSundial has 2 options and Option 1 unlocked when Elite is reachable");
         await ev1.CurrentOptions[0].Chosen();
         Assert(ev1.IsFinished && run1.Players[0].Relics.Any(r => r is ThingsEclipseGnomon),
             "EclipsedSundial Option 1 granted ThingsEclipseGnomon");
@@ -1773,7 +1774,7 @@ public partial class DepthsProbeNode : Node
         Player p1 = run1.Players[0];
         int goldBefore = p1.Gold;
         var ev1 = BeginEventForPlayer<ThingsMisfiledCatalog>(p1, run1);
-        Assert(ev1.IsShared && ev1.CurrentOptions.Count == 3, "MisfiledCatalog is shared with 3 options");
+        Assert(ev1.IsShared && ev1.CurrentOptions.Count == 2, "MisfiledCatalog is shared with 2 initial options");
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0)))
             await ev1.CurrentOptions[1].Chosen();
         Assert(ev1.IsFinished, "SignDebt finished");
@@ -1793,11 +1794,19 @@ public partial class DepthsProbeNode : Node
             await ev2.CurrentOptions[0].Chosen();
         Assert(ev2.IsFinished && p2.Deck.Cards.Count == deckBefore - 1, "MisfiledCatalog post-combat Tear Out Page removed 1 card");
 
-        // Option 3: Leave cleanly
+        // Option 1 Resume flow: verify VICTORY.options.LEAVE_AFTER finishes cleanly without removing a card
         RunState run3 = SetupTestRun("cat-3");
-        var ev3 = BeginEventForPlayer<ThingsMisfiledCatalog>(run3.Players[0], run3);
-        await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished, "MisfiledCatalog Leave finished cleanly");
+        Player p3 = run3.Players[0];
+        int deckBefore3 = p3.Deck.Cards.Count;
+        var ev3 = BeginEventForPlayer<ThingsMisfiledCatalog>(p3, run3);
+        CombatRoom fakeVictoryRoom3 = new(ModelDb.Encounter<ThingsGreedyTomeElite>().ToMutable(), run3);
+        await ev3.Resume(fakeVictoryRoom3);
+        Assert(!ev3.IsFinished && ev3.CurrentOptions.Count == 2
+               && ev3.CurrentOptions[1].TextKey.EndsWith(".LEAVE_AFTER", StringComparison.Ordinal),
+            "MisfiledCatalog Resume exposes LEAVE_AFTER as 2nd victory option");
+        await ev3.CurrentOptions[1].Chosen();
+        Assert(ev3.IsFinished && p3.Deck.Cards.Count == deckBefore3,
+            "MisfiledCatalog post-combat LEAVE_AFTER finishes cleanly without removing a card");
     }
 
     private async Task VerifyAstrolabeForkAsync()
@@ -5509,6 +5518,8 @@ public partial class DepthsProbeNode : Node
                 $"ThingsLingeringStopper title localized ({lang})");
             Assert(!ModelDb.Monster<ThingsGildedScarab>().Title.GetFormattedText().Contains("THINGS_GILDED"),
                 $"ThingsGildedScarab title localized ({lang})");
+            string ambushDesc = new LocString("events", "THINGS_GILDED_SCARAB_EVENT.pages.INITIAL.options.AMBUSH_SCARAB.description").GetFormattedText();
+            AssertTextClean(ambushDesc, $"ThingsGildedScarabEvent AMBUSH_SCARAB desc ({lang})");
         }
         SaveManager.Instance.SettingsSave.Language = "zhs";
         LocManager.Initialize();

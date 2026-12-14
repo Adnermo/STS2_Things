@@ -68,7 +68,7 @@ public sealed class ThingsSiltWinch : ThingsEventModel
     protected override Task BeforeEventStarted(bool isPreFinished)
     {
         if (!isPreFinished && EventOwner != null)
-            _mudPotion ??= PotionFactory.CreateRandomPotionOutOfCombat(EventOwner, Rng);
+            _mudPotion ??= ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(EventOwner, Rng);
         return Task.CompletedTask;
     }
 

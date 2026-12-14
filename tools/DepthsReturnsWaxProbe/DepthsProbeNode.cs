@@ -317,7 +317,7 @@ public partial class DepthsProbeNode : Node
             var wax = BeginEventForPlayer<ThingsHotWaxBox>(p, run);
             AssertTextClean(wax.Title.GetFormattedText(), $"HotWaxBox.Title ({lang})");
             AssertTextClean(wax.Description!.GetFormattedText(), $"HotWaxBox.Init ({lang})");
-            foreach (string optKey in new[] { "ACCEPT_URGENT", "URGENT_OWNED", "URGENT_BOSS_NEAR", "RETAG_CHILLED", "CHILLED_OWNED", "CHILLED_BOSS_NEAR", "CHILLED_NO_GOLD", "PRY_OPEN", "LEAVE" })
+            foreach (string optKey in new[] { "ACCEPT_URGENT", "URGENT_OWNED", "URGENT_BOSS_NEAR", "RETAG_CHILLED", "CHILLED_OWNED", "CHILLED_BOSS_NEAR", "CHILLED_NO_ELITE", "CHILLED_NO_GOLD", "PRY_OPEN", "LEAVE" })
             {
                 AssertTextClean(FormatEventLoc(wax, $"THINGS_HOT_WAX_BOX.pages.INITIAL.options.{optKey}.title"), $"HWB {optKey}.title ({lang})");
                 AssertTextClean(FormatEventLoc(wax, $"THINGS_HOT_WAX_BOX.pages.INITIAL.options.{optKey}.description"), $"HWB {optKey}.desc ({lang})");
@@ -363,9 +363,11 @@ public partial class DepthsProbeNode : Node
         Player p1 = run1.Players[0];
         int startMaxHp = p1.Creature.MaxHp;
         var ev1 = BeginEventForPlayer<ThingsReturnsCounter>(p1, run1);
-        Assert(ev1.CurrentOptions.Count == 4, "ReturnsCounter exposes 4 initial options");
+        Assert(ev1.CurrentOptions.Count == 3
+               && ev1.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
+            "ReturnsCounter exposes 3 initial options normally without LEAVE");
         Assert(!ev1.CurrentOptions[0].IsLocked && !ev1.CurrentOptions[1].IsLocked, "Receipt and Viewfinder unlocked initially");
-        EventOption cachedLeave = ev1.CurrentOptions[3];
+        EventOption cachedViewfinder = ev1.CurrentOptions[1];
         await ev1.CurrentOptions[0].Chosen();
         Assert(ev1.IsFinished, "Receipt option finishes event");
         Assert(p1.Creature.MaxHp == startMaxHp - ThingsReturnsCounter.ReceiptMaxHpLoss,
@@ -373,7 +375,7 @@ public partial class DepthsProbeNode : Node
         Assert(p1.GetRelic<ThingsReturnReceipt>() != null, "Obtained ThingsReturnReceipt");
 
         // Repeat invocation guard on stale option after completion
-        await cachedLeave.Chosen();
+        await cachedViewfinder.Chosen();
         Assert(p1.GetRelic<ThingsNarrowViewfinder>() == null, "Finished event ignores subsequent callback");
 
         // Case 2: Locked receipt (owned) & locked receipt (low MaxHp <= 6)
@@ -455,35 +457,49 @@ public partial class DepthsProbeNode : Node
         Assert(pVfGold.GetRelic<ThingsNarrowViewfinder>() != null,
             "Obtained ThingsNarrowViewfinder via VIEWFINDER_GOLD fallback");
 
-        // Case 3c: IsAllowed gates (low MaxHP/Gold/Basic-only blocked, non-Basic unlocks, owning both relics blocks)
+        // Case 3c: IsAllowed gates (low MaxHP/Gold/Basic-only blocked, ViewfinderGold / non-Basic / Rummage unlock, owning both relics blocks)
         RunState runGate = SetupTestRun("rc-isallowed");
         Player pGate = runGate.Players[0];
         pGate.Creature.SetMaxHpInternal(ThingsReturnsCounter.ReceiptMaxHpLoss);
         pGate.Creature.SetCurrentHpInternal(1);
-        pGate.Gold = ThingsReturnsCounter.RummageCost - 1;
+        pGate.Gold = ThingsReturnsCounter.ViewfinderFallbackGold - 1;
         Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runGate),
-            "ReturnsCounter IsAllowed blocks when MaxHP <= 6, Gold < 40, and no non-Basic returnable card");
+            $"ReturnsCounter IsAllowed blocks when MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, Gold < {ThingsReturnsCounter.ViewfinderFallbackGold}, and no non-Basic returnable card");
+        pGate.Gold = ThingsReturnsCounter.ViewfinderFallbackGold;
+        Assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runGate),
+            $"ReturnsCounter IsAllowed allows when Gold >= {ThingsReturnsCounter.ViewfinderFallbackGold} (VIEWFINDER_GOLD)");
+        pGate.Gold = ThingsReturnsCounter.ViewfinderFallbackGold - 1;
         CardModel gateCard = runGate.CreateCard<PommelStrike>(pGate);
         await CardPileCmd.Add(gateCard, PileType.Deck);
         Assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runGate),
             "ReturnsCounter IsAllowed allows when player has a returnable non-Basic card even at low MaxHP and low Gold");
-        ObtainRelicSync(ModelDb.Relic<ThingsReturnReceipt>(), pGate);
         ObtainRelicSync(ModelDb.Relic<ThingsNarrowViewfinder>(), pGate);
+        pGate.Gold = ThingsReturnsCounter.RummageCost - 1;
+        Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runGate),
+            $"ReturnsCounter IsAllowed blocks when owning NarrowViewfinder, MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, and Gold < {ThingsReturnsCounter.RummageCost}");
+        pGate.Gold = ThingsReturnsCounter.RummageCost;
+        Assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runGate),
+            $"ReturnsCounter IsAllowed allows when owning NarrowViewfinder and Gold >= {ThingsReturnsCounter.RummageCost} (RUMMAGE)");
+        ObtainRelicSync(ModelDb.Relic<ThingsReturnReceipt>(), pGate);
         pGate.Gold = 200;
         Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runGate),
             "ReturnsCounter IsAllowed blocks when player already owns both ReturnReceipt and NarrowViewfinder");
 
-        // Case 4: Rummage locked under 40G, Skip preserves gold & candidates, Choose deducts 40G and adds Upgraded+Enchanted card
+        // Case 4: Rummage locked under 60G, Skip preserves gold & candidates, Choose deducts 60G and adds Upgraded (unenchanted) card
+        Assert(ThingsReturnsCounter.RummageCost == 60, "ReturnsCounter RummageCost is 60 Gold");
         RunState runRum = SetupTestRun("rc-rummage");
         Player pRum = runRum.Players[0];
-        pRum.Gold = 39;
+        pRum.Gold = ThingsReturnsCounter.RummageCost - 1;
         var evRumLocked = BeginEventForPlayer<ThingsReturnsCounter>(pRum, runRum);
-        Assert(evRumLocked.CurrentOptions[2].IsLocked && evRumLocked.CurrentOptions[2].Title.LocEntryKey.Contains("RUMMAGE_LOCKED"),
-            "Gold < 40 locks Rummage");
+        Assert(evRumLocked.CurrentOptions.Count == 3
+               && evRumLocked.CurrentOptions[2].IsLocked
+               && evRumLocked.CurrentOptions[2].Title.LocEntryKey.Contains("RUMMAGE_LOCKED"),
+            $"Gold < {ThingsReturnsCounter.RummageCost} locks Rummage");
 
         pRum.Gold = 99;
         var evRum = BeginEventForPlayer<ThingsReturnsCounter>(pRum, runRum);
-        Assert(!evRum.CurrentOptions[2].IsLocked, "Gold >= 40 unlocks Rummage");
+        Assert(evRum.CurrentOptions.Count == 3 && !evRum.CurrentOptions[2].IsLocked,
+            $"Gold >= {ThingsReturnsCounter.RummageCost} unlocks Rummage");
         int deckBefore = pRum.Deck.Cards.Count;
 
         var skipSelector = new ProbeCardSelector(pickIndex: -1);
@@ -500,7 +516,7 @@ public partial class DepthsProbeNode : Node
         foreach (CardModel c in skipSelector.LastOffered)
         {
             Assert(!c.IsUpgradable || c.IsUpgraded, $"Rummage candidate {c.Id.Entry} is upgraded");
-            Assert(c.Enchantment != null, $"Rummage candidate {c.Id.Entry} has an enchantment");
+            Assert(c.Enchantment == null, $"Rummage candidate {c.Id.Entry} has no enchantment");
         }
 
         var pickSelector = new ProbeCardSelector(pickIndex: 1);
@@ -512,13 +528,16 @@ public partial class DepthsProbeNode : Node
         Assert(firstOfferedIds.SequenceEqual(secondOfferedIds),
             "Rummage does not reroll candidates after skipping");
         Assert(evRum.IsFinished, "Picking a Rummage card finishes event");
-        Assert(pRum.Gold == 59, "Picking a Rummage card spends 40 Gold");
+        Assert(pRum.Gold == 99 - ThingsReturnsCounter.RummageCost,
+            $"Picking a Rummage card spends {ThingsReturnsCounter.RummageCost} Gold");
         Assert(pRum.Deck.Cards.Count == deckBefore + 1, "Picked Rummage card added to Deck");
         CardModel pickedInDeck = pickSelector.LastPicked!;
-        Assert(pRum.Deck.Cards.Contains(pickedInDeck) && pickedInDeck.Enchantment != null,
-            "Added Rummage card retains enchantment in Deck");
+        Assert(pRum.Deck.Cards.Contains(pickedInDeck)
+               && (!pickedInDeck.IsUpgradable || pickedInDeck.IsUpgraded)
+               && pickedInDeck.Enchantment == null,
+            "Added Rummage card is upgraded and unenchanted in Deck");
 
-        // Case 5: Leave + Co-op player isolation
+        // Case 5: Co-op player isolation + zero-softlock LEAVE fallback ONLY when all 3 options are locked
         RunState coop = SetupTestRun("rc-coop", playerCount: 2);
         Player owner = coop.Players[0];
         Player peer = coop.Players[1];
@@ -526,11 +545,43 @@ public partial class DepthsProbeNode : Node
         peer.Gold = 80;
         var evOwner = BeginEventForPlayer<ThingsReturnsCounter>(owner, coop);
         var evPeer = BeginEventForPlayer<ThingsReturnsCounter>(peer, coop);
-        Assert(evOwner.CurrentOptions[0].IsLocked, "Co-op owner sees RECEIPT_OWNED");
-        Assert(!evPeer.CurrentOptions[0].IsLocked, "Co-op peer without receipt sees RECEIPT unlocked");
-        int peerGoldBefore = peer.Gold;
-        await evPeer.CurrentOptions[3].Chosen();
-        Assert(evPeer.IsFinished && peer.Gold == peerGoldBefore, "Leave finishes cleanly with zero resource change");
+        Assert(evOwner.CurrentOptions.Count == 3 && evOwner.CurrentOptions[0].IsLocked,
+            "Co-op owner with ReturnReceipt sees RECEIPT_OWNED and 3 options (no LEAVE while others unlocked)");
+        Assert(evPeer.CurrentOptions.Count == 3 && !evPeer.CurrentOptions[0].IsLocked
+               && evPeer.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
+            "Co-op peer without receipt sees RECEIPT unlocked and 3 options (no LEAVE)");
+
+        // All 3 options locked (owns both relics + Gold < RummageCost) -> 4th option LEAVE fallback appears
+        ObtainRelicSync(ModelDb.Relic<ThingsNarrowViewfinder>(), owner);
+        owner.Gold = ThingsReturnsCounter.RummageCost - 1;
+        var evAllLocked = BeginEventForPlayer<ThingsReturnsCounter>(owner, coop);
+        Assert(evAllLocked.CurrentOptions.Count == 4
+               && evAllLocked.CurrentOptions[0].IsLocked
+               && evAllLocked.CurrentOptions[1].IsLocked
+               && evAllLocked.CurrentOptions[2].IsLocked
+               && !evAllLocked.CurrentOptions[3].IsLocked
+               && evAllLocked.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "ReturnsCounter adds LEAVE as 4th option when all 3 options are locked");
+        await evAllLocked.CurrentOptions[3].Chosen();
+        Assert(evAllLocked.IsFinished && owner.Gold == ThingsReturnsCounter.RummageCost - 1,
+            "ReturnsCounter all-locked LEAVE finishes cleanly with zero resource change");
+
+        // Also verify all-locked fallback from low MaxHP + Basic-only deck + low Gold
+        RunState runLowAllLocked = SetupTestRun("rc-all-locked-lowhp");
+        Player pLowAll = runLowAllLocked.Players[0];
+        pLowAll.Creature.SetMaxHpInternal(ThingsReturnsCounter.ReceiptMaxHpLoss);
+        pLowAll.Gold = 0;
+        var evLowAll = BeginEventForPlayer<ThingsReturnsCounter>(pLowAll, runLowAllLocked);
+        Assert(evLowAll.CurrentOptions.Count == 4
+               && evLowAll.CurrentOptions[0].IsLocked
+               && evLowAll.CurrentOptions[1].IsLocked
+               && evLowAll.CurrentOptions[2].IsLocked
+               && !evLowAll.CurrentOptions[3].IsLocked
+               && evLowAll.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "ReturnsCounter adds LEAVE fallback when low MaxHP, Basic-only deck, and 0 Gold lock all 3 options");
+        await evLowAll.CurrentOptions[3].Chosen();
+        Assert(evLowAll.IsFinished && pLowAll.Gold == 0 && pLowAll.Creature.MaxHp == ThingsReturnsCounter.ReceiptMaxHpLoss,
+            "ReturnsCounter low-MaxHP LEAVE finishes cleanly with zero resource change");
     }
 
     private async Task VerifyReturnReceiptAndNarrowViewfinderAsync()
@@ -916,28 +967,60 @@ public partial class DepthsProbeNode : Node
         runMap.Map = new ProbeChainActMap(nonBossChainLength: 2);
         Assert(ThingsHotWaxBox.FindMaxNonBossRoomsBeforeBoss(runMap) == 2, "Map chain depth 2 detected");
         var ev2 = BeginEventForPlayer<ThingsHotWaxBox>(pMap, runMap);
-        Assert(!ev2.CurrentOptions[0].IsLocked && !ev2.CurrentOptions[1].IsLocked,
-            "At 2 rooms before boss, both urgent and chilled are unlocked");
+        Assert(ev2.CurrentOptions.Count == 3
+               && !ev2.CurrentOptions[0].IsLocked && !ev2.CurrentOptions[1].IsLocked
+               && ev2.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
+            "At 2 rooms before boss, both urgent and chilled are unlocked with 3 options (no LEAVE)");
 
         runMap.Map = new ProbeChainActMap(nonBossChainLength: 1);
         Assert(ThingsHotWaxBox.FindMaxNonBossRoomsBeforeBoss(runMap) == 1, "Map chain depth 1 detected");
         var ev1 = BeginEventForPlayer<ThingsHotWaxBox>(pMap, runMap);
-        Assert(ev1.CurrentOptions[0].IsLocked && ev1.CurrentOptions[0].Title.LocEntryKey.Contains("URGENT_BOSS_NEAR"),
-            "At 1 room before boss, urgent is locked");
+        Assert(ev1.CurrentOptions.Count == 3
+               && ev1.CurrentOptions[0].IsLocked && ev1.CurrentOptions[0].Title.LocEntryKey.Contains("URGENT_BOSS_NEAR"),
+            "At 1 room before boss, urgent is locked with 3 options");
         Assert(!ev1.CurrentOptions[1].IsLocked, "At 1 room before boss, chilled stays unlocked");
 
         runMap.Map = new ProbeChainActMap(nonBossChainLength: 0);
         Assert(ThingsHotWaxBox.FindMaxNonBossRoomsBeforeBoss(runMap) == 0, "Map chain depth 0 detected");
         var ev0 = BeginEventForPlayer<ThingsHotWaxBox>(pMap, runMap);
-        Assert(ev0.CurrentOptions[0].IsLocked && ev0.CurrentOptions[1].IsLocked,
-            "Right before boss (0 rooms), both parcels lock");
+        Assert(ev0.CurrentOptions.Count == 3 && ev0.CurrentOptions[0].IsLocked && ev0.CurrentOptions[1].IsLocked
+               && ev0.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
+            "Right before boss (0 rooms) with HP > PryDamage, both parcels lock while PRY_OPEN stays safe (3 options, no LEAVE)");
 
-        // Pry open + Leave
+        // Low-HP + unlocked parcel still omits LEAVE (3 options)
+        RunState runLowUnlocked = SetupTestRun("hwb-lowhp-unlocked");
+        Player pLowUnlocked = runLowUnlocked.Players[0];
+        runLowUnlocked.Map = new ProbeChainActMap(nonBossChainLength: 2);
+        pLowUnlocked.Creature.SetCurrentHpInternal(ThingsHotWaxBox.PryDamage);
+        var evLowUnlocked = BeginEventForPlayer<ThingsHotWaxBox>(pLowUnlocked, runLowUnlocked);
+        Assert(evLowUnlocked.CurrentOptions.Count == 3
+               && evLowUnlocked.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
+            "HotWaxBox omits LEAVE at <= PryDamage HP when at least one parcel option is unlocked");
+
+        // Both parcels locked AND CurrentHp <= PryDamage (8) -> 4th LEAVE fallback appears
+        RunState runLowLocked = SetupTestRun("hwb-lowhp-locked");
+        Player pLowLocked = runLowLocked.Players[0];
+        runLowLocked.Map = new ProbeChainActMap(nonBossChainLength: 0);
+        pLowLocked.Creature.SetCurrentHpInternal(ThingsHotWaxBox.PryDamage);
+        var evLowLocked = BeginEventForPlayer<ThingsHotWaxBox>(pLowLocked, runLowLocked);
+        Assert(evLowLocked.CurrentOptions.Count == 4
+               && evLowLocked.CurrentOptions[0].IsLocked
+               && evLowLocked.CurrentOptions[1].IsLocked
+               && evLowLocked.CurrentOptions[2].WillKillPlayer!(pLowLocked)
+               && !evLowLocked.CurrentOptions[3].IsLocked
+               && evLowLocked.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "HotWaxBox exposes 4th LEAVE fallback when both parcels are locked and HP <= PryDamage");
+        await evLowLocked.CurrentOptions[3].Chosen();
+        Assert(evLowLocked.IsFinished && pLowLocked.Creature.CurrentHp == ThingsHotWaxBox.PryDamage,
+            "HotWaxBox locked + low-HP LEAVE finishes cleanly without HP loss");
+
+        // Pry open (normal 3 options)
         RunState runPry = SetupTestRun("hwb-pry");
         Player pPry = runPry.Players[0];
         pPry.Gold = 10;
         pPry.Creature.SetCurrentHpInternal(30);
         var evPry = BeginEventForPlayer<ThingsHotWaxBox>(pPry, runPry);
+        Assert(evPry.CurrentOptions.Count == 3, "HotWaxBox exposes 3 options normally before Pry Open");
         await evPry.CurrentOptions[2].Chosen();
         Assert(evPry.IsFinished && pPry.Creature.CurrentHp == 22 && pPry.Gold == 50,
             "Pry open deals 8 dmg and grants 40 Gold + PotionReward");
@@ -1186,7 +1269,7 @@ public partial class DepthsProbeNode : Node
 
             await ToSignal(GetTree().CreateTimer(2.8), SceneTreeTimer.SignalName.Timeout);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            Assert(layout.OptionButtons.Count() == 4, $"Native layout has 4 options for {(isWax ? "HotWaxBox" : "ReturnsCounter")}");
+            Assert(layout.OptionButtons.Count() == 3, $"Native layout has 3 options for {(isWax ? "HotWaxBox" : "ReturnsCounter")}");
 
             using Image img = eventView.GetTexture().GetImage();
             string pngName = $"native-event-{(isWax ? "hot_wax_box" : "returns_counter")}-{lang}.png";

@@ -86,7 +86,6 @@ public sealed class ThingsAbyssalInkmawBossEncounter : ModBossEncounter
         ModelDb.Power<ThingsAbyssalCoverPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsAbyssalTideLockPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsInkBlackoutPower>().ResolvedBigIconPath,
-        ModelDb.Power<ThingsAbyssalSurgePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsAbyssalTempStrengthPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsAbyssalTempThornsPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsAbyssalTempWardPower>().ResolvedBigIconPath,

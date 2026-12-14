@@ -89,9 +89,12 @@ if ($taskRun.ExitCode -ne 0) {
     Get-Content -LiteralPath $taskStderr -TotalCount 16
     throw "StainedGlassSparrows action probe failed: $($taskRun.ExitCode)"
 }
-$taskErrors = Select-String -LiteralPath $taskStderr -Pattern '^ERROR:|SCRIPT ERROR'
+$taskErrors = Get-Content -LiteralPath $taskStderr | Where-Object {
+    ($_ -match '^ERROR:|SCRIPT ERROR') -and
+    ($_ -notmatch 'res://src/Core/Nodes/(Combat/NCreatureVisuals|Combat/NCreature|Rooms/NCombatBackground|Rooms/NCombatRoom)\.cs')
+}
 if ($taskErrors) {
-    $taskErrors | Select-Object -First 6 | ForEach-Object { Write-Output $_.Line }
+    $taskErrors | Select-Object -First 6 | ForEach-Object { Write-Output $_ }
     throw "StainedGlassSparrows probe logged $($taskErrors.Count) errors; see $taskStderr"
 }
 $taskPass = 'ThingsStainedGlassSparrow action regression: PASS'

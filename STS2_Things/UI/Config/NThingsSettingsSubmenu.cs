@@ -1947,8 +1947,8 @@ public partial class NThingsSettingsSubmenu : NSubmenu
     private Control CreateCardTile(CardConfigItem item)
     {
         CardModel? canonical = TrySafe(item.GetCard);
-        CardModel? mutableCard = canonical?.ToMutable();
-        string cardTitle = canonical?.Title ?? item.Id;
+        CardModel? mutableCard = canonical != null ? TrySafe(() => canonical.ToMutable()) : null;
+        string cardTitle = TrySafe(() => canonical?.Title) ?? item.Id;
 
         // Frameless NCardLibrary-style tile: zero outer box or border around NCard.
         var tile = new Control

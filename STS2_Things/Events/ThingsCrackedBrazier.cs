@@ -22,13 +22,12 @@ namespace STS2_Things.Events;
 
 /// <summary>
 /// Depths event offering Tezcatara's Ember (0 cost + Eternal + +3 Attack damage) for 8 Max HP + 2 Eternal Burns,
-/// Removal (+ Common Relic if Rare) paired with a Disperse-enchanted Burn, or a 10-HP Heal.
+/// or Removal (+ Common Relic if Rare) paired with a Disperse-enchanted Burn.
 /// </summary>
 public sealed class ThingsCrackedBrazier : ThingsEventModel
 {
     public const int TemperMaxHpLoss = 8;
     public const int TemperEternalBurnCount = 2;
-    public const int WarmHeal = 10;
     internal const string EternalKeywordSavedPropertyName = "ThingsEternalKeyword";
 
     private bool _settling;
@@ -43,7 +42,6 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
     [
         new MaxHpVar(TemperMaxHpLoss),
         new IntVar("EternalBurnCount", TemperEternalBurnCount),
-        new HealVar("WarmHeal", WarmHeal),
         new LocalizedStringVar("Burn", static _ => new LocString("cards", "BURN.title").GetFormattedText()),
     ];
 
@@ -54,7 +52,7 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
                 || player.Deck.Cards.Any(card => card.IsRemovable)));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "TEMPER", "BURN_CARD", "WARM_HANDS");
+        DepthsEventDefaults.DescribeOptions(this, "TEMPER", "BURN_CARD");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
@@ -128,12 +126,15 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
                 InitialOptionKey("BURN_NO_CARD"),
                 burnHoverTips);
 
-        return
-        [
-            temperOption,
-            burnOption,
-            new EventOption(this, WarmHands, InitialOptionKey("WARM_HANDS")),
-        ];
+        bool canTemper = !lowMaxHp && hasTemperCard;
+        List<EventOption> options = [temperOption, burnOption];
+        // Zero-softlock fallback only when both temper and burn options are locked.
+        if (!canTemper && !hasRemovable)
+        {
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        }
+
+        return options;
     }
 
     private bool BeginSettlement()
@@ -236,12 +237,12 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
         Finish("BURN_CARD.description");
     }
 
-    private async Task WarmHands()
+    private Task Leave()
     {
         if (!BeginSettlement())
-            return;
-        await CreatureCmd.Heal(EventOwner.Creature, WarmHeal);
-        Finish("WARM_HANDS.description");
+            return Task.CompletedTask;
+        Finish("LEAVE.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

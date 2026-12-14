@@ -306,20 +306,20 @@ public partial class DepthsProbeNode : Node
             var gp = BeginEventForPlayer<ThingsGildedPress>(p, run);
             AssertTextClean(gp.Title.GetFormattedText(), $"GP Title ({lang})");
             AssertTextClean(gp.Description!.GetFormattedText(), $"GP Init ({lang})");
-            foreach (string opt in new[] { "SEAL", "SEAL_LOW_HP", "SEAL_NO_CARD", "SEAL_NO_GOLD", "WAX_MOLD", "WAX_MOLD_NO_CARD", "WAX_MOLD_NO_GOLD", "SCRAPE_GOLD" })
+            foreach (string opt in new[] { "SEAL", "SEAL_LOW_HP", "SEAL_NO_CARD", "SEAL_NO_GOLD", "WAX_MOLD", "WAX_MOLD_NO_CARD", "WAX_MOLD_NO_GOLD", "LEAVE" })
                 AssertTextClean(FormatEventLoc(gp, $"THINGS_GILDED_PRESS.pages.INITIAL.options.{opt}.description"), $"GP opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(gp, "THINGS_GILDED_PRESS.pages.INITIAL.options.SCRAPE_GOLD.title"), $"GP opt SCRAPE_GOLD title ({lang})");
-            foreach (string page in new[] { "SEAL.description", "SEAL.loss", "WAX_MOLD.description", "SCRAPE_GOLD.description" })
+            AssertTextClean(FormatEventLoc(gp, "THINGS_GILDED_PRESS.pages.INITIAL.options.LEAVE.title"), $"GP opt LEAVE title ({lang})");
+            foreach (string page in new[] { "SEAL.description", "SEAL.loss", "WAX_MOLD.description", "LEAVE.description", "ABORTED.description" })
                 AssertTextClean(FormatEventLoc(gp, $"THINGS_GILDED_PRESS.pages.{page}"), $"GP page {page} ({lang})");
 
             var cc = BeginEventForPlayer<ThingsCrookedCounterweight>(p, run);
             AssertTextClean(cc.Title.GetFormattedText(), $"CC Title ({lang})");
             AssertTextClean(cc.Description!.GetFormattedText(), $"CC Init ({lang})");
-            foreach (string opt in new[] { "WEIGHT", "WEIGHT_CURSE", "WEIGHT_NO_CARD", "WATCH", "WATCH_LOW_HP", "WATCH_NO_CARD", "SHIM_UPGRADE", "SHIM_HEAL" })
+            foreach (string opt in new[] { "WEIGHT", "WEIGHT_CURSE", "WEIGHT_NO_CARD", "WATCH", "WATCH_LOW_HP", "WATCH_NO_CARD", "SHIM_UPGRADE", "SHIM_NO_CARD", "LEAVE" })
                 AssertTextClean(FormatEventLoc(cc, $"THINGS_CROOKED_COUNTERWEIGHT.pages.INITIAL.options.{opt}.description"), $"CC opt {opt} ({lang})");
-            foreach (string titleKey in new[] { "WEIGHT_CURSE", "SHIM_UPGRADE", "SHIM_HEAL" })
+            foreach (string titleKey in new[] { "WEIGHT_CURSE", "SHIM_UPGRADE", "SHIM_NO_CARD", "LEAVE" })
                 AssertTextClean(FormatEventLoc(cc, $"THINGS_CROOKED_COUNTERWEIGHT.pages.INITIAL.options.{titleKey}.title"), $"CC opt {titleKey} title ({lang})");
-            foreach (string page in new[] { "WEIGHT.description", "WEIGHT_CURSE.description", "WATCH.description", "WATCH.loss", "SHIM_UPGRADE.description", "SHIM_HEAL.description" })
+            foreach (string page in new[] { "WEIGHT.description", "WEIGHT_CURSE.description", "WATCH.description", "WATCH.loss", "SHIM_UPGRADE.description", "LEAVE.description", "ABORTED.description" })
                 AssertTextClean(FormatEventLoc(cc, $"THINGS_CROOKED_COUNTERWEIGHT.pages.{page}"), $"CC page {page} ({lang})");
 
             var ast = BeginEventForPlayer<ThingsAntSortingTable>(p, run);
@@ -334,12 +334,13 @@ public partial class DepthsProbeNode : Node
             var gvm = BeginEventForPlayer<ThingsGrudgeVendingMachine>(p, run);
             AssertTextClean(gvm.Title.GetFormattedText(), $"GVM Title ({lang})");
             AssertTextClean(gvm.Description!.GetFormattedText(), $"GVM Init ({lang})");
-            foreach (string opt in new[] { "INSERT_COIN", "COIN_FULL", "COIN_NO_GOLD", "KICK_ONCE", "COIN_RETURN" })
+            foreach (string opt in new[] { "INSERT_COIN", "COIN_FULL", "COIN_NO_GOLD", "KICK_ONCE" })
                 AssertTextClean(FormatEventLoc(gvm, $"THINGS_GRUDGE_VENDING_MACHINE.pages.INITIAL.options.{opt}.description"), $"GVM opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(gvm, "THINGS_GRUDGE_VENDING_MACHINE.pages.INITIAL.options.COIN_RETURN.title"), $"GVM opt COIN_RETURN title ({lang})");
+            foreach (string titleKey in new[] { "INSERT_COIN", "KICK_ONCE" })
+                AssertTextClean(FormatEventLoc(gvm, $"THINGS_GRUDGE_VENDING_MACHINE.pages.INITIAL.options.{titleKey}.title"), $"GVM opt {titleKey} title ({lang})");
             foreach (string sub in new[]
             {
-                "COIN_RETURN.description", "KICK_1.description", "KICK_1.options.KICK_TWICE_POTION.description", "KICK_1.options.KICK_TWICE_DEBT.description",
+                "KICK_1.description", "KICK_1.options.KICK_TWICE_POTION.description", "KICK_1.options.KICK_TWICE_DEBT.description",
                 "KICK_2_POTION.description", "KICK_2_DEBT.description", "KICK_2.options.KICK_THRICE.description", "KICK_3.description"
             })
                 AssertTextClean(FormatEventLoc(gvm, $"THINGS_GRUDGE_VENDING_MACHINE.pages.{sub}"), $"GVM sub {sub} ({lang})");
@@ -372,10 +373,11 @@ public partial class DepthsProbeNode : Node
         Player pSealNoGold = runSealGoldLock.Players[0];
         pSealNoGold.Gold = ThingsGildedPress.SealGoldCost - 1;
         var evSealNoGold = BeginEventForPlayer<ThingsGildedPress>(pSealNoGold, runSealGoldLock);
-        Assert(evSealNoGold.CurrentOptions[0].IsLocked
+        Assert(evSealNoGold.CurrentOptions.Count == 2
+               && evSealNoGold.CurrentOptions[0].IsLocked
                && evSealNoGold.CurrentOptions[0].TextKey.EndsWith(".SEAL_NO_GOLD", StringComparison.Ordinal)
                && !evSealNoGold.CurrentOptions[1].IsLocked,
-            "SEAL locks with SEAL_NO_GOLD when Gold < 100 while WAX_MOLD remains unlocked at 99 Gold");
+            "SEAL locks with SEAL_NO_GOLD when Gold < 100 while WAX_MOLD remains unlocked at 99 Gold (2 options, no LEAVE fallback)");
 
         RunState run = SetupTestRun("gp-seal");
         Player p = run.Players[0];
@@ -384,9 +386,9 @@ public partial class DepthsProbeNode : Node
         await CardPileCmd.Add(inflame, PileType.Deck);
         CardModel strike = p.Deck.Cards.First(c => c is StrikeIronclad);
         var ev1 = BeginEventForPlayer<ThingsGildedPress>(p, run);
-        Assert(ev1.CurrentOptions.Count == 3 && !ev1.CurrentOptions[0].IsLocked && !ev1.CurrentOptions[1].IsLocked
+        Assert(ev1.CurrentOptions.Count == 2 && !ev1.CurrentOptions[0].IsLocked && !ev1.CurrentOptions[1].IsLocked
                && ev1.CurrentOptions[0].WillKillPlayer != null,
-            "GildedPress unlocks all 3 initial options with Max HP warning on SEAL");
+            "GildedPress unlocks both initial options [SEAL, WAX_MOLD] with Max HP warning on SEAL");
 
         int maxHpBefore = p.Creature.MaxHp;
         int goldBeforeSeal = p.Gold;
@@ -505,19 +507,7 @@ public partial class DepthsProbeNode : Node
             DetachPlayers(room, run2);
         }
 
-        // Option 3: Scrape Gold Dust (+30 Gold)
-        RunState run3 = SetupTestRun("gp-scrape");
-        Player p3 = run3.Players[0];
-        int gBefore = p3.Gold;
-        var ev3 = BeginEventForPlayer<ThingsGildedPress>(p3, run3);
-        Assert(!ev3.CurrentOptions[2].IsLocked && ev3.CurrentOptions[2].TextKey.Contains("SCRAPE_GOLD", StringComparison.Ordinal),
-            "GildedPress option 3 is SCRAPE_GOLD");
-        await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && ThingsGildedPress.ScrapeGold == 30
-               && p3.Gold == gBefore + ThingsGildedPress.ScrapeGold,
-            "SCRAPE_GOLD finishes cleanly and grants 30 Gold");
-
-        // Low gold & low max HP locks + IsAllowed gate
+        // Low gold & low max HP locks + IsAllowed gate + zero-softlock LEAVE fallback as 3rd option
         RunState runLocked = SetupTestRun("gp-locks");
         Player pLocked = runLocked.Players[0];
         pLocked.Creature.SetMaxHpInternal(ThingsGildedPress.SealMaxHpLoss);
@@ -525,9 +515,14 @@ public partial class DepthsProbeNode : Node
         Assert(!ModelDb.Event<ThingsGildedPress>().IsAllowed(runLocked),
             "GildedPress IsAllowed false when Max HP <= 7 and Gold < 55");
         var evLocked = BeginEventForPlayer<ThingsGildedPress>(pLocked, runLocked);
-        Assert(evLocked.CurrentOptions[0].IsLocked && evLocked.CurrentOptions[1].IsLocked
-               && !evLocked.CurrentOptions[2].IsLocked && evLocked.CurrentOptions[2].TextKey.Contains("SCRAPE_GOLD", StringComparison.Ordinal),
-            "Low Max HP + low Gold locks Options 0 & 1 while leaving SCRAPE_GOLD open");
+        Assert(evLocked.CurrentOptions.Count == 3
+               && evLocked.CurrentOptions[0].IsLocked && evLocked.CurrentOptions[1].IsLocked
+               && !evLocked.CurrentOptions[2].IsLocked && evLocked.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "Low Max HP + low Gold locks Options 0 & 1 and appends zero-softlock LEAVE fallback as 3rd option");
+        int lockedGoldBefore = pLocked.Gold;
+        await evLocked.CurrentOptions[2].Chosen();
+        Assert(evLocked.IsFinished && pLocked.Gold == lockedGoldBefore,
+            "GildedPress all-locked LEAVE fallback finishes cleanly without changing Gold");
     }
 
     private async Task VerifyCrookedCounterweightAsync()
@@ -652,19 +647,35 @@ public partial class DepthsProbeNode : Node
                && p3.Creature.CurrentHp == hp3,
             "SHIM_UPGRADE upgrades 1 random Basic/Common card with HP unchanged");
 
-        // Option 3b: Shim Heal fallback (+8 HP when all Basic/Common cards are already upgraded)
-        RunState runShimHeal = SetupTestRun("cc-shim-heal");
-        Player pShimHeal = runShimHeal.Players[0];
-        foreach (CardModel c in pShimHeal.Deck.Cards.Where(c => c.IsUpgradable && c.Rarity is CardRarity.Basic or CardRarity.Common).ToList())
+        // Option 3b: SHIM_NO_CARD lock when all Basic/Common cards are already upgraded (no LEAVE while other options remain unlocked)
+        RunState runShimLocked = SetupTestRun("cc-shim-locked");
+        Player pShimLocked = runShimLocked.Players[0];
+        foreach (CardModel c in pShimLocked.Deck.Cards.Where(c => c.IsUpgradable && c.Rarity is CardRarity.Basic or CardRarity.Common).ToList())
             CardCmd.Upgrade(c);
-        pShimHeal.Creature.SetCurrentHpInternal(40);
-        var evShimHeal = BeginEventForPlayer<ThingsCrookedCounterweight>(pShimHeal, runShimHeal);
-        Assert(!evShimHeal.CurrentOptions[2].IsLocked && evShimHeal.CurrentOptions[2].TextKey.Contains("SHIM_HEAL", StringComparison.Ordinal),
-            "CrookedCounterweight option 3 switches to SHIM_HEAL when no Basic/Common upgradables remain");
-        await evShimHeal.CurrentOptions[2].Chosen();
-        Assert(evShimHeal.IsFinished && ThingsCrookedCounterweight.ShimFallbackHeal == 8
-               && pShimHeal.Creature.CurrentHp == 40 + ThingsCrookedCounterweight.ShimFallbackHeal,
-            "SHIM_HEAL heals 8 HP");
+        var evShimLocked = BeginEventForPlayer<ThingsCrookedCounterweight>(pShimLocked, runShimLocked);
+        Assert(evShimLocked.CurrentOptions.Count == 3
+               && evShimLocked.CurrentOptions[2].IsLocked
+               && evShimLocked.CurrentOptions[2].TextKey.EndsWith(".SHIM_NO_CARD", StringComparison.Ordinal),
+            "CrookedCounterweight locks option 3 with SHIM_NO_CARD when no Basic/Common upgradables remain without appending LEAVE");
+
+        // Zero-softlock fallback: LEAVE appended as 4th option ONLY when all 3 options (WEIGHT, WATCH, SHIM) are locked
+        RunState runAllLocked = SetupTestRun("cc-all-locked");
+        Player pAllLocked = runAllLocked.Players[0];
+        foreach (CardModel c in pAllLocked.Deck.Cards.ToList())
+            await CardPileCmd.RemoveFromDeck(c);
+        await CardPileCmd.Add(runAllLocked.CreateCard<Injury>(pAllLocked), PileType.Deck);
+        pAllLocked.Creature.SetMaxHpInternal(ThingsCrookedCounterweight.WatchMaxHpLoss);
+        Assert(!ModelDb.Event<ThingsCrookedCounterweight>().IsAllowed(runAllLocked),
+            "CrookedCounterweight IsAllowed false when no Weighted card exists and Max HP <= 5");
+        var evAllLocked = BeginEventForPlayer<ThingsCrookedCounterweight>(pAllLocked, runAllLocked);
+        Assert(evAllLocked.CurrentOptions.Count == 4
+               && evAllLocked.CurrentOptions[0].IsLocked && evAllLocked.CurrentOptions[0].TextKey.EndsWith(".WEIGHT_NO_CARD", StringComparison.Ordinal)
+               && evAllLocked.CurrentOptions[1].IsLocked && evAllLocked.CurrentOptions[1].TextKey.EndsWith(".WATCH_LOW_HP", StringComparison.Ordinal)
+               && evAllLocked.CurrentOptions[2].IsLocked && evAllLocked.CurrentOptions[2].TextKey.EndsWith(".SHIM_NO_CARD", StringComparison.Ordinal)
+               && !evAllLocked.CurrentOptions[3].IsLocked && evAllLocked.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "All 3 locked options append zero-softlock LEAVE as 4th option");
+        await evAllLocked.CurrentOptions[3].Chosen();
+        Assert(evAllLocked.IsFinished, "CrookedCounterweight all-locked LEAVE fallback finishes cleanly");
     }
 
     private async Task VerifyAntSortingTableAsync()
@@ -745,12 +756,13 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyGrudgeVendingMachineAsync()
     {
-        // Case 1: Buy Potion via TRAY sub-page (40 Gold) & COIN_RETURN (+18 Gold)
+        // Case 1: Buy Potion via TRAY sub-page (40 Gold)
         RunState run1 = SetupTestRun("gvm-buy");
         Player p1 = run1.Players[0];
         p1.Gold = 100;
         var ev1 = BeginEventForPlayer<ThingsGrudgeVendingMachine>(p1, run1);
-        Assert(!ev1.CurrentOptions[0].IsLocked, "Insert Coin unlocked when gold >= 40 and open potion slots");
+        Assert(ev1.CurrentOptions.Count == 2 && !ev1.CurrentOptions[0].IsLocked && !ev1.CurrentOptions[1].IsLocked,
+            "GrudgeVendingMachine exposes 2 unlocked initial options [INSERT_COIN, KICK_ONCE] when gold >= 40 and open potion slots");
         await ev1.CurrentOptions[0].Chosen();
         Assert(!ev1.IsFinished && ev1.CurrentOptions.Count >= 2,
             "Insert Coin opens potion tray sub-page with potion choices + BACK");
@@ -765,19 +777,14 @@ public partial class DepthsProbeNode : Node
                && p1.Potions.Any(),
             "Buying potion deducts 40 Gold and adds 1 chosen Potion");
 
-        // Full potion belt locks INSERT_COIN with COIN_FULL, while COIN_RETURN grants 18 Gold
+        // Full potion belt locks INSERT_COIN with COIN_FULL while keeping 2 options total with KICK_ONCE unlocked
         while (p1.HasOpenPotionSlots)
             await PotionCmd.TryToProcure(ModelDb.Potion<BlockPotion>().ToMutable(), p1);
         var evFull = BeginEventForPlayer<ThingsGrudgeVendingMachine>(p1, run1);
-        Assert(evFull.CurrentOptions[0].IsLocked && evFull.CurrentOptions[0].Title.LocEntryKey.Contains("COIN_FULL"),
-            "Full potion belt locks Option 0 with COIN_FULL");
-        Assert(!evFull.CurrentOptions[2].IsLocked && evFull.CurrentOptions[2].TextKey.Contains("COIN_RETURN", StringComparison.Ordinal),
-            "GrudgeVendingMachine option 3 is COIN_RETURN");
-        int gBeforeReturn = p1.Gold;
-        await evFull.CurrentOptions[2].Chosen();
-        Assert(evFull.IsFinished && ThingsGrudgeVendingMachine.ReturnSlotGold == 18
-               && p1.Gold == gBeforeReturn + ThingsGrudgeVendingMachine.ReturnSlotGold,
-            "COIN_RETURN finishes cleanly and grants 18 Gold");
+        Assert(evFull.CurrentOptions.Count == 2
+               && evFull.CurrentOptions[0].IsLocked && evFull.CurrentOptions[0].Title.LocEntryKey.Contains("COIN_FULL")
+               && !evFull.CurrentOptions[1].IsLocked && evFull.CurrentOptions[1].TextKey.EndsWith(".KICK_ONCE", StringComparison.Ordinal),
+            "Full potion belt locks Option 0 with COIN_FULL while keeping 2 options total with KICK_ONCE unlocked");
 
         // Case 2a: 3-Kick progression without potions (free +40G -> Debt + Common Relic -> -50% Gold + Shame + Rare Relic, 0 HP damage)
         RunState runKick = SetupTestRun("gvm-kick3-debt");
@@ -1037,17 +1044,17 @@ public partial class DepthsProbeNode : Node
         AddChild(eventView);
         GetTree().Root.Size = eventView.Size;
 
-        (string Key, Func<Player, RunState, EventModel> Begin)[] items =
+        (string Key, Func<Player, RunState, EventModel> Begin, int ExpectedOpts)[] items =
         [
-            ("gilded_press", (p, r) => BeginEventForPlayer<ThingsGildedPress>(p, r)),
-            ("crooked_counterweight", (p, r) => BeginEventForPlayer<ThingsCrookedCounterweight>(p, r)),
-            ("ant_sorting_table", (p, r) => BeginEventForPlayer<ThingsAntSortingTable>(p, r)),
-            ("grudge_vending_machine", (p, r) => BeginEventForPlayer<ThingsGrudgeVendingMachine>(p, r)),
-            ("blind_crab_inkwell", (p, r) => BeginEventForPlayer<ThingsBlindCrabInkwell>(p, r)),
+            ("gilded_press", (p, r) => BeginEventForPlayer<ThingsGildedPress>(p, r), 2),
+            ("crooked_counterweight", (p, r) => BeginEventForPlayer<ThingsCrookedCounterweight>(p, r), 3),
+            ("ant_sorting_table", (p, r) => BeginEventForPlayer<ThingsAntSortingTable>(p, r), 3),
+            ("grudge_vending_machine", (p, r) => BeginEventForPlayer<ThingsGrudgeVendingMachine>(p, r), 2),
+            ("blind_crab_inkwell", (p, r) => BeginEventForPlayer<ThingsBlindCrabInkwell>(p, r), 3),
         ];
 
         foreach (string lang in new[] { "zhs", "eng" })
-        foreach (var (key, begin) in items)
+        foreach (var (key, begin, expectedOpts) in items)
         {
             SaveManager.Instance.SettingsSave.Language = lang;
             LocManager.Initialize();
@@ -1072,7 +1079,7 @@ public partial class DepthsProbeNode : Node
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
             var opts = layout.OptionButtons.ToList();
-            Assert(opts.Count == 3, $"Native layout renders 3 options for {key} ({lang})");
+            Assert(opts.Count == expectedOpts, $"Native layout renders {expectedOpts} options for {key} ({lang})");
             var lastBtn = opts[^1];
             float bottomY = lastBtn.GlobalPosition.Y + lastBtn.Size.Y;
             Assert(bottomY <= 1048f, $"Layout {key} ({lang}) bottomY={bottomY:F1} fits in 1080p safe zone");

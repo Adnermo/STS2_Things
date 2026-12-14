@@ -32,10 +32,10 @@ namespace STS2_Things.Monsters;
 /// <summary>
 /// 纵火者 (Arsonist) — Act 3 Normal Enemy for the "Journey" (征程) corridor.
 /// Deterministic 4-turn cycle:
-///   Ignite Hand (15/18 dmg + Ember Countdown 3 ticks for next turn) ->
+///   Ignite Hand (15/18 dmg + Ember Countdown 3 ticks for next turn; consumes Pyromania) ->
 ///   Flame Sweep (20/23 dmg + 2/3 Burns to Discard) ->
 ///   Pressurize (14/18 Block + 2/3 Strength + 1 Burn to Discard) ->
-///   Twin Flameburst (10x2 / 11x2 dmg + 2 Burns to Discard) -> repeat.
+///   Twin Flameburst (10x2 / 11x2 dmg + 2 Burns to Discard + regains Pyromania for next turn's Ignite Hand) -> repeat.
 /// </summary>
 public sealed class ThingsArsonist : ThingsSpineMonster
 {
@@ -212,6 +212,12 @@ public sealed class ThingsArsonist : ThingsSpineMonster
                 await ThingsArsonistEmberPower.ApplyOrQueueAsync(
                     choiceContext, playerCreature, Creature, igniteCardLimit: 0);
             }
+
+            if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding &&
+                Creature.GetPower<ThingsArsonistPyroPower>() is { } activePyro)
+            {
+                await PowerCmd.Remove(activePyro);
+            }
         }
 
         await FinishMotion("cast", IgniteHandDuration);
@@ -297,6 +303,12 @@ public sealed class ThingsArsonist : ThingsSpineMonster
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             await AddBurnsToLivingPlayersAsync(targets, FlameBurstBurnCount);
+        }
+
+        if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding && !Creature.HasPower<ThingsArsonistPyroPower>())
+        {
+            await PowerCmd.Apply<ThingsArsonistPyroPower>(
+                new ThrowingPlayerChoiceContext(), Creature, 1m, Creature, null);
         }
     }
 

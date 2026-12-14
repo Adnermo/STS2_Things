@@ -208,7 +208,7 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
         }
 
         await PlayerCmd.GainGold(BystanderGold, player);
-        PotionModel? potion = PotionFactory.CreateRandomPotionOutOfCombat(player, Rng);
+        PotionModel? potion = ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(player, Rng);
         if (ThingsEventHelpers.CanReceivePotion(player, potion))
             await PotionCmd.TryToProcure(potion!.ToMutable(), player);
         else

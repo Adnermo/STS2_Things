@@ -71,6 +71,49 @@ public sealed class ThingsScaleBeetleDominion : DominionModel
     }
 }
 
+public sealed class ThingsSnappingJaxtreeDominion : DominionModel
+{
+    private const decimal SapHealAmount = 6m;
+    private const decimal SapStrengthAmount = 1m;
+    private bool _triggered;
+
+    public override IEnumerable<IHoverTip> ExtraHoverTips =>
+    [
+        HoverTipFactory.FromPower<StrengthPower>()
+    ];
+
+    public override Task AfterRoomEntered(AbstractRoom room)
+    {
+        AssertMutable();
+        _triggered = false;
+        return base.AfterRoomEntered(room);
+    }
+
+    public override async Task AfterSideTurnStart(
+        CombatSide side,
+        IReadOnlyList<Creature> participants,
+        ICombatState combatState)
+    {
+        AssertMutable();
+        if (_triggered || side != CombatSide.Enemy || combatState.RoundNumber != 2)
+            return;
+
+        _triggered = true;
+        Creature[] aliveEnemies = combatState.Enemies.Where(c => c.IsAlive && !c.IsSecondaryEnemy).ToArray();
+        if (aliveEnemies.Length == 0)
+            return;
+
+        var choiceContext = new ThrowingPlayerChoiceContext();
+        foreach (Creature enemy in aliveEnemies)
+        {
+            if (!enemy.IsAlive)
+                continue;
+            await CreatureCmd.Heal(enemy, SapHealAmount);
+            await PowerCmd.Apply<StrengthPower>(choiceContext, enemy, SapStrengthAmount, null, null);
+        }
+    }
+}
+
 public sealed class ThingsBowlbugProgenitorDominion : DominionModel
 {
     public override IEnumerable<IHoverTip> ExtraHoverTips =>
@@ -380,6 +423,7 @@ internal static class ThingsEncounterDominionPatch
         {
             ThingsOriginFogmogBossEncounter => ModelDb.Dominion<ThingsOriginFogmogDominion>(),
             ThingsScaleBeetleBossEncounter => ModelDb.Dominion<ThingsScaleBeetleDominion>(),
+            ThingsSnappingJaxtreeBossEncounter => ModelDb.Dominion<ThingsSnappingJaxtreeDominion>(),
             ThingsBowlbugProgenitorBossEncounter => ModelDb.Dominion<ThingsBowlbugProgenitorDominion>(),
             ThingsCaveGodBossEncounter => ModelDb.Dominion<ThingsCaveGodDominion>(),
             ThingsHumanFaceTowerBossEncounter => ModelDb.Dominion<ThingsHumanFaceTowerDominion>(),

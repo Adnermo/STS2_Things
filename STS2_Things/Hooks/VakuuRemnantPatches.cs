@@ -65,7 +65,9 @@ namespace STS2_Things.Hooks;
 ///   - Direct compatibility exemptions (<see cref="ConfusedPower"/>, <see cref="VelvetChoker"/>,
 ///     <see cref="CorruptionPower"/>, <see cref="BurningSticks"/>).
 /// - Self+ally targeting permission for <see cref="ThingsVakuuFeedVakuu"/> and <see cref="ThingsVakuuLendEnergy"/> in multiplayer.
-/// - Pre-turn-end real pile restoration safety net before <c>Hook.AfterAutoPostPlayPhaseEntered</c>.
+/// - Pre-turn-end real pile restoration safety net before <c>Hook.AfterAutoPostPlayPhaseEntered</c>
+///   (<c>Priority.First</c>), plus direct <c>PlayerCmd.EndTurn</c> Phase 1 handoff and <c>CardCmd.AutoPlay</c>
+///   command-card isolation guards.
 /// - Unscaled Instinctive Backlash <c>Hook.ModifyDamageInternal</c> filter (preserves <see cref="ValueProp.Move"/>
 ///   for Osty / defensive attack-interception powers while stripping Additive &amp; Multiplicative modifiers and retaining Cap).
 /// </summary>
@@ -531,6 +533,38 @@ internal static class VakuuRemnantPatches
         }
     }
 
+    [HarmonyPatch(typeof(PlayerCmd), nameof(PlayerCmd.EndTurn))]
+    private static class PlayerCmdEndTurnGuardPatch
+    {
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(Player? player, bool canBackOut, bool __runOriginal)
+        {
+            if (!__runOriginal)
+                return false;
+
+            if (player == null || player.Creature.IsDead || !canBackOut)
+                return true;
+
+            if (!ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player))
+                return true;
+
+            if (ThingsVakuuProxyPower.IsMonsterPhaseBlockingEndTurn(player))
+            {
+                Sts2VersionSeam.ResetEndTurnButtonForPhaseTransition(player);
+                return false;
+            }
+
+            if (player.Creature.GetPower<ThingsVakuuProxyPower>() is { IsInMonsterPhase: true } proxy)
+            {
+                proxy.ExitMonsterPhaseAndRestoreVakuuPiles(player, commitBacklash: true);
+                Sts2VersionSeam.ResetEndTurnButtonForPhaseTransition(player);
+                return false;
+            }
+
+            return true;
+        }
+    }
+
     [HarmonyPatch(typeof(ConfusedPower), nameof(ConfusedPower.AfterCardDrawn))]
     private static class ConfusedPowerExemptCommandCardsPatch
     {
@@ -695,6 +729,7 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.AfterAutoPostPlayPhaseEntered))]
     private static class RestoreVakuuPilesBeforeAutoPostPlayPatch
     {
+        [HarmonyPriority(Priority.First)]
         private static void Prefix(Player? player)
         {
             if (player == null)
@@ -1269,6 +1304,34 @@ internal static class VakuuRemnantPatches
             if (card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(CardCmd), nameof(CardCmd.AutoPlay))]
+    private static class BlockCommandCardsAutoPlayPatch
+    {
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel? card, bool __runOriginal, ref Task __result)
+        {
+            if (!__runOriginal)
+                return false;
+
+            if (card is ThingsVakuuCommandCard)
+            {
+                if (card.Pile?.Type == PileType.Play && card.Owner != null)
+                {
+                    card.ExhaustOnNextPlay = false;
+                    __result = CardPileCmd.Add(card, PileType.Discard);
+                }
+                else
+                {
+                    __result = Task.CompletedTask;
+                }
+
                 return false;
             }
 

@@ -24,7 +24,7 @@ public sealed class ThingsRealityAlignedHouses : ThingsEventModel
     public const int MergeGoldCost = 45;
     public const int AddressMaxHpLoss = 5;
     public const int InitialRoadHpLoss = 4;
-    public const int InitialRoadGold = 55;
+    public const int InitialRoadGold = 35;
     public const int BlueHeal = 10;
     private const int MaximumLaps = 3;
     private int _completedLaps;

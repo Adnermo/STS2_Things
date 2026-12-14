@@ -92,7 +92,7 @@ public sealed class ThingsDivingBell : ThingsEventModel
         if (!_prizesRolled)
         {
             _prizesRolled = true;
-            _depth1Potion = PotionFactory.CreateRandomPotionOutOfCombat(EventOwner, Rng).ToMutable();
+            _depth1Potion = ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(EventOwner, Rng)?.ToMutable();
 
             RelicRarity preferredRarity = Rng.NextBool() ? RelicRarity.Uncommon : RelicRarity.Common;
             RelicModel pulled = RelicFactory.PullNextRelicFromFront(
@@ -219,8 +219,8 @@ public sealed class ThingsDivingBell : ThingsEventModel
     private async Task GrantDepth1PotionAsync()
     {
         Player player = EventOwner;
-        PotionModel potion = _depth1Potion ?? PotionFactory.CreateRandomPotionOutOfCombat(player, Rng).ToMutable();
-        if (!Hook.ShouldProcurePotion(player.RunState, player.Creature.CombatState, potion, player))
+        PotionModel? potion = _depth1Potion ?? ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(player, Rng)?.ToMutable();
+        if (potion == null || !Hook.ShouldProcurePotion(player.RunState, player.Creature.CombatState, potion, player))
         {
             await PlayerCmd.GainGold(PotionBlockedGoldFallback, player);
             return;

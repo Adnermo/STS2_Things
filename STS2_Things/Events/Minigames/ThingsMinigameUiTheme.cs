@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
+using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.ControllerInput;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
@@ -29,8 +30,34 @@ internal static partial class ThingsMinigameUiTheme
     public const string DivineButtonPath = "res://images/events/crystal_sphere/divine_button.png";
     public const string DivineButtonOutlinePath = "res://images/events/crystal_sphere/divine_button_outline.png";
     public const string ProceedButtonPath = "res://images/atlases/ui_atlas.sprites/proceed_button.tres";
-    public const string ProceedButtonOutlinePath = "res://images/atlases/compressed.sprites/proceed_button_outline.tres";
+    public const string ProceedButtonOutlinePath = "res://images/atlases/compressed_atlas.sprites/proceed_button_outline.tres";
+    public const string ProceedButtonOutlineLegacyPath = "res://images/atlases/compressed.sprites/proceed_button_outline.tres";
     public const string TinyNinePatchPath = "res://images/ui/tiny_nine_patch.png";
+
+    internal static string ResolveProceedButtonOutlinePath()
+    {
+        if ((AtlasManager.IsAtlasLoaded("compressed_atlas")
+                || Godot.FileAccess.FileExists("res://images/atlases/compressed_atlas.tpsheet"))
+            && ResourceLoader.Exists(ProceedButtonOutlinePath))
+        {
+            return ProceedButtonOutlinePath;
+        }
+
+        if ((AtlasManager.IsAtlasLoaded("compressed")
+                || Godot.FileAccess.FileExists("res://images/atlases/compressed.tpsheet"))
+            && ResourceLoader.Exists(ProceedButtonOutlineLegacyPath))
+        {
+            return ProceedButtonOutlineLegacyPath;
+        }
+
+        if (ResourceLoader.Exists(ProceedButtonOutlinePath))
+            return ProceedButtonOutlinePath;
+
+        if (ResourceLoader.Exists(ProceedButtonOutlineLegacyPath))
+            return ProceedButtonOutlineLegacyPath;
+
+        return ProceedButtonOutlinePath;
+    }
 
     public static readonly Color VanillaCream = new(1f, 0.9647f, 0.8863f, 1f);
     public static readonly Color VanillaGold = new(0.9961f, 0.8196f, 0f, 1f);
@@ -862,7 +889,7 @@ internal static partial class ThingsMinigameUiTheme
             };
 
             Texture2D? mainTex = TryLoadTexture(ProceedButtonPath) ?? TryLoadTexture(DivineButtonPath);
-            Texture2D? outlineTex = TryLoadTexture(ProceedButtonOutlinePath);
+            Texture2D? outlineTex = TryLoadTexture(ResolveProceedButtonOutlinePath());
 
             btn._image = new TextureRect
             {

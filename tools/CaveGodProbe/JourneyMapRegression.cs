@@ -738,6 +738,7 @@ public partial class CaveGodProbeNode
             // 2. 20-seed SP + MP + Save/Load + BigGameHunter topology & invariant stress test
             int leftRailCount = 0;
             int rightRailCount = 0;
+            int sumTotalNodes = 0, sumInteriorNodes = 0, sumRestInterior = 0, sumUnknown = 0, sumMonster = 0, sumTreasure = 0, sumElite = 0, sumShop = 0;
             for (int i = 0; i < 20; i++)
             {
                 bool isMp = i % 4 == 3;
@@ -785,6 +786,7 @@ public partial class CaveGodProbeNode
                 // Verify genuine horizontal railway segments & strict row/direction invariants
                 int topRow = expectedRows - 1;
                 int midTreasureRow = expectedRows - 7;
+                int lateTreasureRow = topRow - 1;
                 var horizEdges = plan.RailEdges.Where(e => e.From.row == e.To.row).ToList();
                 Assert(horizEdges.Count > 0, $"[{seed}] Expected horizontal railway edges on every seed!");
                 foreach (var he in horizEdges)
@@ -792,9 +794,35 @@ public partial class CaveGodProbeNode
                     Assert(plan.IsHorizontalRailEdge(he.From, he.To), $"[{seed}] IsHorizontalRailEdge returned false for {he.From}->{he.To}");
                     Assert(Math.Abs(he.To.col - he.From.col) == 1, $"[{seed}] Non-adjacent horizontal rail edge {he.From}->{he.To}");
                     Assert(he.From.row != 1 && he.From.row != 2 && he.From.row != topRow &&
-                           he.From.row != midTreasureRow && he.From.row != topRow - 7,
+                           he.From.row != midTreasureRow && he.From.row != lateTreasureRow && he.From.row != topRow - 7,
                         $"[{seed}] Horizontal rail edge on forbidden row {he.From.row}");
                 }
+
+                // Dual Treasure rows: both midTreasureRow and lateTreasureRow must be fixed Treasure rows
+                var midTreasurePts = map.GetPointsInRow(midTreasureRow).ToList();
+                var lateTreasurePts = map.GetPointsInRow(lateTreasureRow).ToList();
+                Assert(midTreasurePts.Count > 0 && midTreasurePts.All(p => p.PointType == MapPointType.Treasure && !p.CanBeModified),
+                    $"[{seed}] midTreasureRow ({midTreasureRow}) must be all fixed Treasure points");
+                Assert(lateTreasurePts.Count > 0 && lateTreasurePts.All(p => p.PointType == MapPointType.Treasure && !p.CanBeModified),
+                    $"[{seed}] lateTreasureRow ({lateTreasureRow}) must be all fixed Treasure points");
+
+                var allPts = map.GetAllMapPoints().ToList();
+                int interiorRest = allPts.Count(p => p.CanBeModified && p.PointType == MapPointType.RestSite);
+                int interiorUnknown = allPts.Count(p => p.CanBeModified && p.PointType == MapPointType.Unknown);
+                int totalMonster = allPts.Count(p => p.PointType == MapPointType.Monster);
+                int totalTreasure = allPts.Count(p => p.PointType == MapPointType.Treasure);
+                int totalElite = allPts.Count(p => p.PointType == MapPointType.Elite);
+                int totalShop = allPts.Count(p => p.PointType == MapPointType.Shop);
+                sumTotalNodes += allPts.Count;
+                sumInteriorNodes += allPts.Count(p => p.CanBeModified);
+                sumRestInterior += interiorRest;
+                sumUnknown += interiorUnknown;
+                sumMonster += totalMonster;
+                sumTreasure += totalTreasure;
+                sumElite += totalElite;
+                sumShop += totalShop;
+                Assert(interiorRest >= 10, $"[{seed}] Expected boosted interior RestSites >= 10, got {interiorRest}");
+                Assert(interiorUnknown >= 18, $"[{seed}] Expected boosted interior Unknowns >= 18, got {interiorUnknown}");
                 foreach (var rowGroup in horizEdges.GroupBy(e => e.From.row))
                 {
                     var dirs = rowGroup.Select(e => Math.Sign(e.To.col - e.From.col)).Distinct().ToList();
@@ -914,6 +942,16 @@ public partial class CaveGodProbeNode
                     }
                 }
 
+                // ReplaceTreasureWithElites test on first 2 seeds (Warden Ascension replaces BOTH Treasure rows with Elites)
+                if (i < 2)
+                {
+                    var (_, _, eliteReplacedMap) = BuildJourneyRun(seed, isMp ? 2 : 1, ascension: 0, replaceTreasureWithElites: true);
+                    Assert(eliteReplacedMap.GetPointsInRow(midTreasureRow).All(p => p.PointType == MapPointType.Elite && !p.CanBeModified),
+                        $"[{seed}] replaceTreasureWithElites must replace midTreasureRow with fixed Elites");
+                    Assert(eliteReplacedMap.GetPointsInRow(lateTreasureRow).All(p => p.PointType == MapPointType.Elite && !p.CanBeModified),
+                        $"[{seed}] replaceTreasureWithElites must replace lateTreasureRow with fixed Elites");
+                }
+
                 // BigGameHunter test on first 2 seeds
                 if (i < 2)
                 {
@@ -929,6 +967,7 @@ public partial class CaveGodProbeNode
                 }
             }
             Assert(leftRailCount > 0 && rightRailCount > 0, $"Expected both left & right rail layouts across 20 seeds (L={leftRailCount}, R={rightRailCount})");
+            GD.Print($"[JourneyVerify] 20-seed avg distribution: total={sumTotalNodes / 20.0:F1}, interior={sumInteriorNodes / 20.0:F1}, rest(int)={sumRestInterior / 20.0:F1}, unknown={sumUnknown / 20.0:F1}, treasure={sumTreasure / 20.0:F1}, elite={sumElite / 20.0:F1}, shop={sumShop / 20.0:F1}, monster(all)={sumMonster / 20.0:F1} ({sumMonster * 100.0 / sumTotalNodes:F1}%)");
             GD.Print($"[JourneyVerify] 2/5 20-seed 9-col crisscrossing 3-branch railway, DAG, planarity, Crossroads, SavedActMap & BigGameHunter (L={leftRailCount}, R={rightRailCount}): PASS");
 
             // 3. Encounter routing: Corridor vs Train, cursor isolation, mid-combat reload stability, and Dual-Boss dispatch

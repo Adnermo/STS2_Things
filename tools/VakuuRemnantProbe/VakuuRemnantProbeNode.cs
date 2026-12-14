@@ -145,6 +145,7 @@ public partial class VakuuRemnantProbeNode : Node
             await CheckPaelsEyeExtraTurnRoundNumberGating();
             await CheckPhase2VulnerableDurationAndTurnEndSafetyNet();
             await CheckHarmonyPrefixPriorityAndPairedStateModCompatibility();
+            await CheckPhase1EndTurnAndAutoPlayDefensiveGuards();
 
             DeactivateSyntheticCombat();
             GD.Print($"VakuuRemnant probe: PASS ({_checks} assertions)");
@@ -3628,12 +3629,13 @@ public partial class VakuuRemnantProbeNode : Node
     {
         // 1) Audit EVERY short-circuiting bool Prefix in VakuuRemnantPatches:
         //    all must carry [HarmonyPriority(Priority.Last)] (< Priority.Normal = 400) and accept bool __runOriginal,
-        //    while UnscaledBacklashDamageHookPatch stays void at Priority.First.
+        //    while UnscaledBacklashDamageHookPatch and RestoreVakuuPilesBeforeAutoPostPlayPatch stay void at Priority.First.
         Type vakuuPatchesType = typeof(ThingsVakuuRemnant).Assembly.GetType(
             "STS2_Things.Hooks.VakuuRemnantPatches", throwOnError: true)!;
         Type[] nestedPatchTypes = vakuuPatchesType.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic);
         int auditedBoolPrefixes = 0;
         MethodInfo? unscaledBacklashPrefix = null;
+        MethodInfo? restoreBeforeAutoPostPlayPrefix = null;
 
         foreach (Type patchType in nestedPatchTypes)
         {
@@ -3648,6 +3650,16 @@ public partial class VakuuRemnantProbeNode : Node
                     ?? patchType.GetCustomAttribute<HarmonyPriority>();
                 Assert(prefix.ReturnType == typeof(void) && firstAttr != null && firstAttr.info.priority == Priority.First,
                     $"UnscaledBacklashDamageHookPatch.Prefix stays void with Priority.First (got return={prefix.ReturnType.Name}, priority={firstAttr?.info.priority}).");
+                continue;
+            }
+
+            if (patchType.Name == "RestoreVakuuPilesBeforeAutoPostPlayPatch")
+            {
+                restoreBeforeAutoPostPlayPrefix = prefix;
+                HarmonyPriority? firstAttr = prefix.GetCustomAttribute<HarmonyPriority>()
+                    ?? patchType.GetCustomAttribute<HarmonyPriority>();
+                Assert(prefix.ReturnType == typeof(void) && firstAttr != null && firstAttr.info.priority == Priority.First,
+                    $"RestoreVakuuPilesBeforeAutoPostPlayPatch.Prefix stays void with Priority.First (got return={prefix.ReturnType.Name}, priority={firstAttr?.info.priority}).");
                 continue;
             }
 
@@ -3666,12 +3678,14 @@ public partial class VakuuRemnantProbeNode : Node
                 $"{patchType.Name}.Prefix must accept bool __runOriginal.");
         }
 
-        Assert(auditedBoolPrefixes == 44,
-            $"Audited all 44 active short-circuiting bool Prefixes in VakuuRemnantPatches (got {auditedBoolPrefixes}).");
+        Assert(auditedBoolPrefixes == 46,
+            $"Audited all 46 active short-circuiting bool Prefixes in VakuuRemnantPatches (got {auditedBoolPrefixes}).");
         Assert(unscaledBacklashPrefix != null,
             "Verified UnscaledBacklashDamageHookPatch.Prefix is present and preserved at Priority.First.");
+        Assert(restoreBeforeAutoPostPlayPrefix != null,
+            "Verified RestoreVakuuPilesBeforeAutoPostPlayPatch.Prefix is present and hardened at Priority.First.");
 
-        // Verify live Harmony patch registry reflects Priority.Last (< Priority.Normal = 400) for all 44 prefixes.
+        // Verify live Harmony patch registry reflects Priority.Last (< Priority.Normal = 400) for all 46 prefixes.
         int liveVakuuBoolPrefixes = 0;
         foreach (MethodBase patchedMethod in Harmony.GetAllPatchedMethods())
         {
@@ -3803,6 +3817,158 @@ public partial class VakuuRemnantProbeNode : Node
         }
     }
 
+    private static async Task CheckPhase1EndTurnAndAutoPlayDefensiveGuards()
+    {
+        // a) Verify RestoreVakuuPilesBeforeAutoPostPlayPatch is live at Priority.First on Hook.AfterAutoPostPlayPhaseEntered
+        //    and restores real piles BEFORE StampedePower runs if AfterAutoPostPlayPhaseEntered ever fires mid-Phase-1.
+        MethodInfo? afterAutoPostPlay = AccessTools.DeclaredMethod(
+            typeof(Hook),
+            nameof(Hook.AfterAutoPostPlayPhaseEntered));
+        Assert(afterAutoPostPlay != null, "Resolved Hook.AfterAutoPostPlayPhaseEntered target method.");
+        Patches? postPlayPatchInfo = Harmony.GetPatchInfo(afterAutoPostPlay);
+        Patch? restorePatch = postPlayPatchInfo?.Prefixes.SingleOrDefault(
+            patch => patch.PatchMethod?.DeclaringType?.Name == "RestoreVakuuPilesBeforeAutoPostPlayPatch");
+        Assert(restorePatch != null && restorePatch.priority == Priority.First,
+            $"RestoreVakuuPilesBeforeAutoPostPlayPatch is registered live at Priority.First (got {restorePatch?.priority.ToString() ?? "missing"}).");
+
+        {
+            Fixture s = await CreateScenario(players: 1, ascension: 0, seed: "vakuu-f2-c1994232-postplay");
+            Player p = s.Player;
+            PlayerCombatState pcs = p.PlayerCombatState!;
+            ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+            await PowerCmd.Apply<StampedePower>(Choice, p.Creature, 1, p.Creature, null);
+            CardModel realStrike = s.State.CreateCard<StrikeIronclad>(p);
+            await CardPileCmd.AddGeneratedCardToCombat(realStrike, PileType.Hand, null);
+            pcs.Energy = 2;
+
+            await EnterMonsterPhaseViaAutoPrePlayAsync(s.State, p);
+            await MoveAllMonsterHandToDiscard(pcs);
+            var swipe = pcs.AllCards.OfType<ThingsVakuuCasualSwipe>().First();
+            MoveToHandSilent(pcs, swipe);
+            pcs.Energy = 0;
+
+            int handHpBefore = s.Hand.Creature.CurrentHp;
+            var hookChoice = new HookPlayerChoiceContext(p, LocalContext.NetId ?? p.NetId, GameActionType.Combat);
+            await Hook.AfterAutoPostPlayPhaseEntered(hookChoice, s.State, p);
+
+            Assert(!proxy.IsInMonsterPhase && pcs.AllCards.All(c => c is not ThingsVakuuCommandCard),
+                "AfterAutoPostPlayPhaseEntered Priority.First prefix restored real piles before StampedePower ran.");
+            Assert(s.Hand.Creature.CurrentHp < handHpBefore,
+                $"StampedePower auto-played restored real StrikeIronclad instead of Vakuu's command hand (handHp {handHpBefore} -> {s.Hand.Creature.CurrentHp}).");
+            Assert(proxy.CommandAttacksPlayedThisTurn == 0 &&
+                   s.Hand.NextMove.Intents.OfType<SingleAttackIntent>().All(IsInstinctiveBacklashIntent),
+                "StampedePower did NOT auto-play CasualSwipe during AfterAutoPostPlayPhaseEntered.");
+        }
+
+        // b) Verify CardCmd.AutoPlay on a ThingsVakuuCommandCard during Phase 1 is blocked cleanly
+        //    (both direct Hand auto-play and DistilledChaos / CardPileCmd.AutoPlayFromDrawPile Play-pile path),
+        //    while real player cards in Phase 2 still auto-play normally.
+        {
+            Fixture s = await CreateScenario(players: 1, ascension: 0, seed: "vakuu-f2-c1994232-autoplay");
+            Player p = s.Player;
+            PlayerCombatState pcs = p.PlayerCombatState!;
+            ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+            pcs.Energy = 3;
+            await EnterMonsterPhaseViaAutoPrePlayAsync(s.State, p);
+            await MoveAllMonsterHandToDiscard(pcs);
+            proxy.RefreshBoundOrFallbackHandIntent();
+
+            var swipe = pcs.AllCards.OfType<ThingsVakuuCasualSwipe>().First();
+            MoveToHandSilent(pcs, swipe);
+            pcs.Energy = 3;
+            proxy.RefreshBoundOrFallbackHandIntent();
+            int handPowersBefore = s.Hand.Creature.Powers.Count;
+
+            Task blockedTask = CardCmd.AutoPlay(Choice, swipe, null);
+            Assert(blockedTask.IsCompletedSuccessfully,
+                "CardCmd.AutoPlay on Phase 1 ThingsVakuuCommandCard returns a completed task immediately.");
+            await blockedTask;
+
+            Assert(swipe.Pile?.Type == PileType.Hand,
+                $"Blocked AutoPlay leaves ThingsVakuuCasualSwipe unplayed in Hand (got pile={swipe.Pile?.Type}).");
+            Assert(pcs.Energy == 3 &&
+                   proxy.CommandAttacksPlayedThisTurn == 0 &&
+                   s.Hand.NextMove.Intents.OfType<SingleAttackIntent>().All(IsInstinctiveBacklashIntent) &&
+                   !s.Hand.NextMove.Intents.OfType<DefendIntent>().Any(),
+                $"Blocked AutoPlay executed zero command effects (energy={pcs.Energy}, atks={proxy.CommandAttacksPlayedThisTurn}, move={s.Hand.NextMove.Id}).");
+
+            // DistilledChaos path: CardPileCmd.AutoPlayFromDrawPile moves top Draw cards to Play then calls CardCmd.AutoPlay.
+            await CardPileCmd.AutoPlayFromDrawPile(Choice, p, 3, CardPilePosition.Top, forceExhaust: false);
+            Assert(!pcs.PlayPile.Cards.Any(),
+                $"AutoPlayFromDrawPile during Phase 1 leaves 0 command cards stranded in PlayPile (got {pcs.PlayPile.Cards.Count}).");
+            Assert(pcs.Energy == 3 &&
+                   proxy.CommandAttacksPlayedThisTurn == 0 &&
+                   s.Hand.Creature.Powers.Count == handPowersBefore &&
+                   s.Hand.NextMove.Intents.OfType<SingleAttackIntent>().All(IsInstinctiveBacklashIntent) &&
+                   !s.Hand.NextMove.Intents.OfType<DefendIntent>().Any() &&
+                   !s.Hand.NextMove.Intents.OfType<BuffIntent>().Any() &&
+                   !s.Hand.NextMove.Intents.OfType<DebuffIntent>().Any() &&
+                   !s.Hand.NextMove.Intents.OfType<StatusIntent>().Any(),
+                $"AutoPlayFromDrawPile during Phase 1 executed zero command effects (energy={pcs.Energy}, atks={proxy.CommandAttacksPlayedThisTurn}, move={s.Hand.NextMove.Id}).");
+
+            // Control check: CardCmd.AutoPlay still plays real player cards normally in Phase 2!
+            await MoveAllMonsterHandToDiscard(pcs);
+            pcs.Energy = 0;
+            await ExitMonsterPhaseViaEndTurnActionAsync(p);
+            Assert(!proxy.IsInMonsterPhase, "Exited Phase 1 cleanly before real-card AutoPlay control check.");
+
+            CardModel realDefend = s.State.CreateCard<DefendIronclad>(p);
+            await CardPileCmd.AddGeneratedCardToCombat(realDefend, PileType.Hand, null);
+            int blockBefore = p.Creature.Block;
+            await CardCmd.AutoPlay(Choice, realDefend, null);
+            Assert(p.Creature.Block > blockBefore && realDefend.Pile?.Type == PileType.Discard,
+                $"Real player card DefendIronclad still auto-plays normally in Phase 2 (block {blockBefore} -> {p.Creature.Block}, pile={realDefend.Pile?.Type}).");
+        }
+
+        // c) Verify direct PlayerCmd.EndTurn(player, canBackOut: true) during Phase 1 mirrors EndPlayerTurnActionGuardPatch:
+        //    - While blocked (unspent Monster Energy + playable command card): stays in Phase 1, NOT ready to end turn.
+        //    - When unblocked: transitions cleanly to Phase 2 (restores real hand & energy, zero leaked command cards)
+        //      instead of ending the player's turn or letting AfterAutoPostPlayPhaseEntered run on Vakuu's command hand.
+        //    - Subsequent call in Phase 2 ends the player's turn normally.
+        {
+            Fixture s = await CreateScenario(players: 1, ascension: 0, seed: "vakuu-f2-c1994232-endturn");
+            Player p = s.Player;
+            PlayerCombatState pcs = p.PlayerCombatState!;
+            ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+            CardModel realMarker = s.State.CreateCard<Burn>(p);
+            await CardPileCmd.AddGeneratedCardToCombat(realMarker, PileType.Hand, null);
+            pcs.Energy = 2;
+
+            await EnterMonsterPhaseViaAutoPrePlayAsync(s.State, p);
+            Assert(proxy.IsInMonsterPhase && pcs.Energy == 3 && !pcs.Hand.Cards.Contains(realMarker),
+                "Phase 1 active with 3 Monster Energy and real Burn stashed.");
+
+            // Direct PlayerCmd.EndTurn while blocked keeps player in Phase 1 and does not mark ready to end turn.
+            PlayerCmd.EndTurn(p, canBackOut: true);
+            Assert(proxy.IsInMonsterPhase && !CombatManager.Instance.IsPlayerReadyToEndTurn(p),
+                "Direct PlayerCmd.EndTurn(canBackOut: true) during locked Phase 1 blocks exit and does NOT end turn.");
+
+            // Spend/clear Phase 1 so transition is unlocked -> direct PlayerCmd.EndTurn transitions Phase 1 -> Phase 2!
+            await MoveAllMonsterHandToDiscard(pcs);
+            pcs.Energy = 0;
+            proxy.RefreshBoundOrFallbackHandIntent();
+
+            PlayerCmd.EndTurn(p, canBackOut: true);
+            Assert(!proxy.IsInMonsterPhase,
+                "Direct PlayerCmd.EndTurn(canBackOut: true) during unlocked Phase 1 transitions to Phase 2.");
+            Assert(!CombatManager.Instance.IsPlayerReadyToEndTurn(p),
+                "Direct PlayerCmd.EndTurn(canBackOut: true) Phase 1 -> Phase 2 transition does NOT mark player ready to end turn.");
+            Assert(pcs.AllCards.All(c => c is not ThingsVakuuCommandCard) &&
+                   pcs.Hand.Cards.Contains(realMarker) &&
+                   pcs.Energy == 2,
+                $"Phase 1 -> Phase 2 handoff via PlayerCmd.EndTurn restored real hand/Burn and stashed energy 2 (got {pcs.Energy}).");
+
+            // Now in Phase 2, calling PlayerCmd.EndTurn(canBackOut: true) ends the player's turn normally.
+            PlayerCmd.EndTurn(p, canBackOut: true);
+            Assert(CombatManager.Instance.IsPlayerReadyToEndTurn(p),
+                "Direct PlayerCmd.EndTurn(canBackOut: true) in Phase 2 marks player ready to end turn normally.");
+            UndoReadyToEndTurn(p);
+        }
+    }
+
     private async Task RenderAllCardsPreviewPngs()
     {
         SaveManager.Instance.SettingsSave.Language = "zhs";
@@ -3926,7 +4092,14 @@ public partial class VakuuRemnantProbeNode : Node
     private static async Task PlayCommandCardAsync(CardModel card, Player player, Creature? target)
     {
         Assert(card.CanPlay(), $"Command card {card.Id.Entry} is playable (Energy={player.PlayerCombatState!.Energy}, Cost={card.EnergyCost.GetWithModifiers(CostModifiers.All)}).");
-        await card.SpendResources();
-        await CardCmd.AutoPlay(Choice, card, target, AutoPlayType.Default, skipXCapture: true);
+        var (energySpent, starsSpent) = await card.SpendResources();
+        var resources = new ResourceInfo
+        {
+            EnergySpent = energySpent,
+            EnergyValue = energySpent,
+            StarsSpent = starsSpent,
+            StarValue = starsSpent,
+        };
+        await card.OnPlayWrapper(Choice, target, isAutoPlay: false, resources, skipCardPileVisuals: true);
     }
 }

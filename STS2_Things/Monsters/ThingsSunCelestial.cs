@@ -53,6 +53,7 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
     public const string EclipseConvergenceMoveId = "ECLIPSE_CONVERGENCE_MOVE";
 
     public const int MaxCoronaStacks = 3;
+    public const int InitialArtifact = 3;
     public const int ZenithBlazeDamagePerCorona = 4;
     public const int AscensionZenithBlazeDamagePerCorona = 5;
     public const int ZenithBlazeHitCount = 2;
@@ -72,6 +73,7 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
     private const string SolarDuskSfx = "event:/sfx/enemy/enemy_attacks/the_kin_priest/the_kin_priest_soul_beam";
 
     private bool _sunRiseTriggered;
+    private bool _initialArtifactApplied;
     private bool _isExecutingZenithBlaze;
     private bool _deathHandled;
     private bool _eclipsePending;
@@ -142,6 +144,7 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
         ModelDb.Power<ThingsSolarCoronaPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsSolarEmberCadencePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsSolarScorchPower>().ResolvedBigIconPath,
+        ModelDb.Power<ArtifactPower>().ResolvedBigIconPath,
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
         ModelDb.Power<WeakPower>().ResolvedBigIconPath,
         ModelDb.Power<VulnerablePower>().ResolvedBigIconPath,
@@ -168,6 +171,7 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
     {
         base.AfterCloned();
         _sunRiseTriggered = false;
+        _initialArtifactApplied = false;
         _isExecutingZenithBlaze = false;
         _deathHandled = false;
         _eclipsePending = false;
@@ -218,6 +222,17 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
                 new ThrowingPlayerChoiceContext(),
                 Creature,
                 ThingsSolarEmberCadencePower.CardInterval,
+                Creature,
+                null);
+        }
+
+        if (!_initialArtifactApplied)
+        {
+            _initialArtifactApplied = true;
+            await PowerCmd.Apply<ArtifactPower>(
+                new ThrowingPlayerChoiceContext(),
+                Creature,
+                InitialArtifact,
                 Creature,
                 null);
         }

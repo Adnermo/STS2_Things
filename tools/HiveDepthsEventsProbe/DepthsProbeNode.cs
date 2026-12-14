@@ -340,7 +340,11 @@ public partial class DepthsProbeNode : Node
             var booth = BeginEventForPlayer<ThingsSpliceBooth>(p, run);
             AssertTextClean(booth.Title.GetFormattedText(), $"SpliceBooth.Title ({lang})");
             AssertTextClean(booth.Description!.GetFormattedText(), $"SpliceBooth.Init ({lang})");
-            foreach (string optKey in new[] { "OVERCLOCK", "OVERCLOCK_LOW_HP", "OVERCLOCK_NO_CARD", "REWIRE", "REWIRE_NO_CARDS", "SALVAGE", "LEAVE" })
+            foreach (string promptKey in new[] { "overclockPrompt", "rewirePrompt", "salvagePrompt" })
+            {
+                AssertTextClean(FormatEventLoc(booth, $"THINGS_SPLICE_BOOTH.{promptKey}"), $"SB {promptKey} ({lang})");
+            }
+            foreach (string optKey in new[] { "OVERCLOCK", "OVERCLOCK_LOW_HP", "OVERCLOCK_NO_CARD", "REWIRE", "REWIRE_NO_CARDS", "SALVAGE", "SALVAGE_NO_CARD", "LEAVE" })
             {
                 AssertTextClean(FormatEventLoc(booth, $"THINGS_SPLICE_BOOTH.pages.INITIAL.options.{optKey}.title"), $"SB {optKey}.title ({lang})");
                 AssertTextClean(FormatEventLoc(booth, $"THINGS_SPLICE_BOOTH.pages.INITIAL.options.{optKey}.description"), $"SB {optKey}.desc ({lang})");
@@ -592,8 +596,8 @@ public partial class DepthsProbeNode : Node
         Assert(ev1.CurrentOptions.Count == 3, "SpliceBooth exposes 3 initial options");
         Assert(!ev1.CurrentOptions[0].IsLocked && !ev1.CurrentOptions[1].IsLocked,
             "Overclock and Rewire unlocked initially");
-        Assert(ev1.CurrentOptions[2].Title.LocEntryKey.Contains("LEAVE"),
-            "With 0 upgraded cards, Option 2 falls back cleanly to LEAVE");
+        Assert(ev1.CurrentOptions[2].IsLocked && ev1.CurrentOptions[2].Title.LocEntryKey.Contains("SALVAGE_NO_CARD"),
+            "With 0 upgraded cards, Option 2 locks with SALVAGE_NO_CARD without appending LEAVE");
 
         // Cancel Overclock preserves MaxHp & stays open
         int maxHpBefore = p1.Creature.MaxHp;
@@ -676,7 +680,8 @@ public partial class DepthsProbeNode : Node
         Assert(evNoHigh.CurrentOptions[0].IsLocked && evNoHigh.CurrentOptions[0].Title.LocEntryKey.Contains("OVERCLOCK_NO_CARD"),
             "Deck with no >=2 cost cards locks Overclock with OVERCLOCK_NO_CARD");
 
-        // Case 2: Rewire Pair (0 HP, +1 Clumsy curse, pick 2 non-curse -> same class, same rarity, upgraded)
+        // Case 2: Rewire (0 HP, +1 Clumsy curse, pick 1 non-curse -> same class, same rarity, upgraded)
+        Assert(ThingsSpliceBooth.RewireCardCount == 1, "SpliceBooth RewireCardCount == 1");
         RunState run2 = SetupTestRun("sb-rewire");
         Player p2 = run2.Players[0];
         CardModel commonCard = run2.CreateCard<PommelStrike>(p2);
@@ -696,61 +701,96 @@ public partial class DepthsProbeNode : Node
         Assert(!ev2.IsFinished && p2.Creature.CurrentHp == hpBefore2 && p2.Deck.Cards.Count(c => c is Clumsy) == clumsyBefore2,
             "Canceling Rewire preserves HP, adds no Clumsy, and keeps event open");
 
-        // Select exact PommelStrike (Common) + DemonForm (Rare); verify Curse/Status excluded from selector list
-        var rewireSelector = new ProbeMultiCardSelector([commonCard, rareCard]);
+        // Select 1 card (DemonForm Rare); verify Curse/Status excluded and Common offered
+        var rewireSelector = new ProbeCardSelector(targetPredicate: c => c == rareCard);
         using (ProbeRuntimeApi.UseSelector(rewireSelector))
         {
             await ev2.CurrentOptions[1].Chosen();
         }
-        Assert(!rewireSelector.LastOffered.Contains(curse2) && !rewireSelector.LastOffered.Contains(wax2),
-            "Rewire excludes Curse and Status cards without class pool replacements");
+        Assert(rewireSelector.LastMinSelect == 1 && rewireSelector.LastMaxSelect == ThingsSpliceBooth.RewireCardCount,
+            "Rewire selector requests exactly 1 card");
+        Assert(!rewireSelector.LastOffered.Contains(curse2) && !rewireSelector.LastOffered.Contains(wax2)
+               && rewireSelector.LastOffered.Contains(commonCard) && rewireSelector.LastOffered.Contains(rareCard),
+            "Rewire excludes Curse and Status cards while offering transformable class cards");
         Assert(ev2.IsFinished && p2.Creature.CurrentHp == hpBefore2,
             "Rewire deals 0 HP damage and finishes event");
         Assert(p2.Deck.Cards.Count(c => c is Clumsy) == clumsyBefore2 + 1,
             "Rewire adds 1 Clumsy curse to Deck");
-        Assert(!p2.Deck.Cards.Contains(commonCard) && !p2.Deck.Cards.Contains(rareCard),
-            "Original Common and Rare cards removed by Transform");
-        // Last two added cards (transformed replacements sit in Deck)
+        Assert(!p2.Deck.Cards.Contains(rareCard) && p2.Deck.Cards.Contains(commonCard),
+            "Only the 1 selected Rare card is removed by Transform");
         List<CardModel> newRare = p2.Deck.Cards.Where(c => c.Rarity == CardRarity.Rare && c.Pool == p2.Character.CardPool).ToList();
         Assert(newRare.Count == 1 && newRare[0].Id != rareCard.Id && newRare[0].IsUpgraded,
             "Rare Rewire replacement is different same-class Upgraded Rare card");
-        Assert(p2.Deck.Cards.Any(c => c.Rarity == CardRarity.Common && c.Pool == p2.Character.CardPool && c.Id != commonCard.Id && c.IsUpgraded),
-            "Common Rewire replacement is different same-class Upgraded Common card");
 
-        // <2 eligible cards locks Rewire with REWIRE_NO_CARDS and blocks IsAllowed when no other option applies
+        // 1 rewireable card keeps REWIRE unlocked (RewireCardCount == 1) without appending LEAVE
+        RunState run2One = SetupTestRun("sb-one-rewire");
+        Player p2One = run2One.Players[0];
+        CardModel keepStrike = p2One.Deck.Cards.First(c => c is StrikeIronclad);
+        foreach (CardModel c in p2One.Deck.Cards.Where(c => c != keepStrike).ToList())
+            await CardPileCmd.RemoveFromDeck(c);
+        Assert(ModelDb.Event<ThingsSpliceBooth>().IsAllowed(run2One),
+            "SpliceBooth IsAllowed allows deck with 1 rewireable card when RewireCardCount == 1");
+        var ev2One = BeginEventForPlayer<ThingsSpliceBooth>(p2One, run2One);
+        Assert(ev2One.CurrentOptions.Count == 3
+               && ev2One.CurrentOptions[0].IsLocked && ev2One.CurrentOptions[0].Title.LocEntryKey.Contains("OVERCLOCK_NO_CARD")
+               && !ev2One.CurrentOptions[1].IsLocked
+               && ev2One.CurrentOptions[2].IsLocked && ev2One.CurrentOptions[2].Title.LocEntryKey.Contains("SALVAGE_NO_CARD"),
+            "With 1 rewireable card, REWIRE stays unlocked and LEAVE is not appended");
+
+        // 0 eligible cards locks ALL 3 options (OVERCLOCK_NO_CARD, REWIRE_NO_CARDS, SALVAGE_NO_CARD) and appends LEAVE as 4th option
         RunState run2Thin = SetupTestRun("sb-thin");
         Player p2Thin = run2Thin.Players[0];
-        CardModel keepStrike = p2Thin.Deck.Cards.First(c => c is StrikeIronclad);
-        foreach (CardModel c in p2Thin.Deck.Cards.Where(c => c != keepStrike).ToList())
+        foreach (CardModel c in p2Thin.Deck.Cards.ToList())
             await CardPileCmd.RemoveFromDeck(c);
+        await CardPileCmd.Add(run2Thin.CreateCard<Injury>(p2Thin), PileType.Deck);
         Assert(!ModelDb.Event<ThingsSpliceBooth>().IsAllowed(run2Thin),
-            "SpliceBooth IsAllowed blocks deck with <2 rewireable cards, no >=2 cost card, and no upgraded card");
+            "SpliceBooth IsAllowed blocks deck with 0 rewireable cards, no >=2 cost card, and no upgraded card");
         var ev2Thin = BeginEventForPlayer<ThingsSpliceBooth>(p2Thin, run2Thin);
-        Assert(ev2Thin.CurrentOptions[1].IsLocked && ev2Thin.CurrentOptions[1].Title.LocEntryKey.Contains("REWIRE_NO_CARDS"),
-            "<2 eligible cards locks Rewire with REWIRE_NO_CARDS");
+        Assert(ev2Thin.CurrentOptions.Count == 4
+               && ev2Thin.CurrentOptions[0].IsLocked && ev2Thin.CurrentOptions[0].Title.LocEntryKey.Contains("OVERCLOCK_NO_CARD")
+               && ev2Thin.CurrentOptions[1].IsLocked && ev2Thin.CurrentOptions[1].Title.LocEntryKey.Contains("REWIRE_NO_CARDS")
+               && ev2Thin.CurrentOptions[2].IsLocked && ev2Thin.CurrentOptions[2].Title.LocEntryKey.Contains("SALVAGE_NO_CARD")
+               && !ev2Thin.CurrentOptions[3].IsLocked && ev2Thin.CurrentOptions[3].Title.LocEntryKey.Contains("LEAVE"),
+            "All 3 locked options append zero-softlock LEAVE as 4th option");
+        int thinGoldBefore = p2Thin.Gold;
+        await ev2Thin.CurrentOptions[3].Chosen();
+        Assert(ev2Thin.IsFinished && p2Thin.Gold == thinGoldBefore,
+            "SpliceBooth all-locked LEAVE fallback finishes cleanly without changes");
 
-        // Case 3: Salvage random upgraded card -> Downgrade + 85 Gold; Leave when no upgraded cards
+        // Case 3: Salvage chosen upgraded card via CardSelectCmd.FromDeckGeneric -> Downgrade + 85 Gold
         RunState run3 = SetupTestRun("sb-salvage");
         Player p3 = run3.Players[0];
         CardModel upgradedStrike = p3.Deck.Cards.First(c => c is StrikeIronclad);
+        CardModel upgradedDefend = p3.Deck.Cards.First(c => c is DefendIronclad);
         CardCmd.Upgrade(upgradedStrike);
+        CardCmd.Upgrade(upgradedDefend);
         int goldBefore3 = p3.Gold;
         var ev3 = BeginEventForPlayer<ThingsSpliceBooth>(p3, run3);
-        Assert(ev3.CurrentOptions[2].Title.LocEntryKey.Contains("SALVAGE"),
-            "Upgraded card in deck shows SALVAGE option 2");
-        await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && !upgradedStrike.IsUpgraded && p3.Gold == goldBefore3 + ThingsSpliceBooth.DowngradeGold,
-            "Salvage downgrades upgraded card and grants 85 Gold");
+        Assert(ev3.CurrentOptions.Count == 3 && !ev3.CurrentOptions[2].IsLocked
+               && ev3.CurrentOptions[2].Title.LocEntryKey.Contains("SALVAGE"),
+            "Upgraded cards in deck unlock SALVAGE option 2");
 
-        RunState runLeave = SetupTestRun("sb-leave");
-        Player pLeave = runLeave.Players[0];
-        int leaveGoldBefore = pLeave.Gold;
-        var evLeave = BeginEventForPlayer<ThingsSpliceBooth>(pLeave, runLeave);
-        Assert(evLeave.CurrentOptions[2].Title.LocEntryKey.Contains("LEAVE"),
-            "Deck with no upgraded cards shows LEAVE option 2");
-        await evLeave.CurrentOptions[2].Chosen();
-        Assert(evLeave.IsFinished && pLeave.Gold == leaveGoldBefore,
-            "LEAVE finishes cleanly without changes");
+        var cancelSalvage = new ProbeCardSelector(-1);
+        using (ProbeRuntimeApi.UseSelector(cancelSalvage))
+        {
+            await ev3.CurrentOptions[2].Chosen();
+        }
+        Assert(!ev3.IsFinished && upgradedStrike.IsUpgraded && upgradedDefend.IsUpgraded && p3.Gold == goldBefore3,
+            "Canceling Salvage keeps event open without downgrading or granting Gold");
+        Assert(cancelSalvage.LastMinSelect == 1 && cancelSalvage.LastMaxSelect == 1
+               && cancelSalvage.LastOffered.Count == 2
+               && cancelSalvage.LastOffered.Contains(upgradedStrike) && cancelSalvage.LastOffered.Contains(upgradedDefend)
+               && cancelSalvage.LastOffered.All(c => c.IsUpgraded),
+            "Salvage selector offers only Upgraded cards for player choice");
+
+        var pickSalvage = new ProbeCardSelector(targetPredicate: c => c == upgradedDefend);
+        using (ProbeRuntimeApi.UseSelector(pickSalvage))
+        {
+            await ev3.CurrentOptions[2].Chosen();
+        }
+        Assert(ev3.IsFinished && !upgradedDefend.IsUpgraded && upgradedStrike.IsUpgraded
+               && p3.Gold == goldBefore3 + ThingsSpliceBooth.DowngradeGold,
+            "Salvage downgrades the player-chosen upgraded card, preserves other upgraded cards, and grants 85 Gold");
     }
 
     private async Task RenderLiveUiAndAssetsAsync()
@@ -824,8 +864,13 @@ public partial class DepthsProbeNode : Node
     private sealed class ProbeCardSelector(int pickIndex = -1, Func<CardModel, bool>? targetPredicate = null) : ICardSelector
     {
         public List<CardModel> LastOffered { get; } = [];
+        public int LastMinSelect { get; private set; }
+        public int LastMaxSelect { get; private set; }
+
         public Task<IEnumerable<CardModel>> GetSelectedCards(IEnumerable<CardModel> options, int minSelect, int maxSelect)
         {
+            LastMinSelect = minSelect;
+            LastMaxSelect = maxSelect;
             LastOffered.Clear();
             LastOffered.AddRange(options);
             if (targetPredicate != null)
@@ -836,20 +881,6 @@ public partial class DepthsProbeNode : Node
             if (pickIndex < 0 || pickIndex >= LastOffered.Count)
                 return Task.FromResult<IEnumerable<CardModel>>([]);
             return Task.FromResult<IEnumerable<CardModel>>([LastOffered[pickIndex]]);
-        }
-
-        public CardRewardSelection GetSelectedCardReward(IReadOnlyList<CardCreationResult> options, IReadOnlyList<CardRewardAlternative> alternatives) =>
-            new() { card = options.FirstOrDefault()?.Card };
-    }
-
-    private sealed class ProbeMultiCardSelector(IReadOnlyList<CardModel> targets) : ICardSelector
-    {
-        public List<CardModel> LastOffered { get; } = [];
-        public Task<IEnumerable<CardModel>> GetSelectedCards(IEnumerable<CardModel> options, int minSelect, int maxSelect)
-        {
-            LastOffered.Clear();
-            LastOffered.AddRange(options);
-            return Task.FromResult<IEnumerable<CardModel>>(targets.Where(LastOffered.Contains).ToArray());
         }
 
         public CardRewardSelection GetSelectedCardReward(IReadOnlyList<CardCreationResult> options, IReadOnlyList<CardRewardAlternative> alternatives) =>

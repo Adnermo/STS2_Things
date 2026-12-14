@@ -498,9 +498,11 @@ public sealed class ThingsLuggageRack : ThingsEventModel
             return;
 
         Player player = EventOwner;
-        if (CanReceiveRandomPotion(player))
+        PotionModel? potion = CanReceiveRandomPotion(player)
+            ? ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(player, Rng)
+            : null;
+        if (potion != null)
         {
-            PotionModel potion = PotionFactory.CreateRandomPotionOutOfCombat(player, Rng);
             await PotionCmd.TryToProcure(potion.ToMutable(), player);
             await PlayerCmd.GainGold(PocketGold, player);
         }

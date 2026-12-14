@@ -37,6 +37,7 @@ public static class EncounterSelectionPolicy
     {
         ThingsOriginFogmogBossEncounter => ThingsModConfig.BossOriginFogmogEnabled,
         ThingsScaleBeetleBossEncounter => ThingsModConfig.BossScaleBeetleEnabled,
+        ThingsSnappingJaxtreeBossEncounter => ThingsModConfig.BossSnappingJaxtreeEnabled,
         ThingsGravetideSlugBossEncounter => ThingsModConfig.BossGravetideSlugEnabled,
         ThingsTheLegacyBossEncounter => ThingsModConfig.BossTheLegacyEnabled,
         ThingsBowlbugProgenitorBossEncounter => ThingsModConfig.BossBowlbugProgenitorEnabled,
@@ -98,6 +99,7 @@ public static class EncounterSelectionPolicy
     {
         ThingsOriginFogmogBossEncounter => ThingsModConfig.BossOriginFogmogWeightPercent,
         ThingsScaleBeetleBossEncounter => ThingsModConfig.BossScaleBeetleWeightPercent,
+        ThingsSnappingJaxtreeBossEncounter => ThingsModConfig.BossSnappingJaxtreeWeightPercent,
         ThingsGravetideSlugBossEncounter => ThingsModConfig.BossGravetideSlugWeightPercent,
         ThingsTheLegacyBossEncounter => ThingsModConfig.BossTheLegacyWeightPercent,
         ThingsBowlbugProgenitorBossEncounter => ThingsModConfig.BossBowlbugProgenitorWeightPercent,
@@ -159,6 +161,7 @@ public static class EncounterSelectionPolicy
     {
         ThingsOriginFogmogBossEncounter => ThingsModConfig.BossOriginFogmogStatPercent,
         ThingsScaleBeetleBossEncounter => ThingsModConfig.BossScaleBeetleStatPercent,
+        ThingsSnappingJaxtreeBossEncounter => ThingsModConfig.BossSnappingJaxtreeStatPercent,
         ThingsGravetideSlugBossEncounter => ThingsModConfig.BossGravetideSlugStatPercent,
         ThingsTheLegacyBossEncounter => ThingsModConfig.BossTheLegacyStatPercent,
         ThingsBowlbugProgenitorBossEncounter => ThingsModConfig.BossBowlbugProgenitorStatPercent,

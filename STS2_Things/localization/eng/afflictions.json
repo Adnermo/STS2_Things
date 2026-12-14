@@ -48,7 +48,7 @@
   "THINGS_COLLAGED.scrap.artifact1Draw1": "Gain {Artifact} Artifact.\nDraw {Cards} card.",
   "THINGS_COLLAGED.scrap.block3Regen2": "Gain {Block} Block.\nGain {Regen} Regen.",
   "THINGS_DECONSTRUCTED.title": "Deconstructed",
-  "THINGS_DECONSTRUCTED.description": "Splits into a [blue]1[/blue]-cost [gold]Retain[/gold] [gold]Portrait[/gold] half and [gold]Description[/gold] half with no effect. Play both to restore the original card to your [gold]Hand[/gold].",
+  "THINGS_DECONSTRUCTED.description": "Splits into a [gold]Portrait[/gold] half and [gold]Description[/gold] half with no effect. Play both to restore the original card.",
   "THINGS_DECONSTRUCTED.extraCardText": "Deconstructed",
   "THINGS_DECONSTRUCTED.badge.portrait": "Deconstructed · Art Half",
   "THINGS_DECONSTRUCTED.badge.description": "Deconstructed · Text Half",

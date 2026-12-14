@@ -356,19 +356,19 @@ internal static class DepthsEventRandomizationRegression
 
     private static void VerifyRelaxedIsAllowedGates(Action<bool, string> assert)
     {
-        // 1) ThingsWallCrackLedger: any living player qualifies (SIGN_LOAN and SHOVE_BACK deal 0 damage).
+        // 1) ThingsWallCrackLedger: any living player qualifies (SIGN_LOAN deals 0 damage).
         RunState ledgerRun = CreateRun("gate-ledger-relaxed");
         Player ledgerPlayer = ledgerRun.Players[0];
         assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(ledgerRun),
             "ThingsWallCrackLedger allows full-HP player without Uncommon/Rare relic (SIGN_LOAN works).");
         ledgerPlayer.Creature.SetCurrentHpInternal(1m);
         assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(ledgerRun),
-            "ThingsWallCrackLedger allows 1-HP player without pawnable relic (SIGN_LOAN and SHOVE_BACK deal 0 damage).");
+            "ThingsWallCrackLedger allows 1-HP player without pawnable relic (SIGN_LOAN deals 0 damage).");
         ledgerPlayer.Creature.SetCurrentHpInternal(0m);
         assert(!ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(ledgerRun),
             "ThingsWallCrackLedger rejects when all players are dead.");
 
-        // 2) ThingsReturnsCounter: any of RECEIPT (MaxHP > 6), VIEWFINDER (non-Basic removable card or Gold >= 45), or RUMMAGE (Gold >= 40) qualifies unless both relics are owned.
+        // 2) ThingsReturnsCounter: any of RECEIPT (MaxHP > 6), VIEWFINDER (non-Basic removable card or Gold >= 45), or RUMMAGE (Gold >= 60) qualifies unless both relics are owned.
         RunState returnsRun = CreateRun("gate-returns-relaxed");
         Player returnsPlayer = returnsRun.Players[0];
         returnsPlayer.Gold = 0;
@@ -376,16 +376,28 @@ internal static class DepthsEventRandomizationRegression
             "ThingsReturnsCounter allows 0 Gold with full MaxHP (RECEIPT works).");
         returnsPlayer.Creature.SetMaxHpInternal(ThingsReturnsCounter.ReceiptMaxHpLoss);
         returnsPlayer.Creature.SetCurrentHpInternal(ThingsReturnsCounter.ReceiptMaxHpLoss);
-        returnsPlayer.Gold = ThingsReturnsCounter.RummageCost - 1;
+        returnsPlayer.Gold = ThingsReturnsCounter.ViewfinderFallbackGold - 1;
         assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(returnsRun),
-            $"ThingsReturnsCounter rejects when MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, deck has only Basic cards, and Gold < {ThingsReturnsCounter.RummageCost}.");
-        returnsPlayer.Gold = ThingsReturnsCounter.RummageCost;
+            $"ThingsReturnsCounter rejects when MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, deck has only Basic cards, and Gold < {ThingsReturnsCounter.ViewfinderFallbackGold}.");
+        returnsPlayer.Gold = ThingsReturnsCounter.ViewfinderFallbackGold;
         assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(returnsRun),
-            $"ThingsReturnsCounter allows Gold >= {ThingsReturnsCounter.RummageCost} even when MaxHP is too low for RECEIPT (RUMMAGE works).");
+            $"ThingsReturnsCounter allows Gold >= {ThingsReturnsCounter.ViewfinderFallbackGold} even when MaxHP is too low for RECEIPT (VIEWFINDER_GOLD works).");
         returnsPlayer.Gold = 0;
         returnsPlayer.Deck.AddInternal(returnsRun.CreateCard<Feed>(returnsPlayer));
         assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(returnsRun),
             "ThingsReturnsCounter allows 0 Gold and low MaxHP when deck holds a non-Basic removable card (VIEWFINDER works).");
+
+        RunState returnsRummageRun = CreateRun("gate-returns-rummage");
+        Player returnsRummagePlayer = returnsRummageRun.Players[0];
+        returnsRummagePlayer.Creature.SetMaxHpInternal(ThingsReturnsCounter.ReceiptMaxHpLoss);
+        returnsRummagePlayer.Creature.SetCurrentHpInternal(ThingsReturnsCounter.ReceiptMaxHpLoss);
+        returnsRummagePlayer.AddRelicInternal(ModelDb.Relic<ThingsNarrowViewfinder>().ToMutable());
+        returnsRummagePlayer.Gold = ThingsReturnsCounter.RummageCost - 1;
+        assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(returnsRummageRun),
+            $"ThingsReturnsCounter rejects when owning NarrowViewfinder, MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, and Gold < {ThingsReturnsCounter.RummageCost}.");
+        returnsRummagePlayer.Gold = ThingsReturnsCounter.RummageCost;
+        assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(returnsRummageRun),
+            $"ThingsReturnsCounter allows Gold >= {ThingsReturnsCounter.RummageCost} even when RECEIPT and VIEWFINDER are unavailable (RUMMAGE works).");
 
         RunState returnsOwnedRun = CreateRun("gate-returns-owned");
         Player returnsOwnedPlayer = returnsOwnedRun.Players[0];
@@ -420,13 +432,13 @@ internal static class DepthsEventRandomizationRegression
         assert(!ModelDb.Event<ThingsSilveredGallery>().IsAllowed(galleryRun),
             "ThingsSilveredGallery rejects empty deck with no cloneable or pawnable cards.");
 
-        // 5) ThingsGrudgeVendingMachine (any living player; 0 HP kicks) & ThingsSiltWinch (Gold >= 30 || CurrentHp > 5).
+        // 5) ThingsGrudgeVendingMachine (any living player; KICK_ONCE deals 0 HP damage) & ThingsSiltWinch (Gold >= 30 || CurrentHp > 5).
         RunState vendingRun = CreateRun("gate-vending-relaxed");
         Player vendingPlayer = vendingRun.Players[0];
         vendingPlayer.Gold = 0;
         vendingPlayer.Creature.SetCurrentHpInternal(1m);
         assert(ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(vendingRun),
-            "ThingsGrudgeVendingMachine allows 0 Gold and 1 HP (Kick 1 and Coin Return deal 0 damage).");
+            "ThingsGrudgeVendingMachine allows 0 Gold and 1 HP (KICK_ONCE deals 0 damage).");
         vendingPlayer.Creature.SetCurrentHpInternal(0m);
         assert(!ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(vendingRun),
             "ThingsGrudgeVendingMachine rejects when all players are dead.");

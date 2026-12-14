@@ -112,10 +112,6 @@
             "details": [
               {
                 "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
-              {
-                "type": "power",
                 "id": "STRENGTH_POWER",
                 "value": 1
               }
@@ -127,10 +123,6 @@
         "PHASE2_SURGE_NO_SUMMON": [
           {
             "details": [
-              {
-                "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
@@ -267,10 +259,6 @@
             "details": [
               {
                 "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
-              {
-                "type": "power",
                 "id": "STRENGTH_POWER",
                 "value": 2
               }
@@ -282,10 +270,6 @@
         "PHASE2_SURGE_NO_SUMMON": [
           {
             "details": [
-              {
-                "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
@@ -422,10 +406,6 @@
             "details": [
               {
                 "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
-              {
-                "type": "power",
                 "id": "STRENGTH_POWER",
                 "value": 2
               }
@@ -437,10 +417,6 @@
         "PHASE2_SURGE_NO_SUMMON": [
           {
             "details": [
-              {
-                "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
@@ -577,10 +553,6 @@
             "details": [
               {
                 "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
-              {
-                "type": "power",
                 "id": "STRENGTH_POWER",
                 "value": 3
               }
@@ -592,10 +564,6 @@
         "PHASE2_SURGE_NO_SUMMON": [
           {
             "details": [
-              {
-                "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
@@ -732,10 +700,6 @@
             "details": [
               {
                 "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
-              {
-                "type": "power",
                 "id": "STRENGTH_POWER",
                 "value": 1
               }
@@ -747,10 +711,6 @@
         "PHASE2_SURGE_NO_SUMMON": [
           {
             "details": [
-              {
-                "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
@@ -887,10 +847,6 @@
             "details": [
               {
                 "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
-              {
-                "type": "power",
                 "id": "STRENGTH_POWER",
                 "value": 2
               }
@@ -902,10 +858,6 @@
         "PHASE2_SURGE_NO_SUMMON": [
           {
             "details": [
-              {
-                "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
@@ -1042,10 +994,6 @@
             "details": [
               {
                 "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
-              {
-                "type": "power",
                 "id": "STRENGTH_POWER",
                 "value": 2
               }
@@ -1057,10 +1005,6 @@
         "PHASE2_SURGE_NO_SUMMON": [
           {
             "details": [
-              {
-                "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
@@ -1197,10 +1141,6 @@
             "details": [
               {
                 "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
-              {
-                "type": "power",
                 "id": "STRENGTH_POWER",
                 "value": 3
               }
@@ -1212,10 +1152,6 @@
         "PHASE2_SURGE_NO_SUMMON": [
           {
             "details": [
-              {
-                "type": "power",
-                "id": "THINGS_ABYSSAL_SURGE_POWER"
-              },
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
@@ -19851,7 +19787,7 @@
           {
             "x": 2.69,
             "y": 0.25,
-            "text": "things.imagination_beast.lbl_aero_a9",
+            "text": "things.imagination_beast.lbl_aero_a8",
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/BUBBLE_CASCADE_MOVE"
@@ -20365,7 +20301,7 @@
           {
             "x": 2.69,
             "y": 0.25,
-            "text": "things.imagination_beast.lbl_aero_d",
+            "text": "things.imagination_beast.lbl_aero_a8",
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/BUBBLE_CASCADE_MOVE"
@@ -21393,7 +21329,7 @@
           {
             "x": 2.69,
             "y": 0.25,
-            "text": "things.imagination_beast.lbl_aero_a9_d",
+            "text": "things.imagination_beast.lbl_aero_a8_d",
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/BUBBLE_CASCADE_MOVE"
@@ -23598,414 +23534,6 @@
             "x": 0.0,
             "y": 1.45,
             "text": "things.imagination_beast.form_aero_first_a8_d",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/AQUA_RIPPLE_MOVE"
-          }
-        ]
-      }
-    },
-    {
-      "condition": "(!inBestiary || m.IgBestiaryFormPage >= 0) && m.IgActiveFormState == 5 && m.IgAeroShowRevisit",
-      "stateMachine": [
-        {
-          "name": "AQUA_RIPPLE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 0,
-          "followUpState": "BUBBLE_CASCADE_MOVE",
-          "notSimpleLoopStart": true
-        },
-        {
-          "name": "BUBBLE_CASCADE_MOVE"
-        }
-      ],
-      "moveReplacements": {
-        "AQUA_RIPPLE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 2
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "BUBBLE_CASCADE_MOVE": {
-          "intentOverrides": [
-            null,
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "graphPatch": {
-        "expand": true,
-        "labels": [
-          {
-            "x": 0.0,
-            "y": 1.45,
-            "text": "things.imagination_beast.form_aero_revisit_base",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/AQUA_RIPPLE_MOVE"
-          }
-        ]
-      }
-    },
-    {
-      "condition": "(!inBestiary || m.IgBestiaryFormPage >= 0) && m.IgActiveFormState == 5 && m.IgAeroShowRevisit && ascension >= 8",
-      "stateMachine": [
-        {
-          "name": "AQUA_RIPPLE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 0,
-          "followUpState": "BUBBLE_CASCADE_MOVE",
-          "notSimpleLoopStart": true
-        },
-        {
-          "name": "BUBBLE_CASCADE_MOVE"
-        }
-      ],
-      "moveReplacements": {
-        "AQUA_RIPPLE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 2
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "BUBBLE_CASCADE_MOVE": {
-          "intentOverrides": [
-            null,
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "graphPatch": {
-        "expand": true,
-        "labels": [
-          {
-            "x": 0.0,
-            "y": 1.45,
-            "text": "things.imagination_beast.form_aero_revisit_a8",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/AQUA_RIPPLE_MOVE"
-          }
-        ]
-      }
-    },
-    {
-      "condition": "(!inBestiary || m.IgBestiaryFormPage >= 0) && m.IgActiveFormState == 5 && m.IgAeroShowRevisit && ascension >= 9",
-      "stateMachine": [
-        {
-          "name": "AQUA_RIPPLE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 0,
-          "followUpState": "BUBBLE_CASCADE_MOVE",
-          "notSimpleLoopStart": true
-        },
-        {
-          "name": "BUBBLE_CASCADE_MOVE"
-        }
-      ],
-      "moveReplacements": {
-        "AQUA_RIPPLE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 5
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "BUBBLE_CASCADE_MOVE": {
-          "intentOverrides": [
-            null,
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "graphPatch": {
-        "expand": true,
-        "labels": [
-          {
-            "x": 0.0,
-            "y": 1.45,
-            "text": "things.imagination_beast.form_aero_revisit_a9",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/AQUA_RIPPLE_MOVE"
-          }
-        ]
-      }
-    },
-    {
-      "condition": "(!inBestiary || m.IgBestiaryFormPage >= 0) && m.IgActiveFormState == 5 && m.IgAeroShowRevisit && isDread",
-      "stateMachine": [
-        {
-          "name": "AQUA_RIPPLE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 0,
-          "followUpState": "BUBBLE_CASCADE_MOVE",
-          "notSimpleLoopStart": true
-        },
-        {
-          "name": "BUBBLE_CASCADE_MOVE"
-        }
-      ],
-      "moveReplacements": {
-        "AQUA_RIPPLE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 3
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "BUBBLE_CASCADE_MOVE": {
-          "intentOverrides": [
-            null,
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "graphPatch": {
-        "expand": true,
-        "labels": [
-          {
-            "x": 0.0,
-            "y": 1.45,
-            "text": "things.imagination_beast.form_aero_revisit_d",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/AQUA_RIPPLE_MOVE"
-          }
-        ]
-      }
-    },
-    {
-      "condition": "(!inBestiary || m.IgBestiaryFormPage >= 0) && m.IgActiveFormState == 5 && m.IgAeroShowRevisit && isDread && ascension >= 8",
-      "stateMachine": [
-        {
-          "name": "AQUA_RIPPLE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 0,
-          "followUpState": "BUBBLE_CASCADE_MOVE",
-          "notSimpleLoopStart": true
-        },
-        {
-          "name": "BUBBLE_CASCADE_MOVE"
-        }
-      ],
-      "moveReplacements": {
-        "AQUA_RIPPLE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 3
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "BUBBLE_CASCADE_MOVE": {
-          "intentOverrides": [
-            null,
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "graphPatch": {
-        "expand": true,
-        "labels": [
-          {
-            "x": 0.0,
-            "y": 1.45,
-            "text": "things.imagination_beast.form_aero_revisit_a8_d",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/AQUA_RIPPLE_MOVE"
-          }
-        ]
-      }
-    },
-    {
-      "condition": "(!inBestiary || m.IgBestiaryFormPage >= 0) && m.IgActiveFormState == 5 && m.IgAeroShowRevisit && isDread && ascension >= 9",
-      "stateMachine": [
-        {
-          "name": "AQUA_RIPPLE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 0,
-          "followUpState": "BUBBLE_CASCADE_MOVE",
-          "notSimpleLoopStart": true
-        },
-        {
-          "name": "BUBBLE_CASCADE_MOVE"
-        }
-      ],
-      "moveReplacements": {
-        "AQUA_RIPPLE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 6
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "BUBBLE_CASCADE_MOVE": {
-          "intentOverrides": [
-            null,
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "graphPatch": {
-        "expand": true,
-        "labels": [
-          {
-            "x": 0.0,
-            "y": 1.45,
-            "text": "things.imagination_beast.form_aero_revisit_a9_d",
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/AQUA_RIPPLE_MOVE"
@@ -33719,6 +33247,173 @@
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/CLEAR_WHISTLE_MOVE"
+          }
+        ]
+      }
+    }
+  ],
+  "STS2_Things.Monsters.ThingsSnappingJaxtree": [
+    {
+      "condition": "ascension < 8",
+      "moveReplacements": {
+        "VINE_SWEEP_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "WEAK_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "FRUIT_BLOOM_MOVE": [
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_RIPE_JAXFRUIT_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "CRUSH_ABSORB_MOVE": [
+          {
+            "valueText": "24"
+          },
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.45,
+            "text": "things.snapping_jaxtree.note_a0",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/VINE_SWEEP_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "ascension >= 8 && ascension < 9",
+      "moveReplacements": {
+        "VINE_SWEEP_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "WEAK_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "FRUIT_BLOOM_MOVE": [
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_RIPE_JAXFRUIT_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "CRUSH_ABSORB_MOVE": [
+          {
+            "valueText": "28"
+          },
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.45,
+            "text": "things.snapping_jaxtree.note_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/VINE_SWEEP_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "ascension >= 9",
+      "moveReplacements": {
+        "VINE_SWEEP_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "WEAK_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "FRUIT_BLOOM_MOVE": [
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_RIPE_JAXFRUIT_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "CRUSH_ABSORB_MOVE": [
+          {
+            "valueText": "28"
+          },
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 4
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.45,
+            "text": "things.snapping_jaxtree.note_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/VINE_SWEEP_MOVE"
           }
         ]
       }

@@ -75,8 +75,8 @@ public sealed class ThingsJourney : ActModel
 
     public override MapPointTypeCounts GetMapPointTypes(Rng mapRng)
     {
-        int restCount = mapRng.NextInt(6, 8);
-        int unknownCount = MapPointTypeCounts.StandardRandomUnknownCount(mapRng) + 1;
+        int restCount = mapRng.NextInt(14, 18);
+        int unknownCount = MapPointTypeCounts.StandardRandomUnknownCount(mapRng) + 16;
         bool swarmingElites = AscensionHelper.HasAscension(AscensionLevel.SwarmingElites);
         int eliteCount = (int)Math.Round(6 * (swarmingElites ? 1.6m : 1m));
         var counts = new MapPointTypeCounts(unknownCount, restCount)

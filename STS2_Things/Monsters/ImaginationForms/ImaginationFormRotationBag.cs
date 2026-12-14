@@ -64,7 +64,8 @@ public sealed class ImaginationFormRotationBag
     public string DrawNextForm(
         IReadOnlyList<string> orderedFormIds,
         Rng? rng,
-        Func<string, bool>? isEligible = null)
+        Func<string, bool>? isEligible = null,
+        Func<string, bool>? isPermanentlyRetired = null)
     {
         if (orderedFormIds == null || orderedFormIds.Count == 0)
             return _activeFormId;
@@ -76,44 +77,56 @@ public sealed class ImaginationFormRotationBag
             return _activeFormId;
         }
 
-        // Remove only stale IDs no longer registered in orderedFormIds; preserve currently deferred
-        // forms (e.g. Realism before the ≤50% HP trigger) inside this round's bag so they serve as
-        // the Round-1 climax finale once all other non-deferred forms have been visited.
+        // Remove stale IDs no longer registered in orderedFormIds and permanently retired forms
+        // (e.g. one-time-per-combat Frutiger Aero); preserve currently deferred forms (e.g. Realism
+        // before the ≤50% HP trigger) inside this round's bag so they serve as the Round-1 climax
+        // finale once all other non-deferred forms have been visited.
         for (int i = _remainingBag.Count - 1; i >= 0; i--)
         {
-            if (!ContainsId(orderedFormIds, _remainingBag[i]))
+            string id = _remainingBag[i];
+            if (!ContainsId(orderedFormIds, id) ||
+                (isPermanentlyRetired != null && isPermanentlyRetired(id)))
+            {
                 _remainingBag.RemoveAt(i);
+            }
         }
 
         if (_remainingBag.Count == 0)
         {
             for (int i = 0; i < orderedFormIds.Count; i++)
             {
-                _remainingBag.Add(orderedFormIds[i]);
+                string id = orderedFormIds[i];
+                if (isPermanentlyRetired == null || !isPermanentlyRetired(id))
+                {
+                    _remainingBag.Add(id);
+                }
             }
         }
 
-        // Primary pass: collect currently eligible forms in the remaining bag that differ from active.
+        // Primary pass: collect currently eligible non-retired forms in the remaining bag that differ from active.
         var eligibleIndices = new List<int>(_remainingBag.Count);
         for (int i = 0; i < _remainingBag.Count; i++)
         {
             string id = _remainingBag[i];
             if (!string.Equals(id, _activeFormId, StringComparison.Ordinal) &&
-                (isEligible == null || isEligible(id)))
+                (isEligible == null || isEligible(id)) &&
+                (isPermanentlyRetired == null || !isPermanentlyRetired(id)))
             {
                 eligibleIndices.Add(i);
             }
         }
 
         // Deferred-finale fallback: if no eligible form remains in this round's bag, allow drawing
-        // any deferred form left in the current bag (different from active) BEFORE refilling the
-        // next round, so a slow high-HP fight still hits Realism as the Round-1 climax.
+        // any non-retired deferred form left in the current bag (different from active) BEFORE refilling
+        // the next round, so a slow high-HP fight still hits Realism as the Round-1 climax —
+        // while strictly NEVER drawing a permanently retired form.
         if (eligibleIndices.Count == 0)
         {
             for (int i = 0; i < _remainingBag.Count; i++)
             {
                 string id = _remainingBag[i];
-                if (!string.Equals(id, _activeFormId, StringComparison.Ordinal))
+                if (!string.Equals(id, _activeFormId, StringComparison.Ordinal) &&
+                    (isPermanentlyRetired == null || !isPermanentlyRetired(id)))
                 {
                     eligibleIndices.Add(i);
                 }
@@ -121,14 +134,16 @@ public sealed class ImaginationFormRotationBag
         }
 
         // Edge safeguard (e.g. only the current active form remained in the bag): refill a fresh round
-        // bag excluding the active form so we strictly never repeat back-to-back across rounds.
+        // bag excluding the active form and permanently retired forms so we strictly never repeat
+        // back-to-back across rounds or re-enter a retired form.
         if (eligibleIndices.Count == 0)
         {
             _remainingBag.Clear();
             for (int i = 0; i < orderedFormIds.Count; i++)
             {
                 string id = orderedFormIds[i];
-                if (!string.Equals(id, _activeFormId, StringComparison.Ordinal))
+                if (!string.Equals(id, _activeFormId, StringComparison.Ordinal) &&
+                    (isPermanentlyRetired == null || !isPermanentlyRetired(id)))
                 {
                     _remainingBag.Add(id);
                 }
@@ -147,7 +162,7 @@ public sealed class ImaginationFormRotationBag
             }
         }
 
-        // If no other eligible form exists, stay on the active form without consuming RNG.
+        // If no other non-retired form exists, stay on the active form without consuming RNG.
         if (eligibleIndices.Count == 0)
             return _activeFormId;
 

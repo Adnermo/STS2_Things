@@ -394,14 +394,15 @@ public partial class DepthsProbeNode
                 $"Turn 6 Right tentacle must seamlessly resume WHIP_LASH after Stun, got {right.NextMove.Id}.");
 
             // Execute Phase 2 Surge with 1 missing major + 0 living smalls -> unlocks ∞ back to exact 50% HP,
-            // removes ThingsAbyssalTideLockPower, and summons ALL missing tentacles (revives Left in floor-breach mode + 2 outer smalls = full 4/4 board!).
+            // removes ThingsAbyssalTideLockPower without applying any redundant ThingsAbyssalSurgePower marker,
+            // and summons ALL missing tentacles (revives Left in floor-breach mode + 2 outer smalls = full 4/4 board!).
             await RunInkmawFullRoundAsync(b);
             Assert(boss.Phase == 2 && !boss.IsPhase2Locked &&
                    boss.Creature.HpDisplay == HpDisplay.Normal &&
                    boss.Creature.CurrentHp == boss.Phase2HpThreshold &&
                    boss.Creature.GetPower<ThingsAbyssalTideLockPower>() == null &&
-                   boss.Creature.GetPower<ThingsAbyssalSurgePower>() != null,
-                $"Boss must transition cleanly to Phase 2 at exact 50% HP ({boss.Phase2HpThreshold}) with HpDisplay.Normal and TideLock removed, got phase={boss.Phase}, hp={boss.Creature.CurrentHp}, display={boss.Creature.HpDisplay}.");
+                   boss.Creature.GetPower<ThingsAbyssalSurgePower>() == null,
+                $"Boss must transition cleanly to Phase 2 at exact 50% HP ({boss.Phase2HpThreshold}) with HpDisplay.Normal, TideLock removed, and no AbyssalSurge marker, got phase={boss.Phase}, hp={boss.Creature.CurrentHp}, display={boss.Creature.HpDisplay}.");
             Assert(boss.LivingLeftTentacle != null && boss.LivingLeftTentacle.IsFloorBreachMode,
                 "Phase 2 Surge must revive missing Left tentacle in floor-breach mode.");
             Assert(boss.LivingTentacleCount == 2 && boss.LivingSmallTentacleCount == 2,

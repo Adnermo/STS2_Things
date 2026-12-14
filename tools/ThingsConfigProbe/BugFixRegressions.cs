@@ -6,15 +6,28 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Modifiers;
+using MegaCrit.Sts2.Core.Models.PotionPools;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Quality;
+using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
+using MegaCrit.Sts2.Core.Nodes.Screens.Shops;
+using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -27,11 +40,16 @@ using STS2_Things.Acts;
 using STS2_Things.Audio;
 using STS2_Things.Cards;
 using STS2_Things.Config;
+using STS2_Things.Core.Models;
+using STS2_Things.Enchantments;
 using STS2_Things.Encounters;
 using STS2_Things.Events;
+using STS2_Things.Events.Minigames;
 using STS2_Things.Hooks;
+using STS2_Things.Hooks.DefensiveGuards;
 using STS2_Things.Monsters;
 using STS2_Things.Modifiers;
+using STS2_Things.Potions;
 using STS2_Things.Powers;
 
 internal static class BugFixRegressions
@@ -57,7 +75,27 @@ internal static class BugFixRegressions
         VerifyDeckSelectionEmptyCancelAndPreviewGuards(host);
         VerifyPorcelainSealTranspilerCoexistenceAndFallback();
         VerifyAtlasFallbackReentrancyGuard();
-        GD.Print("BUGFIX_REGRESSIONS_PASS groups=17");
+        VerifyThingsCardDirectPngPortraits();
+        VerifyCauldronHandPersistentHandlerLifecycle();
+        VerifyThingsWeightedUnpoweredDamageAndGodByrd();
+        VerifyBloodwingMothOutOfBandPeekZeroMutation();
+        VerifyThingsAssetCacheIconProtection();
+        VerifyDirectPngRelicAndEventPreloads();
+        VerifyPotionFilterCompatAndMerchantSlotGuard();
+        GD.Print("BUGFIX_REGRESSIONS_PASS groups=24");
+    }
+
+    public static void RunHeadlessCoreRegressions()
+    {
+        VerifyAtlasFallbackReentrancyGuard();
+        VerifyThingsCardDirectPngPortraits();
+        VerifyCauldronHandPersistentHandlerLifecycle();
+        VerifyThingsWeightedUnpoweredDamageAndGodByrd();
+        VerifyBloodwingMothOutOfBandPeekZeroMutation();
+        VerifyThingsAssetCacheIconProtection();
+        VerifyDirectPngRelicAndEventPreloads();
+        VerifyPotionFilterCompatAndMerchantSlotGuard();
+        GD.Print("BUGFIX_HEADLESS_CORE_PASS groups=8");
     }
 
     public static async Task RunAsync(
@@ -1357,23 +1395,106 @@ internal static class BugFixRegressions
             $"Expected PorcelainSeal transpiler to restore AfterModifyingDamageAmount after unpatching, got installed={installedProp.GetValue(null)}, anchor={anchorProp.GetValue(null)}.");
     }
 
+    private static Type FindModType(Assembly asm, string simpleName)
+    {
+        return asm.GetType("STS2_Things.Hooks." + simpleName, throwOnError: false)
+            ?? asm.GetTypes().Single(t => string.Equals(t.Name, simpleName, StringComparison.Ordinal));
+    }
+
+    private static (bool ContinueOriginal, Variant Result, object? State) InvokeVariantGuardPrefix(
+        MethodInfo prefix,
+        string? path = null,
+        string? atlasName = null)
+    {
+        ParameterInfo[] parameters = prefix.GetParameters();
+        object?[] args = new object?[parameters.Length];
+        int resultIndex = -1;
+        int stateIndex = -1;
+
+        for (int i = 0; i < parameters.Length; i++)
+        {
+            ParameterInfo p = parameters[i];
+            Type effectiveType = p.ParameterType.IsByRef ? p.ParameterType.GetElementType()! : p.ParameterType;
+            switch (p.Name)
+            {
+                case "path":
+                case "originalPath":
+                    args[i] = path ?? string.Empty;
+                    break;
+                case "atlasName":
+                    args[i] = atlasName ?? string.Empty;
+                    break;
+                case "useSubThreads":
+                    args[i] = false;
+                    break;
+                case "cacheMode":
+                    args[i] = (int)ResourceLoader.CacheMode.Reuse;
+                    break;
+                case "__result":
+                    args[i] = default(Variant);
+                    resultIndex = i;
+                    break;
+                case "__state":
+                    args[i] = effectiveType.IsValueType ? Activator.CreateInstance(effectiveType) : null;
+                    stateIndex = i;
+                    break;
+                default:
+                    if (effectiveType == typeof(string))
+                        args[i] = path ?? atlasName ?? string.Empty;
+                    else
+                        args[i] = effectiveType.IsValueType ? Activator.CreateInstance(effectiveType) : null;
+                    break;
+            }
+        }
+
+        bool continueOriginal = (bool)prefix.Invoke(null, args)!;
+        Variant result = resultIndex >= 0 && args[resultIndex] is Variant v ? v : default;
+        object? state = stateIndex >= 0 ? args[stateIndex] : null;
+        return (continueOriginal, result, state);
+    }
+
+    private static void InvokeGuardFinalizer(MethodInfo finalizer, object? state)
+    {
+        ParameterInfo[] parameters = finalizer.GetParameters();
+        object?[] args = new object?[parameters.Length];
+        for (int i = 0; i < parameters.Length; i++)
+        {
+            ParameterInfo p = parameters[i];
+            Type effectiveType = p.ParameterType.IsByRef ? p.ParameterType.GetElementType()! : p.ParameterType;
+            if (p.Name == "__state" && state != null && effectiveType.IsInstanceOfType(state))
+                args[i] = state;
+            else
+                args[i] = effectiveType.IsValueType ? Activator.CreateInstance(effectiveType) : null;
+        }
+
+        finalizer.Invoke(null, args);
+    }
+
     private static void VerifyAtlasFallbackReentrancyGuard()
     {
-        // Regression (Android STS2Mobile AtlasResourceLoader.LoadFallback infinite recursion):
-        // Depth-capped guard short-circuits recursive LoadFallback loops cleanly to null while preserving normal loads.
+        // Regression (Android STS2Mobile & F2 AtlasResourceLoader re-entrancy loops):
+        // 1) AtlasFallbackReentrancyGuardPatch caps recursive LoadFallback loops cleanly to null while preserving normal loads.
+        // 2) AtlasResourceLoaderLoadReentrancyGuardPatch caps recursive _Load loops cleanly to Error.FileNotFound (7L)
+        //    while serving already-loaded vanilla atlas sprites directly and always unwinding _loadDepth to 0.
+        // 3) AtlasMissingTextureCacheAndGuardPatch caches missing placeholder textures and caps recursive
+        //    GetMissingTexture loops cleanly to Error.FileNotFound (7L).
         Assembly asm = typeof(STS2_ThingsInit).Assembly;
-        Type guardType = asm.GetType("STS2_Things.Hooks.AtlasFallbackReentrancyGuardPatch", throwOnError: true)!;
+        Type guardType = FindModType(asm, "AtlasFallbackReentrancyGuardPatch");
         FieldInfo depthField = guardType.GetField("_depth", NonPublicStatic)!;
+        FieldInfo? maxFallbackDepthField = guardType.GetField(
+            "MaxDepth",
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+        int maxFallbackDepth = maxFallbackDepthField != null ? Convert.ToInt32(maxFallbackDepthField.GetValue(null)) : 2;
         MethodInfo loadFallback = AccessTools.Method(typeof(AtlasResourceLoader), "LoadFallback", [typeof(string), typeof(string)])!;
 
         int savedDepth = (int)depthField.GetValue(null)!;
         try
         {
-            depthField.SetValue(null, 4);
+            depthField.SetValue(null, maxFallbackDepth);
             object? blocked = loadFallback.Invoke(null, ["potion_atlas", "things_porcelain_seal"]);
             Require(blocked == null,
-                $"AtlasFallbackReentrancyGuardPatch must short-circuit recursive LoadFallback to null at depth>=4, got {blocked?.GetType().FullName}.");
-            Require((int)depthField.GetValue(null)! == 4,
+                $"AtlasFallbackReentrancyGuardPatch must short-circuit recursive LoadFallback to null at depth>={maxFallbackDepth}, got {blocked?.GetType().FullName}.");
+            Require((int)depthField.GetValue(null)! == maxFallbackDepth,
                 $"AtlasFallbackReentrancyGuardPatch must not corrupt depth on short-circuit, got {depthField.GetValue(null)}.");
 
             depthField.SetValue(null, 0);
@@ -1386,6 +1507,942 @@ internal static class BugFixRegressions
         finally
         {
             depthField.SetValue(null, savedDepth);
+        }
+
+        // 2) AtlasResourceLoaderLoadReentrancyGuardPatch on AtlasResourceLoader._Load
+        Type loadGuardType = FindModType(asm, "AtlasResourceLoaderLoadReentrancyGuardPatch");
+        MethodInfo loadMethod = AccessTools.Method(
+            typeof(AtlasResourceLoader),
+            nameof(AtlasResourceLoader._Load),
+            [typeof(string), typeof(string), typeof(bool), typeof(int)])!;
+        Patches? loadPatches = Harmony.GetPatchInfo(loadMethod);
+        Require(loadPatches != null && loadPatches.Prefixes.Any(p => p.PatchMethod.DeclaringType == loadGuardType),
+            "AtlasResourceLoaderLoadReentrancyGuardPatch Prefix must be patched on AtlasResourceLoader._Load.");
+        Require(loadPatches!.Finalizers.Any(p => p.PatchMethod.DeclaringType == loadGuardType),
+            "AtlasResourceLoaderLoadReentrancyGuardPatch Finalizer must be patched on AtlasResourceLoader._Load.");
+
+        MethodInfo loadPrefix = loadPatches.Prefixes.Single(p => p.PatchMethod.DeclaringType == loadGuardType).PatchMethod;
+        MethodInfo loadFinalizer = loadPatches.Finalizers.Single(p => p.PatchMethod.DeclaringType == loadGuardType).PatchMethod;
+        FieldInfo loadDepthField = loadGuardType.GetField("_loadDepth", NonPublicStatic)
+            ?? throw new InvalidOperationException("Missing _loadDepth field on AtlasResourceLoaderLoadReentrancyGuardPatch.");
+        FieldInfo? maxLoadDepthField = loadGuardType.GetField(
+            "MaxLoadDepth",
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+        int maxLoadDepth = maxLoadDepthField != null ? Convert.ToInt32(maxLoadDepthField.GetValue(null)) : 1;
+        Require(maxLoadDepth == 1,
+            $"Expected AtlasResourceLoaderLoadReentrancyGuardPatch.MaxLoadDepth == 1, got {maxLoadDepth}.");
+
+        int savedLoadDepth = (int)loadDepthField.GetValue(null)!;
+        bool loadedTempPotionAtlas = false;
+        AtlasTexture? createdAtlasTex = null;
+        try
+        {
+            // Re-entrant _Load for a missing mod sprite short-circuits to Error.FileNotFound (7L).
+            loadDepthField.SetValue(null, maxLoadDepth);
+            const string missingModSpritePath = "res://images/atlases/relic_atlas.sprites/things_nonexistent_reentrant_probe.tres";
+            var (contMissing, resMissing, stateMissing) = InvokeVariantGuardPrefix(loadPrefix, path: missingModSpritePath);
+            Require(!contMissing,
+                "AtlasResourceLoaderLoadReentrancyGuardPatch Prefix must return false at _loadDepth >= MaxLoadDepth for missing mod sprite.");
+            Require(resMissing.VariantType == Variant.Type.Int && resMissing.AsInt64() == (long)Godot.Error.FileNotFound,
+                $"AtlasResourceLoaderLoadReentrancyGuardPatch Prefix must set __result to 7L (Error.FileNotFound), got {resMissing.VariantType}:{resMissing}.");
+            InvokeGuardFinalizer(loadFinalizer, stateMissing);
+            Require((int)loadDepthField.GetValue(null)! == maxLoadDepth,
+                $"AtlasResourceLoaderLoadReentrancyGuardPatch must not corrupt _loadDepth on short-circuit, got {loadDepthField.GetValue(null)}.");
+
+            // Re-entrant _Load for an already atlas-loaded vanilla sprite returns its AtlasTexture without entering LoadFallback/GetMissingTexture.
+            if (!AtlasManager.IsAtlasLoaded("potion_atlas") &&
+                Godot.FileAccess.FileExists("res://images/atlases/potion_atlas.tpsheet"))
+            {
+                AtlasManager.LoadAtlas("potion_atlas");
+                loadedTempPotionAtlas = AtlasManager.IsAtlasLoaded("potion_atlas");
+            }
+
+            if (AtlasManager.IsAtlasLoaded("potion_atlas"))
+            {
+                PotionModel? vanillaPotion = ModelDb.AllPotions.FirstOrDefault(
+                    p => p is not ThingsPotionModel &&
+                         AtlasManager.HasSprite("potion_atlas", p.Id.Entry.ToLowerInvariant()));
+                if (vanillaPotion != null)
+                {
+                    string vanillaPath = $"res://images/atlases/potion_atlas.sprites/{vanillaPotion.Id.Entry.ToLowerInvariant()}.tres";
+                    var (contVanilla, resVanilla, stateVanilla) = InvokeVariantGuardPrefix(loadPrefix, path: vanillaPath);
+                    createdAtlasTex = resVanilla.VariantType == Variant.Type.Object
+                        ? resVanilla.AsGodotObject() as AtlasTexture
+                        : null;
+                    Require(!contVanilla && createdAtlasTex != null,
+                        $"AtlasResourceLoaderLoadReentrancyGuardPatch Prefix must return loaded vanilla AtlasTexture for {vanillaPath} without entering LoadFallback/GetMissingTexture (cont={contVanilla}, type={resVanilla.VariantType}).");
+                    InvokeGuardFinalizer(loadFinalizer, stateVanilla);
+                    Require((int)loadDepthField.GetValue(null)! == maxLoadDepth,
+                        $"AtlasResourceLoaderLoadReentrancyGuardPatch must not corrupt _loadDepth when serving cached vanilla sprite, got {loadDepthField.GetValue(null)}.");
+                }
+            }
+
+            // Normal _Load entry increments _loadDepth to 1 and Finalizer always unwinds back to 0.
+            loadDepthField.SetValue(null, 0);
+            const string modPotionSpritePath = "res://images/atlases/potion_atlas.sprites/things_porcelain_seal.tres";
+            var (contNormal, _, stateNormal) = InvokeVariantGuardPrefix(loadPrefix, path: modPotionSpritePath);
+            Require(contNormal && (int)loadDepthField.GetValue(null)! == 1,
+                $"AtlasResourceLoaderLoadReentrancyGuardPatch normal _Load entry must continue and set _loadDepth=1 (cont={contNormal}, depth={loadDepthField.GetValue(null)}).");
+            InvokeGuardFinalizer(loadFinalizer, stateNormal);
+            Require((int)loadDepthField.GetValue(null)! == 0,
+                $"AtlasResourceLoaderLoadReentrancyGuardPatch Finalizer must unwind _loadDepth back to 0, got {loadDepthField.GetValue(null)}.");
+        }
+        finally
+        {
+            loadDepthField.SetValue(null, savedLoadDepth);
+            if (loadedTempPotionAtlas)
+            {
+                AtlasManager.Clear();
+                if (createdAtlasTex != null && GodotObject.IsInstanceValid(createdAtlasTex))
+                    createdAtlasTex.Dispose();
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+            }
+        }
+
+        // 3) AtlasMissingTextureCacheAndGuardPatch on AtlasResourceLoader.GetMissingTexture
+        Type missingGuardType = FindModType(asm, "AtlasMissingTextureCacheAndGuardPatch");
+        MethodInfo getMissingTexture = AccessTools.Method(typeof(AtlasResourceLoader), "GetMissingTexture", [typeof(string)])!;
+        Patches? missingPatches = Harmony.GetPatchInfo(getMissingTexture);
+        Require(missingPatches != null && missingPatches.Prefixes.Any(p => p.PatchMethod.DeclaringType == missingGuardType),
+            "AtlasMissingTextureCacheAndGuardPatch Prefix must be patched on AtlasResourceLoader.GetMissingTexture.");
+        Require(missingPatches!.Postfixes.Any(p => p.PatchMethod.DeclaringType == missingGuardType),
+            "AtlasMissingTextureCacheAndGuardPatch Postfix must be patched on AtlasResourceLoader.GetMissingTexture.");
+        Require(missingPatches.Finalizers.Any(p => p.PatchMethod.DeclaringType == missingGuardType),
+            "AtlasMissingTextureCacheAndGuardPatch Finalizer must be patched on AtlasResourceLoader.GetMissingTexture.");
+
+        MethodInfo missingPrefix = missingPatches.Prefixes.Single(p => p.PatchMethod.DeclaringType == missingGuardType).PatchMethod;
+        MethodInfo missingFinalizer = missingPatches.Finalizers.Single(p => p.PatchMethod.DeclaringType == missingGuardType).PatchMethod;
+        FieldInfo missingDepthField = missingGuardType.GetField("_missingDepth", NonPublicStatic)
+            ?? throw new InvalidOperationException("Missing _missingDepth field on AtlasMissingTextureCacheAndGuardPatch.");
+
+        int savedMissingDepth = (int)missingDepthField.GetValue(null)!;
+        try
+        {
+            const string uncachedAtlas = "__things_probe_uncached_atlas__";
+            missingDepthField.SetValue(null, 1);
+
+            var (contMissingTex, resMissingTex, stateMissingTex) = InvokeVariantGuardPrefix(missingPrefix, atlasName: uncachedAtlas);
+            Require(!contMissingTex,
+                "AtlasMissingTextureCacheAndGuardPatch Prefix must return false at _missingDepth >= 1 for an uncached atlas.");
+            Require(resMissingTex.VariantType == Variant.Type.Int && resMissingTex.AsInt64() == (long)Godot.Error.FileNotFound,
+                $"AtlasMissingTextureCacheAndGuardPatch Prefix must set __result to 7L (Error.FileNotFound), got {resMissingTex.VariantType}:{resMissingTex}.");
+            InvokeGuardFinalizer(missingFinalizer, stateMissingTex);
+            Require((int)missingDepthField.GetValue(null)! == 1,
+                $"AtlasMissingTextureCacheAndGuardPatch must not corrupt _missingDepth on short-circuit, got {missingDepthField.GetValue(null)}.");
+
+            // End-to-end Harmony invocation of static GetMissingTexture at _missingDepth=1 also short-circuits cleanly to 7L.
+            Variant blockedEndToEnd = (Variant)getMissingTexture.Invoke(null, [uncachedAtlas])!;
+            Require(blockedEndToEnd.VariantType == Variant.Type.Int && blockedEndToEnd.AsInt64() == (long)Godot.Error.FileNotFound,
+                $"Patched AtlasResourceLoader.GetMissingTexture must return 7L at _missingDepth=1, got {blockedEndToEnd.VariantType}:{blockedEndToEnd}.");
+
+            missingDepthField.SetValue(null, 0);
+            var (contNormalMissing, _, stateNormalMissing) = InvokeVariantGuardPrefix(missingPrefix, atlasName: uncachedAtlas);
+            Require(contNormalMissing && (int)missingDepthField.GetValue(null)! == 1,
+                $"AtlasMissingTextureCacheAndGuardPatch normal entry must continue and set _missingDepth=1 (cont={contNormalMissing}, depth={missingDepthField.GetValue(null)}).");
+            InvokeGuardFinalizer(missingFinalizer, stateNormalMissing);
+            Require((int)missingDepthField.GetValue(null)! == 0,
+                $"AtlasMissingTextureCacheAndGuardPatch Finalizer must unwind _missingDepth back to 0, got {missingDepthField.GetValue(null)}.");
+        }
+        finally
+        {
+            missingDepthField.SetValue(null, savedMissingDepth);
+        }
+    }
+
+    private static void VerifyThingsCardDirectPngPortraits()
+    {
+        // Regression (AtlasResourceLoader: Missing sprite 'token/things_*'):
+        // ThingsCardModel.PortraitPath must resolve standalone packed PNG portraits directly instead of
+        // routing through virtual card_atlas.sprites/...tres paths.
+        CardModel tidalDrench = ModelDb.Card<ThingsTidalDrenchCard>();
+        Require(
+            string.Equals(
+                tidalDrench.PortraitPath,
+                "res://images/packed/card_portraits/token/things_tidal_drench_card.png",
+                StringComparison.Ordinal),
+            $"ThingsTidalDrenchCard must resolve directly to standalone packed PNG, got {tidalDrench.PortraitPath}.");
+        Require(ResourceLoader.Exists(tidalDrench.PortraitPath),
+            $"ThingsTidalDrenchCard portrait missing from PCK: {tidalDrench.PortraitPath}.");
+
+        CardModel surrender = ModelDb.Card<ThingsSurrender>();
+        Require(
+            string.Equals(
+                surrender.PortraitPath,
+                "res://images/packed/card_portraits/event/things_surrender.png",
+                StringComparison.Ordinal),
+            $"Ancient card ThingsSurrender must resolve directly to standalone packed PNG, got {surrender.PortraitPath}.");
+        Require(ResourceLoader.Exists(surrender.PortraitPath),
+            $"ThingsSurrender portrait missing from PCK: {surrender.PortraitPath}.");
+
+        Type[] cardTypes = typeof(STS2_ThingsInit).Assembly.GetTypes()
+            .Where(t => !t.IsAbstract && typeof(ThingsCardModel).IsAssignableFrom(t))
+            .OrderBy(t => t.FullName, StringComparer.Ordinal)
+            .ToArray();
+        Require(cardTypes.Length >= 40,
+            $"Expected at least 40 concrete ThingsCardModel subclasses, found {cardTypes.Length}.");
+
+        MethodInfo modelDbCard = typeof(ModelDb).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(m => m.Name == nameof(ModelDb.Card) && m.IsGenericMethodDefinition && m.GetParameters().Length == 0);
+        PropertyInfo? customPortraitProp = typeof(ThingsCardModel).GetProperty(
+            "CustomPortraitPath",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+
+        int vakuuCardCount = 0;
+        foreach (Type cardType in cardTypes)
+        {
+            var card = (ThingsCardModel)modelDbCard.MakeGenericMethod(cardType).Invoke(null, null)!;
+            string portraitPath = card.PortraitPath;
+            if (typeof(ThingsVakuuCommandCard).IsAssignableFrom(cardType))
+                vakuuCardCount++;
+
+            Require(
+                portraitPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase) &&
+                !portraitPath.Contains("card_atlas.sprites", StringComparison.OrdinalIgnoreCase) &&
+                !portraitPath.EndsWith(".tres", StringComparison.OrdinalIgnoreCase),
+                $"{cardType.Name} PortraitPath must resolve directly to .png and never card_atlas.sprites/...tres (got {portraitPath}).");
+
+            string? customPortrait = (string?)customPortraitProp?.GetValue(card);
+            if (string.IsNullOrEmpty(customPortrait))
+            {
+                Require(
+                    portraitPath.StartsWith("res://images/packed/card_portraits/", StringComparison.OrdinalIgnoreCase),
+                    $"{cardType.Name} PortraitPath must resolve under res://images/packed/card_portraits/ (got {portraitPath}).");
+            }
+
+            Require(ResourceLoader.Exists(portraitPath),
+                $"{cardType.Name} PortraitPath does not exist in mounted PCK: {portraitPath}.");
+        }
+
+        Require(vakuuCardCount >= 28,
+            $"Expected at least 28 concrete ThingsVakuuCommandCard subclasses verified, got {vakuuCardCount}.");
+    }
+
+    private sealed class CauldronHandTestNetService : INetGameService
+    {
+        private readonly Dictionary<Type, List<Delegate>> _handlers = [];
+
+        public ulong NetId { get; set; } = 1UL;
+        public bool IsConnected { get; set; } = true;
+        public bool IsGameLoading => false;
+        public NetGameType Type => NetGameType.Host;
+        public PlatformType Platform => PlatformType.None;
+        public PeerVersionInfo LocalVersion => PeerVersionInfo.LocalDefault();
+
+        public event Action<NetErrorInfo>? Disconnected;
+
+        public List<INetMessage> SentMessages { get; } = [];
+
+        public int GetHandlerCount<T>() where T : INetMessage =>
+            _handlers.TryGetValue(typeof(T), out List<Delegate>? list) ? list.Count : 0;
+
+        public void SendMessage<T>(T message, ulong playerId) where T : INetMessage => SentMessages.Add(message);
+
+        public void SendMessage<T>(T message) where T : INetMessage => SentMessages.Add(message);
+
+        public void RegisterMessageHandler<T>(MessageHandlerDelegate<T> messageHandlerDelegate) where T : INetMessage
+        {
+            if (!_handlers.TryGetValue(typeof(T), out List<Delegate>? list))
+            {
+                list = [];
+                _handlers[typeof(T)] = list;
+            }
+            list.Add(messageHandlerDelegate);
+        }
+
+        public void UnregisterMessageHandler<T>(MessageHandlerDelegate<T> messageHandlerDelegate) where T : INetMessage
+        {
+            if (!_handlers.TryGetValue(typeof(T), out List<Delegate>? list))
+                return;
+            list.Remove(messageHandlerDelegate);
+            if (list.Count == 0)
+                _handlers.Remove(typeof(T));
+        }
+
+        public void Deliver<T>(T message, ulong senderId) where T : INetMessage
+        {
+            if (!_handlers.TryGetValue(typeof(T), out List<Delegate>? list) || list.Count == 0)
+                throw new InvalidOperationException($"No message handlers registered for {typeof(T).Name}.");
+
+            foreach (Delegate handler in list.ToArray())
+                ((MessageHandlerDelegate<T>)handler)(message, senderId);
+        }
+
+        public void RaiseDisconnected()
+        {
+            IsConnected = false;
+            Disconnected?.Invoke(default);
+        }
+
+        public void Update() { }
+        public void Disconnect(NetError reason, bool now = false) { }
+        public ConnectionStats? GetStatsForPeer(ulong peerId) => null;
+        public void SetGameLoading(bool isLoading) { }
+        public void SetBufferMessages(bool bufferMessages) { }
+        public string? GetRawLobbyIdentifier() => "cauldron-hand-test";
+    }
+
+    private static void VerifyCauldronHandPersistentHandlerLifecycle()
+    {
+        // Regression (F2 b7878477 / fault-1b1d70c5-2):
+        // ThingsCauldronHandMessage is Unreliable + ShouldBuffer=false, so its handler must stay
+        // registered on INetGameService across RunManager.CleanUp/Unbind (silently dropping stale
+        // packets) and unregister only when INetGameService.Disconnected fires.
+        MethodInfo beginCleanUp = typeof(ThingsEventMinigameSync).GetMethod("BeginRunCleanUp", NonPublicStatic)!;
+        MethodInfo endCleanUp = typeof(ThingsEventMinigameSync).GetMethod("EndRunCleanUp", NonPublicStatic)!;
+        MethodInfo onRunCleanUp = typeof(ThingsEventMinigameSync).GetMethod("OnRunCleanUp", NonPublicStatic)!;
+        MethodInfo attachSession = typeof(ThingsEventMinigameSync).GetMethod("AttachCauldronSession", NonPublicStatic)!;
+        MethodInfo sendHandUpdate = typeof(ThingsEventMinigameSync).GetMethod("SendCauldronHandUpdate", NonPublicStatic)!;
+
+        FieldInfo? stateField = typeof(RunManager).GetField("_state", BindingFlags.Instance | BindingFlags.NonPublic);
+        PropertyInfo? stateProp = typeof(RunManager).GetProperty("State", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        PropertyInfo oneOffProp = typeof(RunManager).GetProperty(
+            nameof(RunManager.OneOffSynchronizer),
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+
+        void SetRunState(RunState? state)
+        {
+            if (stateField != null)
+                stateField.SetValue(RunManager.Instance, state);
+            else
+                stateProp?.SetValue(RunManager.Instance, state);
+        }
+
+        RunState? savedState = RunManager.Instance.DebugOnlyGetState();
+        OneOffSynchronizer? savedOneOff = RunManager.Instance.OneOffSynchronizer;
+
+        var netService = new CauldronHandTestNetService { NetId = 1UL };
+        Player p1 = Player.CreateForNewRun<Ironclad>(UnlockState.all, 1UL);
+        Player p2 = Player.CreateForNewRun<Silent>(UnlockState.all, 2UL);
+        RunState runState = RunState.CreateForTest([p1, p2], seed: "CAULDRON_HAND_LIFECYCLE");
+        var buffer = new RunLocationTargetedMessageBuffer(netService);
+        var locA = new RunLocation(1, null, 0);
+        var locB = new RunLocation(1, null, 1);
+        buffer.OnLocationChanged(locA);
+
+        var oneOff = new OneOffSynchronizer(buffer, netService, runState, localPlayerId: 1UL);
+        var cauldron = new BronzeCauldronMinigame([p1, p2], localPlayerNetId: 1UL, isHostAuthority: true, sharedSeed: 77u);
+        CauldronHandState remoteHand = cauldron.Hands.Single(h => h.Player.NetId == 2UL);
+
+        try
+        {
+            SetRunState(runState);
+            oneOffProp.SetValue(RunManager.Instance, oneOff);
+            endCleanUp.Invoke(null, null);
+
+            Require(netService.GetHandlerCount<ThingsCauldronHandMessage>() == 1,
+                $"Expected 1 persistent ThingsCauldronHandMessage handler after Bind, got {netService.GetHandlerCount<ThingsCauldronHandMessage>()}.");
+            Require(netService.GetHandlerCount<ThingsCauldronGrabAckMessage>() == 1,
+                "Expected reliable ThingsCauldronGrabAckMessage handler registered after Bind.");
+
+            attachSession.Invoke(null, [cauldron]);
+
+            // Active SendCauldronHandUpdate emits a message at CurrentLocation.
+            sendHandUpdate.Invoke(null, [120f, 240f, true]);
+            Require(netService.SentMessages.OfType<ThingsCauldronHandMessage>().Count() == 1,
+                "Active SendCauldronHandUpdate must send a ThingsCauldronHandMessage.");
+
+            // Mismatched location hand frame is silently dropped without moving the remote hand.
+            float startX = remoteHand.TargetX;
+            float startY = remoteHand.TargetY;
+            netService.Deliver(new ThingsCauldronHandMessage
+            {
+                Location = locB,
+                HandX = 222f,
+                HandY = 333f,
+                IsClenched = true,
+            }, senderId: 2UL);
+            Require(remoteHand.TargetX == startX && remoteHand.TargetY == startY && !remoteHand.IsClenched,
+                "ThingsCauldronHandMessage for a mismatched RunLocation must be silently dropped.");
+
+            // Matching location hand frame updates the active cauldron session.
+            netService.Deliver(new ThingsCauldronHandMessage
+            {
+                Location = locA,
+                HandX = 111f,
+                HandY = 222f,
+                IsClenched = true,
+            }, senderId: 2UL);
+            Require(remoteHand.TargetX == 111f && remoteHand.TargetY == 222f && remoteHand.IsClenched,
+                $"Matching active ThingsCauldronHandMessage did not update remote hand (got {remoteHand.TargetX},{remoteHand.TargetY}, clenched={remoteHand.IsClenched}).");
+
+            // Simulate RunManager.CleanUp(): reliable handlers unregister, persistent hand handler stays registered.
+            beginCleanUp.Invoke(null, null);
+            onRunCleanUp.Invoke(null, [RunManager.Instance]);
+            oneOff.Dispose();
+
+            Require(netService.GetHandlerCount<ThingsCauldronHandMessage>() == 1,
+                $"ThingsCauldronHandMessage handler must stay registered after CleanUp/Unbind, got {netService.GetHandlerCount<ThingsCauldronHandMessage>()}.");
+            Require(netService.GetHandlerCount<ThingsCauldronGrabAckMessage>() == 0,
+                "Reliable ThingsCauldronGrabAckMessage handler must unregister on CleanUp/Unbind.");
+
+            // SendCauldronHandUpdate is a silent no-op while inactive.
+            int sentBeforeInactive = netService.SentMessages.Count;
+            sendHandUpdate.Invoke(null, [50f, 60f, false]);
+            Require(netService.SentMessages.Count == sentBeforeInactive,
+                "SendCauldronHandUpdate must be a no-op once RunManager cleanup begins.");
+
+            // Stale incoming ThingsCauldronHandMessage during cleanup AND after State=null is a silent no-op.
+            netService.Deliver(new ThingsCauldronHandMessage
+            {
+                Location = locA,
+                HandX = 300f,
+                HandY = 400f,
+                IsClenched = false,
+            }, senderId: 2UL);
+            SetRunState(null);
+            endCleanUp.Invoke(null, null);
+            netService.Deliver(new ThingsCauldronHandMessage
+            {
+                Location = locA,
+                HandX = 350f,
+                HandY = 450f,
+                IsClenched = false,
+            }, senderId: 2UL);
+            Require(remoteHand.TargetX == 111f && remoteHand.TargetY == 222f,
+                "Stale post-cleanup ThingsCauldronHandMessage must not mutate detached cauldron state.");
+
+            // Re-binding a second run on the same INetGameService must not duplicate the persistent handler.
+            var buffer2 = new RunLocationTargetedMessageBuffer(netService);
+            var oneOff2 = new OneOffSynchronizer(buffer2, netService, runState, localPlayerId: 1UL);
+            Require(netService.GetHandlerCount<ThingsCauldronHandMessage>() == 1,
+                $"Re-binding a second run on the same INetGameService must keep exactly 1 hand handler, got {netService.GetHandlerCount<ThingsCauldronHandMessage>()}.");
+            oneOff2.Dispose();
+            Require(netService.GetHandlerCount<ThingsCauldronHandMessage>() == 1,
+                "Disposing second run's OneOffSynchronizer must keep persistent hand handler until Disconnected.");
+
+            // Firing Disconnected unregisters the persistent handler cleanly with zero leaks.
+            netService.RaiseDisconnected();
+            Require(netService.GetHandlerCount<ThingsCauldronHandMessage>() == 0,
+                $"INetGameService.Disconnected must unregister ThingsCauldronHandMessage handler, got {netService.GetHandlerCount<ThingsCauldronHandMessage>()}.");
+        }
+        finally
+        {
+            endCleanUp.Invoke(null, null);
+            SetRunState(savedState);
+            oneOffProp.SetValue(RunManager.Instance, savedOneOff);
+        }
+    }
+
+    private static void VerifyThingsWeightedUnpoweredDamageAndGodByrd()
+    {
+        // Regression: ThingsWeighted must support unpowered damage skills (CaptureSpirit and v115.0 GOD_BYRD),
+        // doubling both unpowered damage and GOD_BYRD's GOD_BYRD_POWER application without affecting other powers/cards.
+        ThingsWeighted canonicalWeighted = ModelDb.Enchantment<ThingsWeighted>();
+
+        // 1) CaptureSpirit (present in both v111.1 and v115.0)
+        CardModel captureSpirit = ModelDb.Card<CaptureSpirit>().ToMutable();
+        Require(canonicalWeighted.CanEnchant(captureSpirit),
+            "ThingsWeighted.CanEnchant must return true for CaptureSpirit.");
+        var captureWeighted = (ThingsWeighted)canonicalWeighted.ToMutable();
+        captureSpirit.EnchantInternal(captureWeighted, 1m);
+
+        decimal captureUnpoweredMult = captureWeighted.EnchantDamageMultiplicative(10m, ValueProp.Unpowered);
+        Require(captureUnpoweredMult == ThingsWeighted.EffectMultiplier,
+            $"ThingsWeighted.EnchantDamageMultiplicative(10m, Unpowered) on CaptureSpirit expected multiplier {ThingsWeighted.EffectMultiplier}m (doubling 10m -> 20m), got {captureUnpoweredMult}m.");
+        decimal capturePropsMult = captureWeighted.EnchantDamageMultiplicative(
+            captureSpirit.DynamicVars.Damage.BaseValue,
+            captureSpirit.DynamicVars.Damage.Props);
+        Require(capturePropsMult == ThingsWeighted.EffectMultiplier,
+            $"ThingsWeighted.EnchantDamageMultiplicative with CaptureSpirit's DamageVar props expected {ThingsWeighted.EffectMultiplier}m, got {capturePropsMult}m.");
+        captureSpirit.DynamicVars.Damage.UpdateCardPreview(captureSpirit, CardPreviewMode.Normal, null, runGlobalHooks: false);
+        decimal expectedCapturePreview = captureSpirit.DynamicVars.Damage.BaseValue * ThingsWeighted.EffectMultiplier;
+        Require(captureSpirit.DynamicVars.Damage.PreviewValue == expectedCapturePreview,
+            $"CaptureSpirit preview damage expected {expectedCapturePreview}m, got {captureSpirit.DynamicVars.Damage.PreviewValue}m.");
+
+        // 2) GOD_BYRD + GOD_BYRD_POWER (v115.0+, dynamically looked up without #if)
+        CardModel? godByrdCanonical = ModelDb.GetByIdOrNull<CardModel>(new ModelId("CARD", "GOD_BYRD"));
+        if (godByrdCanonical != null)
+        {
+            PowerModel? godByrdPower = ModelDb.GetByIdOrNull<PowerModel>(new ModelId("POWER", "GOD_BYRD_POWER"));
+            Require(godByrdPower != null,
+                "ModelDb must contain POWER.GOD_BYRD_POWER whenever CARD.GOD_BYRD is present.");
+
+            CardModel godByrd = godByrdCanonical.ToMutable();
+            Require(canonicalWeighted.CanEnchant(godByrd),
+                "ThingsWeighted.CanEnchant must return true for GOD_BYRD.");
+            var godByrdWeighted = (ThingsWeighted)canonicalWeighted.ToMutable();
+            godByrd.EnchantInternal(godByrdWeighted, 1m);
+
+            decimal godByrdDamageMult = godByrdWeighted.EnchantDamageMultiplicative(30m, ValueProp.Unpowered);
+            Require(godByrdDamageMult == ThingsWeighted.EffectMultiplier,
+                $"ThingsWeighted.EnchantDamageMultiplicative(30m, Unpowered) on GOD_BYRD expected multiplier {ThingsWeighted.EffectMultiplier}m (doubling 30m -> 60m), got {godByrdDamageMult}m.");
+            godByrd.DynamicVars.Damage.UpdateCardPreview(godByrd, CardPreviewMode.Normal, null, runGlobalHooks: false);
+            Require(godByrd.DynamicVars.Damage.PreviewValue == 60m,
+                $"GOD_BYRD preview damage expected 60m, got {godByrd.DynamicVars.Damage.PreviewValue}m.");
+
+            Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9201UL);
+            Creature giver = player.Creature;
+
+            decimal matchingPowerMult = godByrdWeighted.ModifyPowerAmountGivenMultiplicative(
+                godByrdPower!, giver, 30m, giver, godByrd);
+            Require(matchingPowerMult == ThingsWeighted.EffectMultiplier,
+                $"ThingsWeighted.ModifyPowerAmountGivenMultiplicative(GOD_BYRD_POWER, ..., godByrd) expected {ThingsWeighted.EffectMultiplier}m, got {matchingPowerMult}m.");
+
+            decimal otherPowerMult = godByrdWeighted.ModifyPowerAmountGivenMultiplicative(
+                ModelDb.Power<StrengthPower>(), giver, 3m, giver, godByrd);
+            Require(otherPowerMult == 1m,
+                $"ThingsWeighted.ModifyPowerAmountGivenMultiplicative for StrengthPower expected 1m, got {otherPowerMult}m.");
+
+            decimal otherCardSourceMult = godByrdWeighted.ModifyPowerAmountGivenMultiplicative(
+                godByrdPower!, giver, 30m, giver, captureSpirit);
+            Require(otherCardSourceMult == 1m,
+                $"ThingsWeighted.ModifyPowerAmountGivenMultiplicative for non-matching cardSource expected 1m, got {otherCardSourceMult}m.");
+
+            decimal nullCardSourceMult = godByrdWeighted.ModifyPowerAmountGivenMultiplicative(
+                godByrdPower!, giver, 30m, giver, null);
+            Require(nullCardSourceMult == 1m,
+                $"ThingsWeighted.ModifyPowerAmountGivenMultiplicative for null cardSource expected 1m, got {nullCardSourceMult}m.");
+            GD.Print("GOD_BYRD_WEIGHTED_VERIFY: PASS");
+        }
+    }
+
+    private static void VerifyBloodwingMothOutOfBandPeekZeroMutation()
+    {
+        // Regression: out-of-band GetNextState peeks on ThingsBloodwingMoth.NoRepeatBagBranchState
+        // (e.g. intent preview/graph tools calling GetNextState without OnEnterState or with a foreign Rng)
+        // must never mutate _remainingBag, _isFirstBagDraw, _lastMoveId, or the passed Rng.
+        Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9202UL);
+        RunState runState = RunState.CreateForTest([player], seed: "BLOODWING_MOTH_PEEK");
+        var encounter = (ThingsBloodwingMothNormal)ModelDb.Encounter<ThingsBloodwingMothNormal>().ToMutable();
+        var room = new CombatRoom(encounter, runState);
+        runState.PushRoom(room);
+
+        var moth = (ThingsBloodwingMoth)ModelDb.Monster<ThingsBloodwingMoth>().ToMutable();
+        Creature owner = room.CombatState.CreateCreature(moth, CombatSide.Enemy, "center");
+        moth.SetUpForCombat();
+
+        MonsterMoveStateMachine stateMachine = moth.MoveStateMachine
+            ?? throw new InvalidOperationException("ThingsBloodwingMoth.MoveStateMachine was null after SetUpForCombat.");
+        Require(stateMachine.States.TryGetValue("BAG_BRANCH", out MonsterState? bagBranch) && bagBranch != null,
+            "ThingsBloodwingMoth MoveStateMachine is missing BAG_BRANCH state.");
+
+        Type bagType = bagBranch!.GetType();
+        const BindingFlags NonPublicInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo bagField = bagType.GetField("_remainingBag", NonPublicInstance)
+            ?? throw new InvalidOperationException("Missing _remainingBag field on NoRepeatBagBranchState.");
+        FieldInfo firstDrawField = bagType.GetField("_isFirstBagDraw", NonPublicInstance)
+            ?? throw new InvalidOperationException("Missing _isFirstBagDraw field on NoRepeatBagBranchState.");
+        FieldInfo lastMoveField = bagType.GetField("_lastMoveId", NonPublicInstance)
+            ?? bagType.GetField("_lastRolledMoveId", NonPublicInstance)
+            ?? throw new InvalidOperationException("Missing _lastMoveId/_lastRolledMoveId field on NoRepeatBagBranchState.");
+
+        string[] SnapshotBag() => ((List<string>)bagField.GetValue(bagBranch)!).ToArray();
+        bool SnapshotFirstDraw() => (bool)firstDrawField.GetValue(bagBranch)!;
+        string? SnapshotLastMove() => (string?)lastMoveField.GetValue(bagBranch);
+
+        // Case 1: Initial empty bag, out-of-band peek without OnEnterState().
+        string[] bagBefore1 = SnapshotBag();
+        bool firstDrawBefore1 = SnapshotFirstDraw();
+        string? lastMoveBefore1 = SnapshotLastMove();
+        var peekRng1 = new Rng(12345u);
+        SerializableRng rngBefore1 = peekRng1.ToSerializable();
+
+        string peeked1 = bagBranch.GetNextState(owner, peekRng1);
+        Require(peeked1 is ThingsBloodwingMoth.BiteMoveId or ThingsBloodwingMoth.RazorWingMoveId,
+            $"Initial BloodwingMoth bag peek must avoid CocoonMoveId and return Bite or RazorWing, got {peeked1}.");
+        Require(SnapshotBag().SequenceEqual(bagBefore1),
+            $"Out-of-band GetNextState mutated _remainingBag (before=[{string.Join(",", bagBefore1)}], after=[{string.Join(",", SnapshotBag())}]).");
+        Require(SnapshotFirstDraw() == firstDrawBefore1,
+            $"Out-of-band GetNextState mutated _isFirstBagDraw ({firstDrawBefore1} -> {SnapshotFirstDraw()}).");
+        Require(SnapshotLastMove() == lastMoveBefore1,
+            $"Out-of-band GetNextState mutated _lastMoveId ({lastMoveBefore1 ?? "<null>"} -> {SnapshotLastMove() ?? "<null>"}).");
+        Require(peekRng1.ToSerializable() == rngBefore1,
+            $"Out-of-band GetNextState mutated caller Rng (before={rngBefore1}, after={peekRng1.ToSerializable()}).");
+
+        // Case 2: After a real committed roll, out-of-band peek without OnEnterState() still performs zero mutation.
+        bagBranch.OnEnterState();
+        string committed = bagBranch.GetNextState(owner, moth.RunRng.MonsterAi);
+        bagBranch.OnExitState();
+        Require(SnapshotBag().Length == 2 && !SnapshotFirstDraw() && SnapshotLastMove() == committed,
+            $"Committed BloodwingMoth bag roll did not advance bag state (count={SnapshotBag().Length}, first={SnapshotFirstDraw()}, last={SnapshotLastMove()}).");
+
+        string[] bagBefore2 = SnapshotBag();
+        bool firstDrawBefore2 = SnapshotFirstDraw();
+        string? lastMoveBefore2 = SnapshotLastMove();
+        var peekRng2 = new Rng(12345u);
+        SerializableRng rngBefore2 = peekRng2.ToSerializable();
+
+        string peeked2 = bagBranch.GetNextState(owner, peekRng2);
+        Require(bagBefore2.Contains(peeked2),
+            $"Mid-bag peek must choose from remaining bag [{string.Join(",", bagBefore2)}], got {peeked2}.");
+        Require(SnapshotBag().SequenceEqual(bagBefore2) &&
+                SnapshotFirstDraw() == firstDrawBefore2 &&
+                SnapshotLastMove() == lastMoveBefore2 &&
+                peekRng2.ToSerializable() == rngBefore2,
+            "Mid-bag out-of-band GetNextState without OnEnterState mutated branch state or caller Rng.");
+
+        // Case 3: Even while entered, passing a foreign Rng (!ReferenceEquals(rng, liveMonsterAi)) must not mutate state or Rng.
+        var peekRng3 = new Rng(12345u);
+        SerializableRng rngBefore3 = peekRng3.ToSerializable();
+        bagBranch.OnEnterState();
+        try
+        {
+            string peeked3 = bagBranch.GetNextState(owner, peekRng3);
+            Require(bagBefore2.Contains(peeked3),
+                $"Foreign-Rng peek must choose from remaining bag [{string.Join(",", bagBefore2)}], got {peeked3}.");
+        }
+        finally
+        {
+            bagBranch.OnExitState();
+        }
+        Require(SnapshotBag().SequenceEqual(bagBefore2) &&
+                SnapshotFirstDraw() == firstDrawBefore2 &&
+                SnapshotLastMove() == lastMoveBefore2 &&
+                peekRng3.ToSerializable() == rngBefore3,
+            "Foreign-Rng GetNextState mutated branch state or caller Rng.");
+    }
+
+    private static void VerifyThingsAssetCacheIconProtection()
+    {
+        // Regression (F2 AssetCache.UnloadAssets / UnloadMissedCacheAssets disposing shared mod icon PNGs):
+        // Mod shared icons (cards, relics, potions, powers, enchantments, outline PNGs) must survive room/menu
+        // cache evictions while heavy non-icon assets (event illustrations, backgrounds, monsters, vanilla portraits)
+        // remain fully unloadable.
+        Assembly asm = typeof(STS2_ThingsInit).Assembly;
+        Type patchType = FindModType(asm, "ThingsAssetCacheIconProtectionPatch");
+        MethodInfo isProtectedMethod = patchType.GetMethod(
+            "IsProtectedSharedIconPath",
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+            binder: null,
+            types: [typeof(string)],
+            modifiers: null)
+            ?? throw new InvalidOperationException("Missing ThingsAssetCacheIconProtectionPatch.IsProtectedSharedIconPath(string).");
+
+        MethodInfo unloadAssetsMethod = AccessTools.Method(typeof(AssetCache), nameof(AssetCache.UnloadAssets), [typeof(IEnumerable<string>)])!;
+        MethodInfo unloadMissedMethod = AccessTools.Method(typeof(AssetCache), nameof(AssetCache.UnloadMissedCacheAssets), Type.EmptyTypes)!;
+        Patches? unloadAssetsPatches = Harmony.GetPatchInfo(unloadAssetsMethod);
+        Patches? unloadMissedPatches = Harmony.GetPatchInfo(unloadMissedMethod);
+        Require(unloadAssetsPatches != null &&
+                (unloadAssetsPatches.Prefixes.Any(p => p.PatchMethod.DeclaringType == patchType) ||
+                 unloadAssetsPatches.Transpilers.Any(p => p.PatchMethod.DeclaringType == patchType)),
+            "ThingsAssetCacheIconProtectionPatch must be patched on AssetCache.UnloadAssets.");
+        Require(unloadMissedPatches != null &&
+                (unloadMissedPatches.Prefixes.Any(p => p.PatchMethod.DeclaringType == patchType) ||
+                 unloadMissedPatches.Transpilers.Any(p => p.PatchMethod.DeclaringType == patchType)),
+            "ThingsAssetCacheIconProtectionPatch must be patched on AssetCache.UnloadMissedCacheAssets.");
+
+        bool IsProtected(string path) => (bool)isProtectedMethod.Invoke(null, [path])!;
+
+        string[] expectedProtectedPaths =
+        [
+            "res://images/packed/card_portraits/event/things_daylight.png",
+            "res://images/packed/card_portraits/quest/things_bounty_notice.png",
+            "res://images/cards/things_leech_parasite.png",
+            "res://images/relics/things_silver_cloche_packed.png",
+            "res://images/potions/things_cocktail_nebula_packed.png",
+            "res://images/powers/things_boiler_pressure_power.png",
+            "res://images/enchantments/things_weighted.png",
+            "res://images/atlases/relic_outline_atlas.sprites/things_silver_cloche_outline.png",
+        ];
+        foreach (string path in expectedProtectedPaths)
+        {
+            Require(IsProtected(path),
+                $"ThingsAssetCacheIconProtectionPatch.IsProtectedSharedIconPath must return true for '{path}'.");
+        }
+
+        string[] expectedUnprotectedPaths =
+        [
+            "res://images/events/things_twin_lecterns.png",
+            "res://images/backgrounds/depths_bg.png",
+            "res://images/monsters/bowlbug_progenitor.png",
+            "res://animations/monsters/gravetide_slug/gravetide_slug.png",
+            "res://images/packed/card_portraits/ironclad/strike_ironclad.png",
+        ];
+        foreach (string path in expectedUnprotectedPaths)
+        {
+            Require(!IsProtected(path),
+                $"ThingsAssetCacheIconProtectionPatch.IsProtectedSharedIconPath must return false for heavy/vanilla asset '{path}'.");
+        }
+
+        const string protectedKey = "res://images/packed/card_portraits/event/things_daylight.png";
+        const string unprotectedKey = "res://images/events/things_twin_lecterns.png";
+
+        var protectedTex = new ImageTexture();
+        var unprotectedTex = new ImageTexture();
+        var protectedMissedTex = new ImageTexture();
+        var unprotectedMissedTex = new ImageTexture();
+        try
+        {
+            MethodInfo? flushPending = typeof(AssetCache).GetMethod(
+                "FlushPendingDisposesForTest",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+
+            // 1) AssetCache.UnloadAssets retains protected icon key & disposes/removes heavy event illustration.
+            var cache = new AssetCache();
+            cache.SetAsset(protectedKey, protectedTex);
+            cache.SetAsset(unprotectedKey, unprotectedTex);
+            cache.UnloadAssets([protectedKey, unprotectedKey]);
+            flushPending?.Invoke(cache, null);
+
+            Require(cache.ContainsKey(protectedKey),
+                "AssetCache.UnloadAssets must retain protected shared mod icon key in cache.");
+            Require(GodotObject.IsInstanceValid(protectedTex),
+                "AssetCache.UnloadAssets must keep protected shared mod icon ImageTexture valid.");
+            Require(!cache.ContainsKey(unprotectedKey),
+                "AssetCache.UnloadAssets must unload non-protected heavy event illustration key.");
+
+            // 2) AssetCache.UnloadMissedCacheAssets retains protected icon key & removes non-protected missed key.
+            var missedCache = new AssetCache();
+            FieldInfo missedField = typeof(AssetCache).GetField("_missedCacheAssets", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("Missing AssetCache._missedCacheAssets field.");
+            var missedSet = (HashSet<string>)missedField.GetValue(missedCache)!;
+            missedCache.SetAsset(protectedKey, protectedMissedTex);
+            missedCache.SetAsset(unprotectedKey, unprotectedMissedTex);
+            missedSet.Add(protectedKey);
+            missedSet.Add(unprotectedKey);
+
+            missedCache.UnloadMissedCacheAssets();
+            flushPending?.Invoke(missedCache, null);
+
+            Require(missedCache.ContainsKey(protectedKey),
+                "AssetCache.UnloadMissedCacheAssets must retain protected shared mod icon key in cache.");
+            Require(GodotObject.IsInstanceValid(protectedMissedTex),
+                "AssetCache.UnloadMissedCacheAssets must keep protected shared mod icon ImageTexture valid.");
+            Require(!missedCache.ContainsKey(unprotectedKey),
+                "AssetCache.UnloadMissedCacheAssets must unload non-protected missed cache key.");
+            Require(!missedSet.Contains(unprotectedKey),
+                "AssetCache.UnloadMissedCacheAssets must remove non-protected key from _missedCacheAssets.");
+        }
+        finally
+        {
+            foreach (ImageTexture tex in new[] { protectedTex, unprotectedTex, protectedMissedTex, unprotectedMissedTex })
+            {
+                if (GodotObject.IsInstanceValid(tex))
+                    tex.Dispose();
+            }
+        }
+    }
+
+    private static void VerifyDirectPngRelicAndEventPreloads()
+    {
+        // Regression (direct PNG resolution for mod relics & Journey event preloads):
+        // 1) Every concrete ThingsRelicModel in ModelDb.AllRelics resolves PackedIconPath directly to an existing .png.
+        // 2) ThingsStarlightBarCar and ThingsSeaSignalSwitchbox GetAssetPaths contain zero .sprites/things_*.tres paths
+        //    and resolve direct existing .png preload paths.
+        RelicModel[] modRelics = ModelDb.AllRelics
+            .Where(r => r is ThingsRelicModel)
+            .OrderBy(r => r.GetType().FullName, StringComparer.Ordinal)
+            .ToArray();
+        Require(modRelics.Length >= 30,
+            $"Expected at least 30 concrete ThingsRelicModel entries in ModelDb.AllRelics, found {modRelics.Length}.");
+
+        foreach (RelicModel relic in modRelics)
+        {
+            string packedIconPath = relic.PackedIconPath;
+            Require(
+                packedIconPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase) &&
+                !packedIconPath.Contains(".sprites/", StringComparison.OrdinalIgnoreCase) &&
+                !packedIconPath.EndsWith(".tres", StringComparison.OrdinalIgnoreCase),
+                $"{relic.GetType().Name}.PackedIconPath must resolve directly to a .png and never .sprites/*.tres (got {packedIconPath}).");
+            Require(ResourceLoader.Exists(packedIconPath),
+                $"{relic.GetType().Name}.PackedIconPath does not exist in mounted PCK: {packedIconPath}.");
+        }
+
+        Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9203UL);
+        RunState runState = RunState.CreateForTest([player], seed: "DIRECT_PNG_PRELOADS");
+
+        string[] starlightPaths = ModelDb.Event<ThingsStarlightBarCar>().GetAssetPaths(runState).ToArray();
+        Require(starlightPaths.Length > 0,
+            "ThingsStarlightBarCar.GetAssetPaths must return preload asset paths.");
+        string[] starlightBadSprites = starlightPaths
+            .Where(p => p.Contains(".sprites/things_", StringComparison.OrdinalIgnoreCase) &&
+                        p.EndsWith(".tres", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Require(starlightBadSprites.Length == 0,
+            $"ThingsStarlightBarCar.GetAssetPaths must contain zero .sprites/things_*.tres paths, found: {string.Join(", ", starlightBadSprites)}.");
+        string[] starlightPngs = starlightPaths
+            .Where(p => p.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Require(starlightPngs.Length >= 12,
+            $"ThingsStarlightBarCar.GetAssetPaths must contain direct .png preload paths, found {starlightPngs.Length}.");
+        foreach (string pngPath in starlightPngs)
+        {
+            Require(ResourceLoader.Exists(pngPath),
+                $"ThingsStarlightBarCar preload PNG missing from mounted PCK: {pngPath}.");
+        }
+
+        string[] switchboxPaths = ModelDb.Event<ThingsSeaSignalSwitchbox>().GetAssetPaths(runState).ToArray();
+        Require(switchboxPaths.Length > 0,
+            "ThingsSeaSignalSwitchbox.GetAssetPaths must return preload asset paths.");
+        string[] switchboxBadSprites = switchboxPaths
+            .Where(p => p.Contains(".sprites/things_", StringComparison.OrdinalIgnoreCase) &&
+                        p.EndsWith(".tres", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Require(switchboxBadSprites.Length == 0,
+            $"ThingsSeaSignalSwitchbox.GetAssetPaths must contain zero .sprites/things_*.tres paths, found: {string.Join(", ", switchboxBadSprites)}.");
+        string[] switchboxPngs = switchboxPaths
+            .Where(p => p.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Require(switchboxPngs.Length >= 3,
+            $"ThingsSeaSignalSwitchbox.GetAssetPaths must contain direct .png preload paths, found {switchboxPngs.Length}.");
+        foreach (string pngPath in switchboxPngs)
+        {
+            Require(ResourceLoader.Exists(pngPath),
+                $"ThingsSeaSignalSwitchbox preload PNG missing from mounted PCK: {pngPath}.");
+        }
+    }
+
+    private static void SimulateDownstreamBlockAllPotionsPostfix(ref IEnumerable<PotionModel> __result)
+    {
+        __result = Array.Empty<PotionModel>();
+    }
+
+    private static void VerifyPotionFilterCompatAndMerchantSlotGuard()
+    {
+        // Regression (2026-12-13, Sts2CardGuard v0.9.3 potion filter compatibility):
+        // 1. CharacterPotionPoolUnlockedPotionsPatches must run at Priority.First so downstream
+        //    Priority.Normal filter mods (e.g. Sts2CardGuard) can filter/ban STS2_Things class potions.
+        // 2. ThingsEventHelpers.TryCreateRandomPotionOutOfCombat & HasUnlockedPotions must return
+        //    null/false cleanly without throwing InvalidOperationException when pools are emptied.
+        // 3. MerchantSlotNullEntryGuard must protect NMerchantInventory navigation & GetAllSlots when
+        //    third-party potion filters leave 0, 1, or 2 potion entries instead of 3.
+        Assembly modAssembly = typeof(STS2_ThingsInit).Assembly;
+        Type charPoolPatchType = modAssembly.GetType("STS2_Things.Hooks.CharacterPotionPoolUnlockedPotionsPatches")
+            ?? throw new InvalidOperationException("CharacterPotionPoolUnlockedPotionsPatches type not found.");
+        Type eventHelpersType = modAssembly.GetType("STS2_Things.Events.ThingsEventHelpers")
+            ?? throw new InvalidOperationException("ThingsEventHelpers type not found.");
+        Type merchantGuardType = modAssembly.GetType("STS2_Things.Hooks.DefensiveGuards.MerchantSlotNullEntryGuard")
+            ?? throw new InvalidOperationException("MerchantSlotNullEntryGuard type not found.");
+
+        MethodInfo tryCreatePotionMethod = AccessTools.Method(
+            eventHelpersType,
+            "TryCreateRandomPotionOutOfCombat",
+            [typeof(Player), typeof(Rng), typeof(IEnumerable<PotionModel>)])
+            ?? throw new InvalidOperationException("ThingsEventHelpers.TryCreateRandomPotionOutOfCombat not found.");
+        MethodInfo hasUnlockedPotionsMethod = AccessTools.Method(
+            eventHelpersType,
+            "HasUnlockedPotions",
+            [typeof(Player)])
+            ?? throw new InvalidOperationException("ThingsEventHelpers.HasUnlockedPotions not found.");
+
+        MethodInfo ironcladUnlocked = typeof(IroncladPotionPool).GetMethod(
+            nameof(PotionPoolModel.GetUnlockedPotions),
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly,
+            binder: null,
+            types: [typeof(UnlockState)],
+            modifiers: null)!;
+        Patches patchInfo = Harmony.GetPatchInfo(ironcladUnlocked)
+            ?? throw new InvalidOperationException("IroncladPotionPool.GetUnlockedPotions has no Harmony patches.");
+        Patch? thingsPostfix = patchInfo.Postfixes.FirstOrDefault(p =>
+            p.PatchMethod.DeclaringType == charPoolPatchType);
+        Require(thingsPostfix != null,
+            "CharacterPotionPoolUnlockedPotionsPatches.Postfix is not attached to IroncladPotionPool.GetUnlockedPotions.");
+        Require(thingsPostfix!.priority > Priority.Normal,
+            $"CharacterPotionPoolUnlockedPotionsPatches.Postfix priority must exceed Priority.Normal (400), got {thingsPostfix.priority}.");
+
+        Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9401UL);
+        RunState runState = RunState.CreateForTest([player], seed: "POTION_FILTER_COMPAT");
+        _ = runState;
+
+        var rng = new Rng(12345u);
+        var normalRoll = (PotionModel?)tryCreatePotionMethod.Invoke(null, [player, rng, null]);
+        Require(normalRoll != null, "TryCreateRandomPotionOutOfCombat should return a valid potion on normal pools.");
+        Require((bool)hasUnlockedPotionsMethod.Invoke(null, [player])!, "HasUnlockedPotions should be true on normal pools.");
+
+        // Blacklisting every unlocked potion simulates a starved/empty pool without patching vanilla.
+        List<PotionModel> allUnlocked = PotionFactory.GetPotionOptions(player).ToList();
+        var exhaustedRoll = (PotionModel?)tryCreatePotionMethod.Invoke(null, [player, rng, allUnlocked]);
+        Require(exhaustedRoll == null,
+            "TryCreateRandomPotionOutOfCombat must return null (not throw) when blacklist excludes all unlocked potions.");
+
+        // Simulate a downstream Priority.Normal content-filter mod (like Sts2CardGuard) banning all potions.
+        MethodInfo sharedUnlocked = typeof(SharedPotionPool).GetMethod(
+            nameof(PotionPoolModel.GetUnlockedPotions),
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly,
+            binder: null,
+            types: [typeof(UnlockState)],
+            modifiers: null)!;
+        var simHarmony = new Harmony("STS2_Things.Probe.SimContentFilter");
+        var blockPostfix = new HarmonyMethod(typeof(BugFixRegressions), nameof(SimulateDownstreamBlockAllPotionsPostfix));
+        try
+        {
+            simHarmony.Patch(ironcladUnlocked, postfix: blockPostfix);
+            simHarmony.Patch(sharedUnlocked, postfix: blockPostfix);
+
+            PotionModel[] filteredIronclad = ModelDb.PotionPool<IroncladPotionPool>()
+                .GetUnlockedPotions(UnlockState.all)
+                .ToArray();
+            Require(filteredIronclad.Length == 0,
+                $"Downstream Priority.Normal potion ban must exclude STS2_Things class potions, but {filteredIronclad.Length} leaked back in: {string.Join(", ", filteredIronclad.Select(p => p.Id.Entry))}.");
+
+            Require(!(bool)hasUnlockedPotionsMethod.Invoke(null, [player])!,
+                "HasUnlockedPotions must return false when downstream filter empties both pools.");
+            var fullBanRoll = (PotionModel?)tryCreatePotionMethod.Invoke(null, [player, rng, null]);
+            Require(fullBanRoll == null,
+                "TryCreateRandomPotionOutOfCombat must return null cleanly under full potion ban.");
+        }
+        finally
+        {
+            simHarmony.UnpatchAll(simHarmony.Id);
+        }
+
+        // Verify MerchantSlotNullEntryGuard on null-Entry NMerchantPotion slots (both v115 and v111.1).
+        MethodInfo hasNullSlotMethod = AccessTools.Method(merchantGuardType, "HasNullOrUnfilledSlot", [typeof(List<NMerchantSlot>)])
+            ?? throw new InvalidOperationException("MerchantSlotNullEntryGuard.HasNullOrUnfilledSlot not found.");
+        MethodInfo filterNullSlotsMethod = AccessTools.Method(merchantGuardType, "FilterNullEntrySlots", [typeof(IEnumerable<NMerchantSlot>)])
+            ?? throw new InvalidOperationException("MerchantSlotNullEntryGuard.FilterNullEntrySlots not found.");
+        MethodInfo safeWrappedMethod = AccessTools.Method(merchantGuardType, "SafeGetWrappedStockedSlotInRow", [typeof(List<NMerchantSlot>), typeof(int), typeof(int)])
+            ?? throw new InvalidOperationException("MerchantSlotNullEntryGuard.SafeGetWrappedStockedSlotInRow not found.");
+        MethodInfo safeClosestMethod = AccessTools.Method(merchantGuardType, "SafeGetClosestStockedSlot", [typeof(int), typeof(List<NMerchantSlot>)])
+            ?? throw new InvalidOperationException("MerchantSlotNullEntryGuard.SafeGetClosestStockedSlot not found.");
+
+        var unfilledSlotA = new NMerchantPotion { Visible = true };
+        var unfilledSlotB = new NMerchantPotion { Visible = true };
+        try
+        {
+            List<NMerchantSlot> withUnfilled = [unfilledSlotA, unfilledSlotB];
+            Require((bool)hasNullSlotMethod.Invoke(null, [withUnfilled])!,
+                "HasNullOrUnfilledSlot should detect unfilled NMerchantPotion slots.");
+
+            var stripped = (IEnumerable<NMerchantSlot>)filterNullSlotsMethod.Invoke(null, [withUnfilled])!;
+            Require(!stripped.Any(),
+                "FilterNullEntrySlots must strip unfilled NMerchantSlot instances with null Entry.");
+
+            var wrapped = (NMerchantSlot?)safeWrappedMethod.Invoke(null, [withUnfilled, 0, 1]);
+            Require(ReferenceEquals(wrapped, unfilledSlotA),
+                "SafeGetWrappedStockedSlotInRow should fall back to row[idx] without throwing when all entries are null.");
+
+            var closest = (Control?)safeClosestMethod.Invoke(null, [0, withUnfilled]);
+            Require(closest == null,
+                "SafeGetClosestStockedSlot should return null without throwing when all entries are null.");
+
+            // On v0.114+/v0.115+, invoke the actual Harmony-patched private vanilla methods directly.
+            MethodInfo? wrappedMethod = AccessTools.Method(
+                typeof(NMerchantInventory),
+                "GetWrappedStockedSlotInRow",
+                [typeof(List<NMerchantSlot>), typeof(int), typeof(int)]);
+            if (wrappedMethod != null)
+            {
+                object? wrappedResult = wrappedMethod.Invoke(null, [withUnfilled, 0, 1]);
+                Require(ReferenceEquals(wrappedResult, unfilledSlotA),
+                    "Patched NMerchantInventory.GetWrappedStockedSlotInRow failed on null-Entry slots.");
+            }
+
+            MethodInfo? closestMethod = AccessTools.Method(
+                typeof(NMerchantInventory),
+                "GetClosestStockedSlot",
+                [typeof(int), typeof(List<NMerchantSlot>)]);
+            if (closestMethod != null)
+            {
+                var dummyInventoryNode = new NMerchantInventory();
+                try
+                {
+                    object? closestResult = closestMethod.Invoke(dummyInventoryNode, [0, withUnfilled]);
+                    Require(closestResult == null,
+                        "Patched NMerchantInventory.GetClosestStockedSlot failed on null-Entry slots.");
+                }
+                finally
+                {
+                    dummyInventoryNode.Free();
+                }
+            }
+        }
+        finally
+        {
+            unfilledSlotB.Free();
+            unfilledSlotA.Free();
         }
     }
 

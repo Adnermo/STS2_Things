@@ -201,8 +201,8 @@ public sealed class ThingsGildedScarabEvent : ThingsEventModel
             else if (tier == 2)
             {
                 await PlayerCmd.GainGold(Tier2Gold, player);
-                PotionModel potion = (PotionModel)PotionFactory.CreateRandomPotionOutOfCombat(player, Rng).ToMutable();
-                if (!Hook.ShouldProcurePotion(player.RunState, null, potion, player))
+                PotionModel? potion = ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(player, Rng)?.ToMutable();
+                if (potion == null || !Hook.ShouldProcurePotion(player.RunState, null, potion, player))
                 {
                     await PlayerCmd.GainGold(Tier2PotionFallbackGold, player);
                     bonusText = $"+{Tier2PotionFallbackGold}G";

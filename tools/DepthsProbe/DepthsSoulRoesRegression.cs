@@ -24,11 +24,11 @@ public partial class DepthsProbeNode
                 ModelDb.Encounter<ThingsSoulRoesEncounter>(), players, ascension,
                 $"soul-roes-death-{ascension}-{players}");
             var parent = battle.Monster<ThingsSoulRoes>();
-            Assert(parent.MinInitialHp == (ascension == 0 ? 76 : 86)
-                && parent.MaxInitialHp == (ascension == 0 ? 82 : 92),
+            Assert(parent.MinInitialHp == (ascension == 0 ? 70 : 80)
+                && parent.MaxInitialHp == (ascension == 0 ? 76 : 86),
                 $"Parent HP bounds must match tuned values (got {parent.MinInitialHp}..{parent.MaxInitialHp}).");
             Assert(parent.MultiAttack6Damage == 2
-                && parent.MultiAttack4Damage == (ascension == 0 ? 2 : 3),
+                && parent.MultiAttack4Damage == (ascension == 0 ? 1 : 2),
                 $"Parent base multi-attack damages must match tuned values (got 6x{parent.MultiAttack6Damage}, 4x{parent.MultiAttack4Damage}).");
             await parent.AfterAddedToRoom();
             var burst = parent.Creature.GetPower<ThingsSoulRoesPower>();
@@ -48,7 +48,7 @@ public partial class DepthsProbeNode
                     "Every Beckon added by ThingsSoulRoes must have both Ethereal and Exhaust.");
             }
 
-            // Verify live T2 MULTI6_MOVE (3x6 = 18) and T3 MULTI4_INT_MOVE (A0: 3x4 = 12, A20: 4x4 = 16) after T1 +1 Strength.
+            // Verify live T2 MULTI6_MOVE (3x6 = 18) and T3 MULTI4_INT_MOVE (A0: 2x4 = 8, A20: 3x4 = 12) after T1 +1 Strength.
             var liveTargets = battle.Players.Select(p => p.Creature).ToArray();
             parent.MoveStateMachine!.OnMovePerformed(parent.NextMove);
             parent.RollMove(liveTargets);
@@ -61,7 +61,7 @@ public partial class DepthsProbeNode
             parent.RollMove(liveTargets);
             Assert(parent.NextMove.Id == "MULTI4_INT_MOVE", "Parent rolls MULTI4_INT_MOVE on T3.");
             var multi4Intent = parent.NextMove.Intents.OfType<MultiAttackIntent>().Single();
-            int expectedMulti4Total = ascension == 0 ? 12 : 16;
+            int expectedMulti4Total = ascension == 0 ? 8 : 12;
             Assert(multi4Intent.Repeats == 4 && multi4Intent.GetTotalDamage(liveTargets, parent.Creature) == expectedMulti4Total,
                 $"Parent T3 MULTI4_INT_MOVE must deal {expectedMulti4Total} (got {multi4Intent.GetTotalDamage(liveTargets, parent.Creature)}).");
 
@@ -78,10 +78,10 @@ public partial class DepthsProbeNode
                 .ToArray();
             Assert(children.Length == 6, "Death burst must create all six roes.");
             Assert(children.All(child =>
-                    child.Monster!.MinInitialHp == (ascension == 0 ? 5 : 7)
-                    && child.Monster!.MaxInitialHp == (ascension == 0 ? 7 : 8)),
-                "Child ThingsSoulRoe HP bounds must match tuned values (A0: 5..7, A20: 7..8).");
-            int expectedChildDmg = ascension == 0 ? 7 : 8;
+                    child.Monster!.MinInitialHp == (ascension == 0 ? 4 : 6)
+                    && child.Monster!.MaxInitialHp == (ascension == 0 ? 6 : 7)),
+                "Child ThingsSoulRoe HP bounds must match tuned values (A0: 4..6, A20: 6..7).");
+            int expectedChildDmg = ascension == 0 ? 6 : 7;
             Assert(children.All(child => ((ThingsSoulRoe)child.Monster!).BiteDamage == expectedChildDmg),
                 $"Child ThingsSoulRoe BiteDamage must match tuned values (expected {expectedChildDmg}).");
             Assert(children.Select(child => child.SlotName).Distinct().Count() == 6,
@@ -110,7 +110,7 @@ public partial class DepthsProbeNode
                     "Every Beckon added by ThingsSoulRoe must have both Ethereal and Exhaust.");
             }
 
-            // Child phase-2 roe transitions from opening stun to DAMAGE_MOVE with tuned single-attack damage (A0: 7, A20: 8).
+            // Child phase-2 roe transitions from opening stun to DAMAGE_MOVE with tuned single-attack damage (A0: 6, A20: 7).
             var damageChild = (ThingsSoulRoe)children.First(c => ((ThingsSoulRoe)c.Monster!).StartMovePhase == 2).Monster!;
             damageChild.MoveStateMachine!.OnMovePerformed(damageChild.NextMove);
             damageChild.RollMove(liveTargets);

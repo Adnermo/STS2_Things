@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
@@ -204,15 +205,19 @@ public partial class CaveGodProbeNode
                 $"BackgroundAssets failed for things_stained_glass_sparrows_weak");
         }
 
-        // Verify ZHS & ENG localization keys exist cleanly
+        // Verify ZHS & ENG localization keys exist cleanly and aloneDescription is removed
         foreach (string lang in new[] { "zhs", "eng" })
         {
             LocManager.Instance.SetLanguage(lang);
             string mTitle = ModelDb.Monster<ThingsStainedGlassSparrow>().Title.GetFormattedText();
             string pTitle = ModelDb.Power<ThingsPrismRefractionPower>().Title.GetFormattedText();
+            string pDesc = ModelDb.Power<ThingsPrismRefractionPower>().Description.GetFormattedText();
             string eTitle = ModelDb.Encounter<ThingsStainedGlassSparrowsWeak>().Title.GetFormattedText();
             Assert(!string.IsNullOrWhiteSpace(mTitle) && !mTitle.Contains("THINGS_"), $"Missing monster title ({lang}): {mTitle}");
             Assert(!string.IsNullOrWhiteSpace(pTitle) && !pTitle.Contains("THINGS_"), $"Missing power title ({lang}): {pTitle}");
+            Assert(!string.IsNullOrWhiteSpace(pDesc) && !pDesc.Contains("THINGS_"), $"Missing power desc ({lang}): {pDesc}");
+            Assert(!pDesc.Contains("没有队友") && !pDesc.Contains("没有存活队友") && !pDesc.Contains("No living allies"),
+                $"Buff description ({lang}) must NOT mention removing/no allies: {pDesc}");
             Assert(!string.IsNullOrWhiteSpace(eTitle) && !eTitle.Contains("THINGS_"), $"Missing encounter title ({lang}): {eTitle}");
         }
         LocManager.Instance.SetLanguage("zhs");
@@ -243,6 +248,7 @@ public partial class CaveGodProbeNode
         if (AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation") is { } updateNav)
             harmony.Patch(updateNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
 
+        var syntheticCreatureNodes = new List<NCreature>();
         try
         {
             // 2. A0 Staggered Trio Initialization + Spine Setup + Hover Preview Safety
@@ -254,17 +260,21 @@ public partial class CaveGodProbeNode
             {
                 var sp = sparrows[i];
                 Assert(sp.Creature.MaxHp is >= 34 and <= 38, $"A0 sparrow[{i}] HP out of range: {sp.Creature.MaxHp}");
-                var nc = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                var nc = new NCreature();
                 typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(nc, sp.Creature);
                 var vis = GD.Load<PackedScene>(visualsPath).Instantiate<NCreatureVisuals>();
                 typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(nc, vis);
                 ActionRoom = null;
                 nodes.Add(nc);
-                room.AddChild(nc);
-                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                ActionRoom = room;
+                syntheticCreatureNodes.Add(nc);
+                room.AddChild(vis);
+                var anim = sp.GenerateAnimator(vis.SpineBody!);
+                vis.SetUpSkin(sp);
+                typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(nc, anim);
                 var sprite = vis.GetNode<Node2D>("Visuals");
                 sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
                 spriteList.Add(sprite);
 
                 await sp.BeforeCombatStart();
@@ -283,68 +293,98 @@ public partial class CaveGodProbeNode
             Assert(sparrows[2].NextMove.StateId == ThingsStainedGlassSparrow.PrismChimeMoveId,
                 $"sparrow_rear opening move expected PRISM_CHIME, got {sparrows[2].NextMove.StateId}");
 
-            // TEST 1: Hover Preview Safety (NEVER modifies damage, NEVER consumes CombatTargets RNG!)
+            // TEST 1: Hover Preview Safety (NEVER mutates hit counter, NEVER consumes CombatTargets RNG!)
             ThingsPrismRefractionPower.ResetProbeCounters();
+            var sp0Power = sparrows[0].Creature.GetPower<ThingsPrismRefractionPower>()!;
+            Assert(sp0Power.DisplayAmount == 0 && !sp0Power.IsPrimed,
+                $"Initial Prism Refraction must start at 0 hits unprimed, got {sp0Power.DisplayAmount}");
             int rngCounterBefore = player.RunState.Rng.CombatTargets.ToSerializable().counter;
             CardModel previewStrike = player.PlayerCombatState!.AllCards.OfType<StrikeIronclad>().First();
-            for (int k = 0; k < 20; k++)
+            for (int k = 0; k < 10; k++)
             {
                 decimal previewDmg = Hook.ModifyDamage(
                     player.RunState, state, sparrows[0].Creature, player.Creature, 14m, ValueProp.Move,
                     previewStrike, null, ModifyDamageHookType.All, CardPreviewMode.Normal, out _);
-                Assert(previewDmg == 14m, $"Hover preview #{k} returned {previewDmg} instead of unhalved 14m!");
+                Assert(previewDmg == 14m, $"Unprimed hover preview #{k} returned {previewDmg} instead of 14m!");
             }
-            int rngCounterAfter = player.RunState.Rng.CombatTargets.ToSerializable().counter;
-            Assert(rngCounterAfter == rngCounterBefore,
-                $"Hover preview consumed CombatTargets RNG! {rngCounterBefore} -> {rngCounterAfter}");
-            Assert(ThingsPrismRefractionPower.TotalRefractionRollsForProbe == 0,
-                $"Hover preview triggered {ThingsPrismRefractionPower.TotalRefractionRollsForProbe} refraction rolls!");
+            Assert(player.RunState.Rng.CombatTargets.ToSerializable().counter == rngCounterBefore,
+                "Hover preview consumed CombatTargets RNG!");
+            Assert(sp0Power.DisplayAmount == 0, $"Hover preview mutated hit counter to {sp0Power.DisplayAmount}!");
 
-            // TEST 2: 40 Single-Target Attack Trials — 50% Zero-Self-Damage + Halved Teammate Refraction + Zero Recursion!
+            // TEST 2: Deterministic 4-Hit Cycle (3 full hits -> primed -> 4th hit 50% reduced & reflected to random ally -> reset!)
             foreach (var sp in sparrows)
             {
                 sp.Creature.SetMaxHpInternal(2000);
                 sp.Creature.SetCurrentHpInternal(2000);
             }
             ThingsPrismRefractionPower.ResetProbeCounters();
-            int refractedCount = 0;
-            int unrefractedCount = 0;
-            for (int trial = 0; trial < 40; trial++)
+            for (int cycle = 0; cycle < 2; cycle++)
             {
-                int hp0Before = sparrows[0].Creature.CurrentHp;
-                int hp1Before = sparrows[1].Creature.CurrentHp;
-                int hp2Before = sparrows[2].Creature.CurrentHp;
+                for (int hitIdx = 1; hitIdx <= 3; hitIdx++)
+                {
+                    int hp0Before = sparrows[0].Creature.CurrentHp;
+                    int alliesBefore = sparrows[1].Creature.CurrentHp + sparrows[2].Creature.CurrentHp;
+                    await DamageCmd.Attack(14m)
+                        .FromCard(previewStrike, null)
+                        .Targeting(sparrows[0].Creature)
+                        .WithNoAttackerAnim()
+                        .Execute(Choice);
+                    Assert(hp0Before - sparrows[0].Creature.CurrentHp == 14,
+                        $"Cycle {cycle} hit #{hitIdx} expected 14 owner dmg, got {hp0Before - sparrows[0].Creature.CurrentHp}");
+                    Assert(sparrows[1].Creature.CurrentHp + sparrows[2].Creature.CurrentHp == alliesBefore,
+                        $"Cycle {cycle} hit #{hitIdx} must not reflect before primed");
+                    Assert(sp0Power.DisplayAmount == hitIdx,
+                        $"Cycle {cycle} hit #{hitIdx} expected counter={hitIdx}, got {sp0Power.DisplayAmount}");
+                }
 
+                // Primed! Verify hover preview accurately shows halved 7m without mutating state or RNG!
+                Assert(sp0Power.IsPrimed, $"Cycle {cycle}: power must be primed after 3 hits");
+                foreach (string lang in new[] { "zhs", "eng" })
+                {
+                    LocManager.Instance.SetLanguage(lang);
+                    string sd = sp0Power.HoverTips.OfType<HoverTip>().First().Description;
+                    Assert(!string.IsNullOrWhiteSpace(sd) && !sd.Contains("{") && !sd.Contains("没有存活队友") && !sd.Contains("No living allies"),
+                        $"Primed smartDescription ({lang}) malformed: {sd}");
+                    if (lang == "zhs")
+                        Assert(sd.Contains("下一次伤害将触发"), $"Primed ZHS hover tip missing primed text: {sd}");
+                    else
+                        Assert(sd.Contains("triggers on next hit"), $"Primed ENG hover tip missing primed text: {sd}");
+                }
+                LocManager.Instance.SetLanguage("zhs");
+
+                int primedRngBefore = player.RunState.Rng.CombatTargets.ToSerializable().counter;
+                decimal primedPreview = Hook.ModifyDamage(
+                    player.RunState, state, sparrows[0].Creature, player.Creature, 14m, ValueProp.Move,
+                    previewStrike, null, ModifyDamageHookType.All, CardPreviewMode.Normal, out _);
+                Assert(primedPreview == 7m, $"Primed hover preview expected 7m (50% reduced), got {primedPreview}");
+                Assert(player.RunState.Rng.CombatTargets.ToSerializable().counter == primedRngBefore && sp0Power.DisplayAmount == 3,
+                    "Primed hover preview must not consume RNG or counter!");
+
+                // 4th hit: 50% reduced to owner (7) AND 50% reflected to exactly one living ally (7), counter resets to 0!
+                int hp0Pre4 = sparrows[0].Creature.CurrentHp;
+                int hp1Pre4 = sparrows[1].Creature.CurrentHp;
+                int hp2Pre4 = sparrows[2].Creature.CurrentHp;
                 await DamageCmd.Attack(14m)
                     .FromCard(previewStrike, null)
                     .Targeting(sparrows[0].Creature)
                     .WithNoAttackerAnim()
                     .Execute(Choice);
-
-                int d0 = hp0Before - sparrows[0].Creature.CurrentHp;
-                int d1 = hp1Before - sparrows[1].Creature.CurrentHp;
-                int d2 = hp2Before - sparrows[2].Creature.CurrentHp;
-                if (d0 == 0)
-                {
-                    Assert((d1 == 7 && d2 == 0) || (d1 == 0 && d2 == 7),
-                        $"Trial {trial}: refracted hit must deal 0 to owner and 7 to exactly one ally! d0={d0}, d1={d1}, d2={d2}");
-                    refractedCount++;
-                }
-                else
-                {
-                    Assert(d0 == 14 && d1 == 0 && d2 == 0,
-                        $"Trial {trial}: non-refracted hit leaked damage! d0={d0}, d1={d1}, d2={d2}");
-                    unrefractedCount++;
-                }
+                int d0 = hp0Pre4 - sparrows[0].Creature.CurrentHp;
+                int d1 = hp1Pre4 - sparrows[1].Creature.CurrentHp;
+                int d2 = hp2Pre4 - sparrows[2].Creature.CurrentHp;
+                Assert(d0 == 7 && ((d1 == 7 && d2 == 0) || (d1 == 0 && d2 == 7)),
+                    $"Cycle {cycle} 4th hit expected 7 self & 7 to one ally, got d0={d0}, d1={d1}, d2={d2}");
+                Assert(sp0Power.DisplayAmount == 0 && !sp0Power.IsPrimed,
+                    $"Cycle {cycle}: counter must reset to 0 after refraction, got {sp0Power.DisplayAmount}");
+                // Reflected damage must NOT increment the receiving ally's hit counter!
+                Assert(sparrows[1].Creature.GetPower<ThingsPrismRefractionPower>()!.DisplayAmount == 0 &&
+                       sparrows[2].Creature.GetPower<ThingsPrismRefractionPower>()!.DisplayAmount == 0,
+                    "Reflected damage must not increment ally hit counter (non-recursive)!");
             }
-            Assert(ThingsPrismRefractionPower.TotalRefractionRollsForProbe == 40,
-                $"Expected exactly 40 rolls (untargeted allies must not roll), got {ThingsPrismRefractionPower.TotalRefractionRollsForProbe}");
-            Assert(refractedCount == ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe,
-                $"Probe counter mismatch: observed={refractedCount}, counter={ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe}");
-            Assert(refractedCount >= 10 && unrefractedCount >= 10,
-                $"50% distribution skewed unexpectedly across 40 trials: refracted={refractedCount}, unrefracted={unrefractedCount}");
+            Assert(ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe == 2,
+                $"Expected 2 refractions across 2 cycles, got {ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe}");
 
-            // TEST 3: Multi-Hit Per-Hit Independent 50% Roll (6 hits x 10 dmg: each refracted hit deals 0 to owner & 5 to ally)
+            // TEST 3: Multi-Hit Attack (6 hits x 10 dmg from counter=0 -> hits 1,2,3=10, hit 4=5+5 ally, hits 5,6=10 -> 55 self, 5 ally, counter=2!)
             ThingsPrismRefractionPower.ResetProbeCounters();
             int sumBefore = sparrows.Sum(s => s.Creature.CurrentHp);
             int frontBeforeMulti = sparrows[0].Creature.CurrentHp;
@@ -355,24 +395,27 @@ public partial class CaveGodProbeNode
                 .WithNoAttackerAnim()
                 .Execute(Choice);
             int sumAfter = sparrows.Sum(s => s.Creature.CurrentHp);
-            int multiTrig = ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe;
             int frontMultiDmg = frontBeforeMulti - sparrows[0].Creature.CurrentHp;
             int allyMultiDmg = (sumBefore - sumAfter) - frontMultiDmg;
-            Assert(ThingsPrismRefractionPower.TotalRefractionRollsForProbe == 6,
-                $"6-hit attack expected 6 independent rolls, got {ThingsPrismRefractionPower.TotalRefractionRollsForProbe}");
-            Assert(frontMultiDmg == (6 - multiTrig) * 10,
-                $"Multi-hit owner damage expected {(6 - multiTrig) * 10}, got {frontMultiDmg}");
-            Assert(allyMultiDmg == multiTrig * 5,
-                $"Multi-hit refracted ally damage expected {multiTrig * 5}, got {allyMultiDmg}");
-            Assert(sumBefore - sumAfter == (6 - multiTrig) * 10 + multiTrig * 5,
-                $"Multi-hit total damage mismatch: got {sumBefore - sumAfter}");
+            Assert(ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe == 1,
+                $"6-hit attack expected exactly 1 refraction (on hit #4), got {ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe}");
+            Assert(frontMultiDmg == 55, $"Multi-hit owner damage expected 55, got {frontMultiDmg}");
+            Assert(allyMultiDmg == 5, $"Multi-hit reflected ally damage expected 5, got {allyMultiDmg}");
+            Assert(sp0Power.DisplayAmount == 2, $"After 6 hits expected counter=2, got {sp0Power.DisplayAmount}");
 
-            // TEST 4: Owner Loses 0 Block & 0 HP While Ally Block Absorbs Refracted Half + Vulnerable 1.5x Projection!
+            // TEST 4: Block Reduction & Ally Block Absorption + Vulnerable 1.5x Post-Modifier Reflection!
+            // sp0Power currently at counter=2 -> 1 more hit primes it to 3!
             await CreatureCmd.GainBlock(sparrows[0].Creature, 100m, ValueProp.Move, null);
             await CreatureCmd.GainBlock(sparrows[1].Creature, 30m, ValueProp.Move, null);
             await CreatureCmd.GainBlock(sparrows[2].Creature, 30m, ValueProp.Move, null);
-            bool verifiedBlockAbsorb = false;
-            for (int attempt = 0; attempt < 25 && !verifiedBlockAbsorb; attempt++)
+            // Hit #3 against 100 Block (blocked damage > 0 still counts!) -> primes to 3
+            await DamageCmd.Attack(4m)
+                .FromCard(previewStrike, null)
+                .Targeting(sparrows[0].Creature)
+                .WithNoAttackerAnim()
+                .Execute(Choice);
+            Assert(sp0Power.DisplayAmount == 3 && sp0Power.IsPrimed,
+                $"Blocked 4-dmg hit #3 should prime counter to 3, got {sp0Power.DisplayAmount}");
             {
                 int b0Before = sparrows[0].Creature.Block;
                 int hp0Before = sparrows[0].Creature.CurrentHp;
@@ -380,82 +423,92 @@ public partial class CaveGodProbeNode
                 int b2Before = sparrows[2].Creature.Block;
                 int hp1Before = sparrows[1].Creature.CurrentHp;
                 int hp2Before = sparrows[2].Creature.CurrentHp;
-                int triggersBefore = ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe;
-
                 await DamageCmd.Attack(12m)
                     .FromCard(previewStrike, null)
                     .Targeting(sparrows[0].Creature)
                     .WithNoAttackerAnim()
                     .Execute(Choice);
-
-                if (ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe > triggersBefore)
-                {
-                    Assert(sparrows[0].Creature.Block == b0Before && sparrows[0].Creature.CurrentHp == hp0Before,
-                        $"Refracting owner must lose 0 Block and 0 HP! Block {b0Before}->{sparrows[0].Creature.Block}, HP {hp0Before}->{sparrows[0].Creature.CurrentHp}");
-                    int blockUsed = (b1Before - sparrows[1].Creature.Block) + (b2Before - sparrows[2].Creature.Block);
-                    Assert(blockUsed == 6, $"Expected ally Block to absorb 6 refracted dmg, absorbed {blockUsed}");
-                    Assert(sparrows[1].Creature.CurrentHp == hp1Before && sparrows[2].Creature.CurrentHp == hp2Before,
-                        "Blocked refraction should not pierce ally HP!");
-                    verifiedBlockAbsorb = true;
-                }
+                Assert(b0Before - sparrows[0].Creature.Block == 6 && sparrows[0].Creature.CurrentHp == hp0Before,
+                    $"Primed owner with Block expected 6 Block lost (50% of 12), lost {b0Before - sparrows[0].Creature.Block}");
+                int allyBlockUsed = (b1Before - sparrows[1].Creature.Block) + (b2Before - sparrows[2].Creature.Block);
+                Assert(allyBlockUsed == 6 && sparrows[1].Creature.CurrentHp == hp1Before && sparrows[2].Creature.CurrentHp == hp2Before,
+                    $"Ally Block expected to absorb 6 reflected dmg, absorbed {allyBlockUsed}");
             }
-            Assert(verifiedBlockAbsorb, "Failed to observe a refraction against blocked allies within 25 attempts");
             foreach (var sp in sparrows)
                 sp.Creature.LoseBlockInternal(sp.Creature.Block);
 
-            // TEST 4b: Post-modifier projection (Vulnerable 1.5x on owner -> 14 * 1.5 = 21 -> floor(21*0.5) = 10 refracted, 0 to owner!)
+            // TEST 4b: Post-modifier Vulnerable 1.5x + Unpowered/Non-Attack Damage Counting & Reflection!
+            // Advance 3 times using Unpowered damage (like Orbs/Poison/Thorns) -> primes counter to 3!
+            for (int u = 1; u <= 3; u++)
+            {
+                int hp0U = sparrows[0].Creature.CurrentHp;
+                await CreatureCmd.Damage(Choice, sparrows[0].Creature, 4m, ValueProp.Unpowered, player.Creature, null, null);
+                Assert(hp0U - sparrows[0].Creature.CurrentHp == 4 && sp0Power.DisplayAmount == u,
+                    $"Unpowered hit #{u} expected 4 dmg & counter={u}, got dmg={hp0U - sparrows[0].Creature.CurrentHp}, counter={sp0Power.DisplayAmount}");
+            }
+            Assert(sp0Power.IsPrimed, "3 unpowered damage hits must prime Prism Refraction!");
+            // Trigger primed Vulnerable 14 * 1.5 = 21 -> 50% = 10 to owner AND 10 reflected to ally!
             await PowerCmd.Apply<VulnerablePower>(Choice, sparrows[0].Creature, 2m, player.Creature, null, silent: true);
-            bool verifiedVulnProjection = false;
-            for (int attempt = 0; attempt < 25 && !verifiedVulnProjection; attempt++)
             {
                 int hp0Before = sparrows[0].Creature.CurrentHp;
                 int allySumBefore = sparrows[1].Creature.CurrentHp + sparrows[2].Creature.CurrentHp;
-                int triggersBefore = ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe;
-
                 await DamageCmd.Attack(14m)
                     .FromCard(previewStrike, null)
                     .Targeting(sparrows[0].Creature)
                     .WithNoAttackerAnim()
                     .Execute(Choice);
-
-                if (ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe > triggersBefore)
-                {
-                    Assert(sparrows[0].Creature.CurrentHp == hp0Before,
-                        $"Vulnerable refracting owner must take 0 damage, took {hp0Before - sparrows[0].Creature.CurrentHp}");
-                    int allyLost = allySumBefore - (sparrows[1].Creature.CurrentHp + sparrows[2].Creature.CurrentHp);
-                    Assert(allyLost == 10, $"Vulnerable 14*1.5=21 -> expected 10 refracted to ally, got {allyLost}");
-                    verifiedVulnProjection = true;
-                }
+                Assert(hp0Before - sparrows[0].Creature.CurrentHp == 10,
+                    $"Vulnerable primed 14*1.5=21 -> expected 10 self dmg, got {hp0Before - sparrows[0].Creature.CurrentHp}");
+                Assert(allySumBefore - (sparrows[1].Creature.CurrentHp + sparrows[2].Creature.CurrentHp) == 10,
+                    $"Vulnerable primed 14*1.5=21 -> expected 10 reflected ally dmg, got {allySumBefore - (sparrows[1].Creature.CurrentHp + sparrows[2].Creature.CurrentHp)}");
             }
-            Assert(verifiedVulnProjection, "Failed to verify Vulnerable post-modifier refraction projection within 25 attempts");
             if (sparrows[0].Creature.GetPower<VulnerablePower>() is { } vulnPower)
                 await PowerCmd.Remove(vulnPower);
 
-            // TEST 5: Unpowered Damage Does NOT Trigger Refraction
-            int rollsBeforeUnpowered = ThingsPrismRefractionPower.TotalRefractionRollsForProbe;
-            int hp0Unp = sparrows[0].Creature.CurrentHp;
-            int hpAlliesUnp = sparrows[1].Creature.CurrentHp + sparrows[2].Creature.CurrentHp;
-            await CreatureCmd.Damage(Choice, sparrows[0].Creature, 10m, ValueProp.Unpowered, player.Creature, null, null);
-            Assert(ThingsPrismRefractionPower.TotalRefractionRollsForProbe == rollsBeforeUnpowered,
-                "Unpowered damage must not trigger Prism Refraction!");
-            Assert(hp0Unp - sparrows[0].Creature.CurrentHp == 10 &&
-                   (sparrows[1].Creature.CurrentHp + sparrows[2].Creature.CurrentHp) == hpAlliesUnp,
-                "Unpowered damage must hit target in full with zero ally splash");
+            // TEST 5: Primed Unpowered Unblockable Damage (e.g. Poison) Halves & Reflects Unblockable to Ally!
+            for (int u = 0; u < 3; u++)
+                await CreatureCmd.Damage(Choice, sparrows[0].Creature, 2m, ValueProp.Unpowered, player.Creature, null, null);
+            Assert(sp0Power.IsPrimed, "Expected sp0Power primed before unblockable test");
+            await CreatureCmd.GainBlock(sparrows[1].Creature, 20m, ValueProp.Move, null);
+            await CreatureCmd.GainBlock(sparrows[2].Creature, 20m, ValueProp.Move, null);
+            {
+                int hp0Before = sparrows[0].Creature.CurrentHp;
+                int allyHpBefore = sparrows[1].Creature.CurrentHp + sparrows[2].Creature.CurrentHp;
+                await CreatureCmd.Damage(Choice, sparrows[0].Creature, 10m, ValueProp.Unpowered | ValueProp.Unblockable, null, null, null);
+                Assert(hp0Before - sparrows[0].Creature.CurrentHp == 5,
+                    $"Primed unblockable 10 dmg expected 5 self HP lost, got {hp0Before - sparrows[0].Creature.CurrentHp}");
+                Assert(allyHpBefore - (sparrows[1].Creature.CurrentHp + sparrows[2].Creature.CurrentHp) == 5,
+                    "Reflected unblockable damage must pierce ally Block for 5 HP!");
+            }
+            foreach (var sp in sparrows)
+                sp.Creature.LoseBlockInternal(sp.Creature.Block);
 
-            // TEST 6: AOE Attack (All 3 Sparrows roll independently: each refracted hit takes 0 self & deals 5 to ally!)
+            // TEST 6: AOE Attack with Mixed States (sp0 primed=3, sp1=2, sp2=0 -> 10 dmg AOE => sp0 takes 5+reflects 5, sp1 takes 10->primed, sp2 takes 10->1!)
+            for (int u = 0; u < 3; u++)
+                await CreatureCmd.Damage(Choice, sparrows[0].Creature, 1m, ValueProp.Unpowered, player.Creature, null, null);
+            for (int u = 0; u < 2; u++)
+                await CreatureCmd.Damage(Choice, sparrows[1].Creature, 1m, ValueProp.Unpowered, player.Creature, null, null);
+            var sp1Power = sparrows[1].Creature.GetPower<ThingsPrismRefractionPower>()!;
+            var sp2Power = sparrows[2].Creature.GetPower<ThingsPrismRefractionPower>()!;
+            Assert(sp0Power.DisplayAmount == 3 && sp1Power.DisplayAmount == 2 && sp2Power.DisplayAmount == 0,
+                $"Pre-AOE counters expected (3,2,0), got ({sp0Power.DisplayAmount},{sp1Power.DisplayAmount},{sp2Power.DisplayAmount})");
             ThingsPrismRefractionPower.ResetProbeCounters();
             int aoeSumBefore = sparrows.Sum(s => s.Creature.CurrentHp);
+            int sp0PreAoe = sparrows[0].Creature.CurrentHp;
             await DamageCmd.Attack(10m)
                 .FromCard(previewStrike, null)
                 .TargetingAllOpponents(state)
                 .WithNoAttackerAnim()
                 .Execute(Choice);
             int aoeSumAfter = sparrows.Sum(s => s.Creature.CurrentHp);
-            int aoeTrig = ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe;
-            Assert(ThingsPrismRefractionPower.TotalRefractionRollsForProbe == 3,
-                $"AOE against 3 sparrows expected 3 rolls, got {ThingsPrismRefractionPower.TotalRefractionRollsForProbe}");
-            Assert(aoeSumBefore - aoeSumAfter == (3 - aoeTrig) * 10 + aoeTrig * 5,
-                $"AOE 10x3 total damage expected {(3 - aoeTrig) * 10 + aoeTrig * 5} (trig={aoeTrig}), got {aoeSumBefore - aoeSumAfter}");
+            Assert(ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe == 1,
+                $"AOE expected exactly 1 refraction (from sp0), got {ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe}");
+            Assert(sp0PreAoe - sparrows[0].Creature.CurrentHp == 5,
+                $"AOE primed sp0 expected 5 self dmg, got {sp0PreAoe - sparrows[0].Creature.CurrentHp}");
+            Assert(aoeSumBefore - aoeSumAfter == 30,
+                $"AOE 10x3 total flock damage expected 30 (5+5+10+10), got {aoeSumBefore - aoeSumAfter}");
+            Assert(sp0Power.DisplayAmount == 0 && sp1Power.DisplayAmount == 3 && sp2Power.DisplayAmount == 1,
+                $"Post-AOE counters expected (0,3,1), got ({sp0Power.DisplayAmount},{sp1Power.DisplayAmount},{sp2Power.DisplayAmount})");
 
             // TEST 7: All 3 Staggered Sparrow Moves & Spine Contact Timing!
             SparrowHitEvents.Clear();
@@ -490,58 +543,72 @@ public partial class CaveGodProbeNode
                     $"Prism Chime expected +1 Strength on sparrow[{i}], got {sparrows[i].Creature.GetPowerAmount<StrengthPower>()}");
             }
 
-            // TEST 8: Lethal Hit Survives Completely Unscathed (0 Self-Damage) When Refraction Triggers!
-            // Clear visual sprite array before headless scenario resets (room is cleaned up cleanly in finally).
+            // TEST 8: Primed Survival (50% Reduction Saves Owner) & Lethal Hit Still Reflects 50% to Living Ally!
             ActionSprites = [];
             ActionRoom = null;
-            bool verifiedLethalRefract = false;
-            for (int seedIdx = 0; seedIdx < 20 && !verifiedLethalRefract; seedIdx++)
             {
                 DeactivateSyntheticCombat();
-                var (lState, lSparrows) = StainedGlassSparrowsScenario(1, 0, seed: $"sparrow-lethal-{seedIdx}");
+                var (lState, lSparrows) = StainedGlassSparrowsScenario(1, 0, seed: "sparrow-lethal-50");
                 var lPlayer = lState.Players[0];
                 CardModel lStrike = lPlayer.PlayerCombatState!.AllCards.OfType<StrikeIronclad>().First();
                 foreach (var sp in lSparrows) await sp.BeforeCombatStart();
-                lSparrows[0].Creature.SetCurrentHpInternal(4);
-                int alliesHpBefore = lSparrows[1].Creature.CurrentHp + lSparrows[2].Creature.CurrentHp;
-                ThingsPrismRefractionPower.ResetProbeCounters();
+                // Prime sparrow[0] with 3 hits
+                for (int u = 0; u < 3; u++)
+                    await CreatureCmd.Damage(Choice, lSparrows[0].Creature, 1m, ValueProp.Unpowered, lPlayer.Creature, null, null);
 
+                // 8a. At 10 HP, 16-dmg hit is halved to 8 -> survives at 2 HP and reflects 8 to an ally!
+                lSparrows[0].Creature.SetCurrentHpInternal(10);
+                int alliesHpBefore = lSparrows[1].Creature.CurrentHp + lSparrows[2].Creature.CurrentHp;
                 await DamageCmd.Attack(16m)
                     .FromCard(lStrike, null)
                     .Targeting(lSparrows[0].Creature)
                     .WithNoAttackerAnim()
                     .Execute(Choice);
+                Assert(lSparrows[0].Creature.IsAlive && lSparrows[0].Creature.CurrentHp == 2,
+                    $"Primed 10 HP hit by 16 expected survival at 2 HP, got alive={lSparrows[0].Creature.IsAlive}, hp={lSparrows[0].Creature.CurrentHp}");
+                Assert(alliesHpBefore - (lSparrows[1].Creature.CurrentHp + lSparrows[2].Creature.CurrentHp) == 8,
+                    "Expected 8 reflected damage to surviving ally!");
 
-                if (ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe == 1)
-                {
-                    Assert(lSparrows[0].Creature.IsAlive && lSparrows[0].Creature.CurrentHp == 4,
-                        $"Refracting lethal hit must deal 0 damage to owner (keep alive at 4 HP), got alive={lSparrows[0].Creature.IsAlive}, hp={lSparrows[0].Creature.CurrentHp}");
-                    int alliesLost = alliesHpBefore - (lSparrows[1].Creature.CurrentHp + lSparrows[2].Creature.CurrentHp);
-                    Assert(alliesLost == 8, $"Lethal refraction expected 8 dmg on surviving ally, got {alliesLost}");
-                    verifiedLethalRefract = true;
-                }
+                // 8b. Re-prime sparrow[0] at 4 HP: 16-dmg hit halves to 8 (kills sparrow[0]) AND STILL reflects 8 to an ally!
+                lSparrows[0].Creature.SetCurrentHpInternal(20);
+                for (int u = 0; u < 3; u++)
+                    await CreatureCmd.Damage(Choice, lSparrows[0].Creature, 1m, ValueProp.Unpowered, lPlayer.Creature, null, null);
+                lSparrows[0].Creature.SetCurrentHpInternal(4);
+                int alliesBeforeKill = lSparrows[1].Creature.CurrentHp + lSparrows[2].Creature.CurrentHp;
+                await DamageCmd.Attack(16m)
+                    .FromCard(lStrike, null)
+                    .Targeting(lSparrows[0].Creature)
+                    .WithNoAttackerAnim()
+                    .Execute(Choice);
+                Assert(lSparrows[0].Creature.IsDead, "4 HP sparrow taking halved 8 dmg must die");
+                Assert(alliesBeforeKill - (lSparrows[1].Creature.CurrentHp + lSparrows[2].Creature.CurrentHp) == 8,
+                    "Lethal primed hit must still reflect 8 dmg to a surviving ally!");
+                // With 2 sparrows remaining, both survivors keep Prism Refraction!
+                Assert(lSparrows[1].Creature.HasPower<ThingsPrismRefractionPower>() &&
+                       lSparrows[2].Creature.HasPower<ThingsPrismRefractionPower>(),
+                    "With 2 living sparrows remaining, both must retain Prism Refraction!");
             }
-            Assert(verifiedLethalRefract, "Failed to verify lethal-hit zero-self-damage refraction across 20 seeds");
 
-            // TEST 9: Last Surviving Sparrow NEVER Refracts (100% full damage) & tooltip switches to aloneDescription!
+            // TEST 9: Auto-Remove Buff When Last Teammate Dies (both direct kill & reflected-damage kill)!
             {
                 DeactivateSyntheticCombat();
                 var (sState, sSparrows) = StainedGlassSparrowsScenario(1, 0, seed: "sparrow-alone");
                 CardModel sStrike = sState.Players[0].PlayerCombatState!.AllCards.OfType<StrikeIronclad>().First();
                 foreach (var sp in sSparrows) await sp.BeforeCombatStart();
+
                 await CreatureCmd.Kill(sSparrows[0].Creature, force: true);
+                Assert(sSparrows[1].Creature.HasPower<ThingsPrismRefractionPower>() &&
+                       sSparrows[2].Creature.HasPower<ThingsPrismRefractionPower>(),
+                    "After 1st sparrow dies, remaining 2 must keep Prism Refraction!");
+
                 await CreatureCmd.Kill(sSparrows[1].Creature, force: true);
+                Assert(!sSparrows[2].Creature.HasPower<ThingsPrismRefractionPower>(),
+                    "Last surviving sparrow MUST immediately have ThingsPrismRefractionPower removed!");
+
                 sSparrows[2].Creature.SetMaxHpInternal(500);
                 sSparrows[2].Creature.SetCurrentHpInternal(500);
-
-                var lonePower = sSparrows[2].Creature.GetPower<ThingsPrismRefractionPower>();
-                Assert(lonePower != null, "Last sparrow should retain power model");
-                string aloneDesc = lonePower!.SmartDescription.GetFormattedText();
-                Assert(aloneDesc.Contains("没有存活队友") || aloneDesc.Contains("No living allies"),
-                    $"Expected alone description when last sparrow stands, got: {aloneDesc}");
-
                 ThingsPrismRefractionPower.ResetProbeCounters();
-                for (int k = 0; k < 10; k++)
+                for (int k = 0; k < 5; k++)
                 {
                     int hpBefore = sSparrows[2].Creature.CurrentHp;
                     await DamageCmd.Attack(12m)
@@ -552,9 +619,32 @@ public partial class CaveGodProbeNode
                     Assert(hpBefore - sSparrows[2].Creature.CurrentHp == 12,
                         $"Solo sparrow hit #{k} should take full 12 dmg, took {hpBefore - sSparrows[2].Creature.CurrentHp}");
                 }
-                Assert(ThingsPrismRefractionPower.TotalRefractionRollsForProbe == 0 &&
-                       ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe == 0,
-                    "Solo sparrow must never roll or trigger refraction!");
+                Assert(ThingsPrismRefractionPower.TotalRefractionsTriggeredForProbe == 0,
+                    "Solo sparrow must never trigger refraction!");
+            }
+
+            // TEST 9b: Auto-Remove Buff When Reflection Itself Kills the Last Teammate!
+            {
+                DeactivateSyntheticCombat();
+                var (rState, rSparrows) = StainedGlassSparrowsScenario(1, 0, seed: "sparrow-reflect-kill-alone");
+                var rPlayer = rState.Players[0];
+                CardModel rStrike = rPlayer.PlayerCombatState!.AllCards.OfType<StrikeIronclad>().First();
+                foreach (var sp in rSparrows) await sp.BeforeCombatStart();
+
+                await CreatureCmd.Kill(rSparrows[2].Creature, force: true);
+                Assert(rSparrows[0].Creature.HasPower<ThingsPrismRefractionPower>(), "Expected sp0 to keep power while sp1 lives");
+                for (int u = 0; u < 3; u++)
+                    await CreatureCmd.Damage(Choice, rSparrows[0].Creature, 1m, ValueProp.Unpowered, rPlayer.Creature, null, null);
+                rSparrows[1].Creature.SetCurrentHpInternal(3);
+
+                await DamageCmd.Attack(10m)
+                    .FromCard(rStrike, null)
+                    .Targeting(rSparrows[0].Creature)
+                    .WithNoAttackerAnim()
+                    .Execute(Choice);
+                Assert(rSparrows[1].Creature.IsDead, "Reflected 5 dmg must kill 3 HP teammate");
+                Assert(rSparrows[0].Creature.IsAlive && !rSparrows[0].Creature.HasPower<ThingsPrismRefractionPower>(),
+                    "Once reflection kills the last teammate, Prism Refraction MUST be removed from the lone survivor!");
             }
 
             // TEST 10: High-Ascension (A9) & 4-Player Multiplayer Scaling / Determinism Check
@@ -668,26 +758,32 @@ public partial class CaveGodProbeNode
             var summary = new
             {
                 result = "PASS",
-                refracted_out_of_40 = refractedCount,
-                unrefracted_out_of_40 = unrefractedCount,
                 verified_hover_preview_safe = true,
-                verified_multi_hit_independent = true,
-                verified_ally_block_absorbs_refract = true,
-                verified_unpowered_ignored = true,
-                verified_aoe_conservation = true,
-                verified_lethal_refract = true,
-                verified_last_survivor_no_refract = true,
+                verified_three_hit_cycle_and_fifty_percent_refract = true,
+                verified_multi_hit_deterministic = true,
+                verified_owner_and_ally_block_behavior = true,
+                verified_vulnerable_post_modifier_refract = true,
+                verified_unpowered_and_unblockable_counted_and_refracted = true,
+                verified_aoe_mixed_counter_state = true,
+                verified_lethal_and_survival_refract = true,
+                verified_auto_remove_when_alone = true,
+                verified_auto_remove_when_refract_kills_last_ally = true,
                 verified_a9_and_4p_multiplayer = true,
                 verified_stained_glass_disposal_recovery = true,
             };
             File.WriteAllText(Path.Combine(output, "summary.json"),
                 JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true }));
-            GD.Print($"ThingsStainedGlassSparrow action regression: PASS (refract={refractedCount}/40)");
+            GD.Print("ThingsStainedGlassSparrow action regression: PASS (3-hit 50% refract + auto-remove when alone)");
         }
         finally
         {
             harmony.UnpatchAll(harmony.Id);
             nodes.Clear();
+            foreach (var nc in syntheticCreatureNodes)
+            {
+                if (GodotObject.IsInstanceValid(nc)) nc.Free();
+            }
+            syntheticCreatureNodes.Clear();
             ActionRoom = null;
             ActionSprites = [];
             // Free probe room BEFORE deactivating combat so NCreatureStateDisplay._ExitTree() unsubscribes cleanly

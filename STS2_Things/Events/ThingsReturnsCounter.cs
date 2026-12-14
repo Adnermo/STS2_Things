@@ -11,7 +11,6 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.Enchantments;
 using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Core.Models;
 using STS2_Things.Relics;
@@ -22,24 +21,8 @@ public sealed class ThingsReturnsCounter : ThingsEventModel
 {
     public const int ReceiptMaxHpLoss = 6;
     public const int ViewfinderFallbackGold = 45;
-    public const int RummageCost = 40;
+    public const int RummageCost = 60;
     public const int RummageChoiceCount = 3;
-
-    private static readonly (Func<EnchantmentModel> Model, decimal Amount)[] PrimaryEnchantmentPool =
-    [
-        (static () => ModelDb.Enchantment<Sharp>(), 2m),
-        (static () => ModelDb.Enchantment<Nimble>(), 3m),
-        (static () => ModelDb.Enchantment<Adroit>(), 3m),
-        (static () => ModelDb.Enchantment<Steady>(), 1m),
-        (static () => ModelDb.Enchantment<Swift>(), 2m),
-        (static () => ModelDb.Enchantment<Vigorous>(), 5m),
-    ];
-
-    private static readonly (Func<EnchantmentModel> Model, decimal Amount)[] FallbackEnchantmentPool =
-    [
-        (static () => ModelDb.Enchantment<Glam>(), 1m),
-        (static () => ModelDb.Enchantment<Momentum>(), 2m),
-    ];
 
     private CardModel[]? _candidates;
     private bool _settling;
@@ -91,7 +74,7 @@ public sealed class ThingsReturnsCounter : ThingsEventModel
         });
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "RECEIPT", "VIEWFINDER", "RUMMAGE", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "RECEIPT", "VIEWFINDER", "RUMMAGE");
 
     protected override Task BeforeEventStarted(bool isPreFinished)
     {
@@ -114,30 +97,9 @@ public sealed class ThingsReturnsCounter : ThingsEventModel
             CardModel card = entry.Card;
             if (card.IsUpgradable)
                 CardCmd.Upgrade(card);
-            ApplyRandomValidEnchantment(card);
             prepared.Add(card);
         }
         return [.. prepared];
-    }
-
-    private void ApplyRandomValidEnchantment(CardModel card)
-    {
-        var eligible = PrimaryEnchantmentPool
-            .Select(item => (Canonical: item.Model(), item.Amount))
-            .Where(item => item.Canonical.CanEnchant(card))
-            .ToList();
-        if (eligible.Count == 0)
-        {
-            eligible = FallbackEnchantmentPool
-                .Select(item => (Canonical: item.Model(), item.Amount))
-                .Where(item => item.Canonical.CanEnchant(card))
-                .ToList();
-        }
-        if (eligible.Count == 0)
-            return;
-
-        var chosen = eligible.StableShuffle(Rng)[0];
-        CardCmd.Enchant(chosen.Canonical.ToMutable(), card, chosen.Amount);
     }
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
@@ -169,14 +131,21 @@ public sealed class ThingsReturnsCounter : ThingsEventModel
                 HoverTipFactory.FromRelic<ThingsNarrowViewfinder>()),
         };
 
+        bool canReceipt = !ownsReceipt && !tooLowMaxHp;
+        bool canViewfinder = !ownsViewfinder && (hasReturnableCard || canAffordViewfinderGold);
         bool canRummage = EventOwner.Gold >= RummageCost && Candidates.Length > 0;
         EventOption rummageOption = canRummage
             ? new EventOption(this, Rummage, InitialOptionKey("RUMMAGE"), disableOnChosen: false)
             : new EventOption(this, null, InitialOptionKey("RUMMAGE_LOCKED"));
 
-        EventOption leaveOption = new(this, Leave, InitialOptionKey("LEAVE"));
+        List<EventOption> options = [receiptOption, viewfinderOption, rummageOption];
+        // Zero-softlock fallback only when all three options are locked (e.g. co-op peer lacking gold/cards/MaxHP or owning both relics).
+        if (!canReceipt && !canViewfinder && !canRummage)
+        {
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        }
 
-        return [receiptOption, viewfinderOption, rummageOption, leaveOption];
+        return options;
     }
 
     private bool BeginSettlement()

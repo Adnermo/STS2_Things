@@ -14,6 +14,8 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
@@ -149,6 +151,30 @@ public partial class CaveGodProbeNode
                 $"Arsonist power big icon missing: {power.Id} ({power.ResolvedBigIconPath})");
         }
 
+        // Verify ZHS & ENG Pyromania text: "下回合，使你所有手牌获得着火（3）。" (no old move name / Embers reference)
+        foreach (string lang in new[] { "zhs", "eng" })
+        {
+            LocManager.Instance.SetLanguage(lang);
+            string desc = ModelDb.Power<ThingsArsonistPyroPower>().Description.GetFormattedText();
+            Assert(!string.IsNullOrWhiteSpace(desc) && !desc.Contains("THINGS_") && !desc.Contains("{"),
+                $"ThingsArsonistPyroPower description malformed ({lang}): {desc}");
+            if (lang == "zhs")
+            {
+                Assert(desc.Contains("下回合，使你所有") && desc.Contains("手牌") && desc.Contains("获得") && desc.Contains("着火") && desc.Contains("3"),
+                    $"ZHS Pyromania description mismatch: {desc}");
+                Assert(!desc.Contains("烧手牌") && !desc.Contains("余烬"),
+                    $"ZHS Pyromania description must not mention 烧手牌/余烬: {desc}");
+            }
+            else
+            {
+                Assert(desc.Contains("Next turn") && desc.Contains("Hand") && desc.Contains("Aflame") && desc.Contains("3"),
+                    $"ENG Pyromania description mismatch: {desc}");
+                Assert(!desc.Contains("Ignite Hand") && !desc.Contains("Embers"),
+                    $"ENG Pyromania description must not mention Ignite Hand/Embers: {desc}");
+            }
+        }
+        LocManager.Instance.SetLanguage("zhs");
+
         string aflameOverlayPath = ModelDb.Affliction<ThingsAflame>().OverlayPath;
         Assert(aflameOverlayPath == "res://scenes/cards/overlays/afflictions/things_aflame.tscn" &&
                ResourceLoader.Exists(aflameOverlayPath),
@@ -246,18 +272,20 @@ public partial class CaveGodProbeNode
                 var (state, arsonist) = ArsonistScenario(count);
 
                 // 2. Scene, MuzzleSocket (SpineBoneNode on nozzle_muzzle), and all 9 animator triggers.
-                var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                var node = new NCreature();
                 typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, arsonist.Creature);
                 var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/arsonist.tscn").Instantiate<NCreatureVisuals>();
                 typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
                 ActionRoom = null;
                 nodes.Add(node);
-                room.AddChild(node);
-                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                ActionRoom = room;
-
+                room.AddChild(visuals);
+                var animator = arsonist.GenerateAnimator(visuals.SpineBody!);
+                visuals.SetUpSkin(arsonist);
+                typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, animator);
                 var sprite = visuals.GetNode<Node2D>("Visuals");
                 sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
                 ActionSprites = [sprite];
 
                 var muzzleSocket = visuals.GetNodeOrNull<Node2D>("Visuals/MuzzleSocket");
@@ -266,7 +294,6 @@ public partial class CaveGodProbeNode
                        muzzleSocket.Get("bone_name").AsString() == "nozzle_muzzle",
                     "arsonist.tscn missing Visuals/MuzzleSocket SpineBoneNode bound to nozzle_muzzle");
 
-                var animator = (CreatureAnimator)typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(node)!;
                 foreach (string trigger in new[] { "Idle", "Attack", "Cast", "Hit", "Dead", "PowerUp", "Revive", "Summon", "FlameBurst" })
                     Assert(animator.HasTrigger(trigger), $"ThingsArsonist animator missing trigger '{trigger}'");
 
@@ -274,7 +301,24 @@ public partial class CaveGodProbeNode
 
                 await arsonist.BeforeCombatStart();
                 Assert(arsonist.Creature.HasPower<ThingsArsonistPyroPower>(),
-                    "BeforeCombatStart must apply ThingsArsonistPyroPower to Arsonist");
+                    "BeforeCombatStart must apply ThingsArsonistPyroPower to Arsonist before Turn 1 Ignite Hand");
+                {
+                    var pyro = arsonist.Creature.GetPower<ThingsArsonistPyroPower>()!;
+                    foreach (string lang in new[] { "zhs", "eng" })
+                    {
+                        LocManager.Instance.SetLanguage(lang);
+                        string liveDesc = pyro.HoverTips.OfType<HoverTip>().First().Description;
+                        Assert(!string.IsNullOrWhiteSpace(liveDesc) && !liveDesc.Contains("{"),
+                            $"Pyromania live HoverTip malformed ({lang}): {liveDesc}");
+                        if (lang == "zhs")
+                            Assert(liveDesc.Contains("下回合，使你所有") && liveDesc.Contains("着火") && liveDesc.Contains("3"),
+                                $"Pyromania live ZHS HoverTip mismatch: {liveDesc}");
+                        else
+                            Assert(liveDesc.Contains("Next turn") && liveDesc.Contains("Aflame") && liveDesc.Contains("3"),
+                                $"Pyromania live ENG HoverTip mismatch: {liveDesc}");
+                    }
+                    LocManager.Instance.SetLanguage("zhs");
+                }
 
                 Player p1 = state.Players[0];
 
@@ -308,6 +352,8 @@ public partial class CaveGodProbeNode
                     }
                     Assert(p1.Creature.GetPowerAmount<ArtifactPower>() == 2,
                         "ThingsArsonistEmberPower must neither be blocked by nor consume ArtifactPower");
+                    Assert(!arsonist.Creature.HasPower<ThingsArsonistPyroPower>(),
+                        $"IgniteHandMove/{count}P/{mode}: ThingsArsonistPyroPower must be removed after Ignite Hand executes");
                     AssertClipCompleted(sprite, "cast", $"IgniteHandMove/{mode}");
                     results.Add(new { count, mode = mode.ToString(), move = "IgniteHandMove", hits = ArsonistHits.ToArray() });
 
@@ -339,6 +385,8 @@ public partial class CaveGodProbeNode
                             $"FlameSweepMove/{count}P: player {i} expected +2 Burns in Discard, got +{burnsNow - burnBefore[i]}");
                     }
                     AssertClipCompleted(sprite, "attack", $"FlameSweepMove/{mode}");
+                    Assert(!arsonist.Creature.HasPower<ThingsArsonistPyroPower>(),
+                        $"FlameSweepMove/{count}P/{mode}: ThingsArsonistPyroPower must stay absent during Turn 2");
                     results.Add(new { count, mode = mode.ToString(), move = "FlameSweepMove", hits = ArsonistHits.ToArray() });
                 }
 
@@ -372,6 +420,8 @@ public partial class CaveGodProbeNode
                             $"PressurizeMove/{count}P: player {i} expected +1 Burn in Discard, got +{burnsNow - burnBefore[i]}");
                     }
                     AssertClipCompleted(sprite, "power_up", $"PressurizeMove/{mode}");
+                    Assert(!arsonist.Creature.HasPower<ThingsArsonistPyroPower>(),
+                        $"PressurizeMove/{count}P/{mode}: ThingsArsonistPyroPower must stay absent during Turn 3");
                     results.Add(new { count, mode = mode.ToString(), move = "PressurizeMove", release = new { blockRelease.clip, blockRelease.time }, block = arsonist.Creature.Block });
                 }
 
@@ -405,6 +455,8 @@ public partial class CaveGodProbeNode
                             $"FlameBurstMove/{count}P: player {i} expected +2 Burns in Discard, got +{burnsNow - burnBefore[i]}");
                     }
                     AssertClipCompleted(sprite, "flame_burst", $"FlameBurstMove/{mode}");
+                    Assert(arsonist.Creature.HasPower<ThingsArsonistPyroPower>(),
+                        $"FlameBurstMove/{count}P/{mode}: Turn 4 Flame Burst must re-apply ThingsArsonistPyroPower before Turn 5 Ignite Hand");
                     results.Add(new { count, mode = mode.ToString(), move = "FlameBurstMove", hits = ArsonistHits.ToArray() });
                 }
 
@@ -683,7 +735,8 @@ public partial class CaveGodProbeNode
 
                     nodes.Clear();
                     ActionRoom = null;
-                    node.QueueFree();
+                    node.Free();
+                    visuals.QueueFree();
                     ActionSprites = [];
                     await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
@@ -704,6 +757,7 @@ public partial class CaveGodProbeNode
             ActionRoom = null;
             ActionSprites = [];
             room.QueueFree();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
 
         File.WriteAllText(Path.Combine(output, "measurements.json"),

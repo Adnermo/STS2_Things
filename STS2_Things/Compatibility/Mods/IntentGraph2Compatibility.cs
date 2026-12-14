@@ -25,9 +25,9 @@ namespace STS2_Things.Compatibility.Mods;
 ///   1. Live combat: immediately refreshes open or pinned <c>NIntentGraphPanel</c> instances
 ///      and syncs the panel's <c>%MonsterName</c> title whenever the Beast switches forms or
 ///      updates its style display name.
-///   2. In-game Bestiary: splits <see cref="ThingsImaginationBeast"/> across 10 clean per-form
-///      pages (Opening + 8 art forms, with Frutiger Aero split into first visit &amp; Purity revisit)
-///      using <c>NIntentGraphBestiary</c>'s native previous/next page arrows.
+///   2. In-game Bestiary: splits <see cref="ThingsImaginationBeast"/> across 9 clean per-form
+///      pages (Opening + 8 art forms) using <c>NIntentGraphBestiary</c>'s native previous/next
+///      page arrows.
 /// </summary>
 internal static class IntentGraph2Compatibility
 {

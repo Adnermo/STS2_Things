@@ -48,7 +48,7 @@
   "THINGS_COLLAGED.scrap.artifact1Draw1": "获得{Artifact}层人工制品。\n抽{Cards}张牌。",
   "THINGS_COLLAGED.scrap.block3Regen2": "获得{Block}点格挡。\n获得{Regen}层再生。",
   "THINGS_DECONSTRUCTED.title": "解构",
-  "THINGS_DECONSTRUCTED.description": "拆分为耗能为[blue]1[/blue]且带[gold]保留[/gold]的[gold]卡面片[/gold]和[gold]描述片[/gold]（打出无效果）。两张全部打出后，原牌复原并回到你的[gold]手牌[/gold]。",
+  "THINGS_DECONSTRUCTED.description": "拆分为无效果的[gold]卡面片[/gold]和[gold]描述片[/gold]。全部打出后将原牌复原。",
   "THINGS_DECONSTRUCTED.extraCardText": "解构",
   "THINGS_DECONSTRUCTED.badge.portrait": "解构 · 卡面片",
   "THINGS_DECONSTRUCTED.badge.description": "解构 · 描述片",

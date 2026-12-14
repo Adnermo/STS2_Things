@@ -95,6 +95,7 @@ public interface IImaginationBeastForm
     ImaginationCorridorStyleSpec CorridorStyle { get; }
 
     bool CanEnterForm(ThingsImaginationBeast boss);
+    bool IsRetiredForCombat(ThingsImaginationBeast boss);
     IEnumerable<string> GetAssetPaths();
     ImaginationFormMoveSet BuildMoveSet(ThingsImaginationBeast boss);
 
@@ -111,6 +112,8 @@ public abstract class ImaginationBeastFormBase : IImaginationBeastForm
     public abstract ImaginationCorridorStyleSpec CorridorStyle { get; }
 
     public virtual bool CanEnterForm(ThingsImaginationBeast boss) => true;
+
+    public virtual bool IsRetiredForCombat(ThingsImaginationBeast boss) => false;
 
     public virtual IEnumerable<string> GetAssetPaths() => CorridorStyle.GetAssetPaths();
 
@@ -132,21 +135,30 @@ public abstract class ImaginationBeastFormBase : IImaginationBeastForm
 /// </summary>
 public sealed class ImaginationFormRouterState : MonsterState
 {
-    private readonly Func<Creature, Rng, string> _resolveNextStateId;
+    private readonly Func<Creature, Rng, bool, string> _resolveNextStateId;
 
     public override string Id { get; }
     public override bool ShouldAppearInLogs => false;
     public override bool CanTransitionAway => true;
+    public bool IsEntered { get; private set; }
 
-    public ImaginationFormRouterState(string stateId, Func<Creature, Rng, string> resolveNextStateId)
+    public ImaginationFormRouterState(
+        string stateId,
+        Func<Creature, Rng, bool, string> resolveNextStateId,
+        bool initiallyEntered = false)
     {
         if (string.IsNullOrWhiteSpace(stateId))
             throw new ArgumentException("Router stateId cannot be empty.", nameof(stateId));
         Id = stateId;
         _resolveNextStateId = resolveNextStateId ?? throw new ArgumentNullException(nameof(resolveNextStateId));
+        IsEntered = initiallyEntered;
     }
 
-    public override string GetNextState(Creature owner, Rng rng) => _resolveNextStateId(owner, rng);
+    public override void OnEnterState() => IsEntered = true;
+
+    public override void OnExitState() => IsEntered = false;
+
+    public override string GetNextState(Creature owner, Rng rng) => _resolveNextStateId(owner, rng, IsEntered);
 
     public override void RegisterStates(Dictionary<string, MonsterState> monsterStates)
     {

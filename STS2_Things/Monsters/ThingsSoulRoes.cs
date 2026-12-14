@@ -32,7 +32,7 @@ namespace STS2_Things.Monsters;
 ///     招式循环:
 ///     回合1: BeckonStrength         → 十二籽暖金点亮 + 给玩家 2 张 Beckon + 自身 +1 力量
 ///     回合2: MultiAttack6           → 离心加速依次甩出 6 颗外围鱼籽造成 2 点基础伤害 × 6 次
-///     回合3: MultiAttack4Intangible → 依次甩出 4 颗外围鱼籽造成 2(A9+:3) 点基础伤害 × 4 次 + 全簇珠光点亮获无实体
+///     回合3: MultiAttack4Intangible → 依次甩出 4 颗外围鱼籽造成 1(A9+:2) 点基础伤害 × 4 次 + 全簇珠光点亮获无实体
 ///     回合4: SpawnSoulRoe           → 有丝分裂萌出 2 只 SoulRoe（phase 1 beckon / phase 2 damage）
 ///     死亡机制:
 ///     AfterAddedToRoom 给自己挂 SoulRoesPower
@@ -70,17 +70,17 @@ public sealed class ThingsSoulRoes : ThingsSpineMonster
             .Append(ModelDb.Power<StrengthPower>().ResolvedBigIconPath)
             .Distinct();
 
-    // ========== 血量：普通进阶 76~82，高进阶 86~92 ==========
+    // ========== 血量：普通进阶 70~76，高进阶 80~86 ==========
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 86, 76);
+        AscensionLevel.ToughEnemies, 80, 70);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 92, 82);
+        AscensionLevel.ToughEnemies, 86, 76);
 
     public int MultiAttack6Damage => 2;
 
     public int MultiAttack4Damage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 3, 2);
+        AscensionLevel.DeadlyEnemies, 2, 1);
 
     /// <summary>
     ///     为目标玩家弃牌堆生成带「虚无 + 消耗」词条的呼唤（Beckon）并触发原生加牌预览。
@@ -248,7 +248,7 @@ public sealed class ThingsSoulRoes : ThingsSpineMonster
         await FinishMotion("multi_bite_6");
     }
 
-    // ========== 回合3: 依次甩出 4 颗鱼籽（2/A9:3 点基础伤害 × 4 次）+ 珠光点亮获无实体 ==========
+    // ========== 回合3: 依次甩出 4 颗鱼籽（1/A9:2 点基础伤害 × 4 次）+ 珠光点亮获无实体 ==========
     private async Task MultiAttack4IntangibleMove(IReadOnlyList<Creature> targets)
     {
         int strike = 0;

@@ -914,6 +914,7 @@ def verify_intentgraph_contract(errors: list[str]) -> None:
         "THINGS_ROCK_CRAWL_STATE_POWER",
         "THINGS_SHIFTY_PARTNERS_POWER",
         "THINGS_SPONGE_DAMAGE_PROGRESS_POWER",
+        "THINGS_ABYSSAL_SURGE_POWER",
         "THINGS_SOLAR_MARK_POWER",
     }
     loc_tables: dict[str, dict[str, str]] = {}
@@ -4064,7 +4065,7 @@ def main() -> int:
         "Monsters/ThingsHumanFaceTowerBastion.cs": ["ThingsBastionSealPower", "VulnerablePower"],
         "Monsters/ThingsHumanFaceTowerMockery.cs": ["ThingsMockeryEchoPower", "VulnerablePower"],
         "Monsters/ThingsAbyssalInkmaw.cs": [
-            "ThingsAbyssalCoverPower", "ThingsAbyssalTideLockPower", "ThingsInkBlackoutPower", "ThingsAbyssalSurgePower",
+            "ThingsAbyssalCoverPower", "ThingsAbyssalTideLockPower", "ThingsInkBlackoutPower",
             "VulnerablePower", "WeakPower", "FrailPower", "StrengthPower"
         ],
         "Monsters/ThingsCaveGodBody.cs": [

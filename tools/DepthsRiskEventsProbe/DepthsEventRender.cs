@@ -84,7 +84,8 @@ public partial class DepthsProbeNode
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
                 var opts = layout.OptionButtons.ToList();
-                Assert(opts.Count >= 3, $"Layout {entry.Key} ({lang}) rendered >=3 options");
+                Assert(opts.Count == model.CurrentOptions.Count && opts.Count >= 2,
+                    $"Layout {entry.Key} ({lang}) rendered all {model.CurrentOptions.Count} options (>=2)");
                 var descNode = layout.GetNodeOrNull<Control>("%EventDescription");
                 var lastBtn = opts[^1];
                 float bottomY = lastBtn.GlobalPosition.Y + lastBtn.Size.Y;

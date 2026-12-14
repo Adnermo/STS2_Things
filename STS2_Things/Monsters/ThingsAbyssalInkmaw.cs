@@ -140,7 +140,6 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
         ModelDb.Power<ThingsAbyssalCoverPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsAbyssalTideLockPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsInkBlackoutPower>().ResolvedBigIconPath,
-        ModelDb.Power<ThingsAbyssalSurgePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsAbyssalTempStrengthPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsAbyssalTempThornsPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsAbyssalTempWardPower>().ResolvedBigIconPath,
@@ -820,7 +819,6 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
         }
 
         var choice = new ThrowingPlayerChoiceContext();
-        await PowerCmd.Apply<ThingsAbyssalSurgePower>(choice, Creature, 1m, Creature, null);
         await PowerCmd.Apply<StrengthPower>(choice, Creature, Phase2Strength, Creature, null);
         await CreatureCmd.GainBlock(Creature, Phase2Block, ValueProp.Move, null);
 

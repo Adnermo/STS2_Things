@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#1e313b">
+  <meta name="description" content="杀戮尖塔 2 模组《尖塔：琐事 (STS2_Things)》社区词典共创：专注单项润色、认可现用文案，并在分区创意展示中赞踩、评论与二创。">
+  <title>尖塔：琐事 · 词典共创</title>
+  <link rel="icon" type="image/webp" href="/assets/ui/compendium.webp">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="bootSplash" class="boot-splash">
+    <div class="boot-card">
+      <img class="boot-quill" src="/assets/ui/compendium.webp" alt="" width="64" height="62">
+      <h1 class="boot-title">尖塔：琐事 · 词典共创</h1>
+      <p class="boot-sub" id="bootStatus">正在展开尖塔典籍与全量词条索引…</p>
+    </div>
+  </div>
+
+  <div id="app" class="app-shell hidden">
+    <!-- Authentic STS2 Native Stone Top Bar -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <button type="button" id="mobileMenuBtn" class="icon-btn mobile-only" aria-label="展开快捷菜单" aria-expanded="false">
+            <img class="ui-ico ico-md" src="/assets/ui/top_bar_settings.webp" alt="" aria-hidden="true">
+          </button>
+          <a href="/" class="brand" id="brandHome">
+            <img class="brand-quill" src="/assets/ui/compendium.webp" alt="" width="34" height="33">
+            <div class="brand-text">
+              <span class="brand-title">
+                <span class="desktop-txt">尖塔：琐事 · 词典共创</span>
+                <span class="mobile-txt">尖塔：琐事</span>
+              </span>
+            </div>
+          </a>
+        </div>
+
+        <div class="topbar-search" id="topbarSearchWrap">
+          <span class="search-icon" aria-hidden="true">
+            <img class="ui-ico ico-sm" src="/assets/ui/ico_search.webp" alt="">
+          </span>
+          <input id="globalSearch" type="search" placeholder="搜索词条、首领、卡牌、事件或英文… (Ctrl+K)" autocomplete="off" spellcheck="false">
+          <button type="button" id="clearSearchBtn" class="search-clear hidden" aria-label="清除搜索">
+            <img class="ui-ico ico-xs" src="/assets/ui/ico_close_x.webp" alt="" aria-hidden="true">
+          </button>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" id="mobileSearchBtn" class="icon-btn mobile-only" aria-label="搜索词条">
+            <img class="ui-ico ico-md" src="/assets/ui/ico_search.webp" alt="" aria-hidden="true">
+          </button>
+          <button type="button" id="varModeBtn" class="spire-pill desktop-only" title="切换动态变量显示：实机示例数值 vs 原始占位符">
+            <span class="pill-dot"></span>
+            <span id="varModeLabel">预览：示例值</span>
+          </button>
+          <button type="button" id="communityBtn" class="spire-pill" title="查看社区最新提案与贡献榜">
+            <img class="ui-ico ico-sm" src="/assets/ui/ico_star_gold.webp" alt="" aria-hidden="true">
+            <span class="desktop-txt">动态</span>
+            <span class="pill-count" id="topSubCount">0</span>
+          </button>
+          <button type="button" id="draftsBtn" class="spire-pill drafts-pill" title="查看本地未提交草稿并批量提交">
+            <img class="ui-ico ico-sm" src="/assets/ui/ico_quill.webp" alt="" aria-hidden="true">
+            <span class="desktop-txt">草稿</span>
+            <span class="pill-count" id="draftCount">0</span>
+          </button>
+          <button type="button" id="authorBtn" class="spire-pill author-pill desktop-only" title="点击修改你的贡献者署名昵称">
+            <img class="ui-ico ico-sm" src="/assets/ui/ico_scroll.webp" alt="" aria-hidden="true">
+            <span id="authorDisplay">匿名旅人</span>
+          </button>
+          <button type="button" id="adminBtn" class="spire-pill admin-pill desktop-only" title="管理员审核入口">
+            <img class="ui-ico ico-sm" src="/assets/ui/ico_shield.webp" alt="" aria-hidden="true">
+            <span id="adminBtnLabel">管理</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Centered Authentic STS2 Compendium Workspace -->
+    <main id="mainStage" class="studio-wrap">
+      <!-- Admin Mode Banner -->
+      <div id="adminBanner" class="admin-banner hidden">
+        <div class="admin-banner-left">
+          <span class="admin-badge">
+            <img class="ui-ico ico-xs" src="/assets/ui/ico_shield.webp" alt="" aria-hidden="true">
+            <span>典籍审校</span>
+          </span>
+          <span>管理员审核模式已开启：可在下方展示卡片或审核队列中采纳、驳回、删除提案及评论。</span>
+        </div>
+        <div class="admin-banner-actions">
+          <button type="button" id="openAdminQueueBtn" class="spire-btn gold-btn">待审队列</button>
+          <button type="button" id="exportPatchBtn" class="spire-btn">导出补丁 JSON</button>
+          <button type="button" id="adminLogoutBtn" class="spire-btn danger-btn">退出管理</button>
+        </div>
+      </div>
+
+      <!-- Top 3-Tier Cascade Navigation: 大类别 / 具体 Boss 与分区 / 各个部分 -->
+      <nav id="cascadeNav" class="cascade-nav" aria-label="三级分区级联导航">
+        <div class="cascade-row cascade-l1" id="cascadeL1" role="tablist" aria-label="大类别"></div>
+        <div class="cascade-row cascade-l2" id="cascadeL2" aria-label="具体 Boss 与分区"></div>
+        <div class="cascade-row cascade-l3" id="cascadeL3" aria-label="分区内各个部分"></div>
+      </nav>
+
+      <!-- Global Search Results Stage (shown only while searching) -->
+      <section id="searchStage" class="search-stage hidden" aria-label="全库搜索结果"></section>
+
+      <!-- Single-Item Focus Studio Stage (1 original entry + 1 rewrite box) -->
+      <section id="focusStage" class="focus-stage" aria-label="单项专注润色工作台"></section>
+
+      <!-- Bottom Section: Zone Creative Showcase -->
+      <section id="showcaseSection" class="showcase-section" aria-label="分区创意展示"></section>
+
+      <!-- Subtle Compendium Footer -->
+      <footer class="studio-footer">
+        <div class="studio-footer-left">
+          <span>仅开放简体中文投稿 · 英文仅供对照参考 · 请完整保留 <code>{变量}</code> 与 <code>[颜色标签]</code></span>
+          <span class="footer-sep">·</span>
+          <span class="footer-shortcuts">
+            快捷键：<kbd class="sts-keycap">Alt</kbd> + <kbd class="sts-keycap"><img class="ui-ico ico-xs" src="/assets/ui/ico_arrow_left.webp" alt="左"></kbd><kbd class="sts-keycap"><img class="ui-ico ico-xs" src="/assets/ui/ico_arrow_right.webp" alt="右"></kbd> 切条 · <kbd class="sts-keycap">Ctrl</kbd> + <kbd class="sts-keycap">K</kbd> 搜索
+          </span>
+        </div>
+        <label class="internal-toggle-label">
+          <input type="checkbox" id="toggleInternal">
+          <span>显示隐藏内部占位能力 (10)</span>
+        </label>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Mobile Quick Menu Sheet -->
+  <div id="mobileMenuBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="mobileMenuSheet" class="mobile-menu-sheet hidden" aria-hidden="true" aria-label="快捷设置菜单">
+    <div class="drawer-head">
+      <div>
+        <span class="drawer-eyebrow">尖塔典籍</span>
+        <h2>工坊设置与统计</h2>
+      </div>
+      <button type="button" id="closeMobileMenuBtn" class="icon-btn" aria-label="关闭菜单">
+        <img class="ui-ico ico-sm" src="/assets/ui/ico_close_x.webp" alt="" aria-hidden="true">
+      </button>
+    </div>
+    <div class="mobile-menu-body">
+      <div class="mobile-stats-grid">
+        <div class="mobile-stat-box">
+          <strong id="mStatKeys">—</strong>
+          <span>全库词条</span>
+        </div>
+        <div class="mobile-stat-box">
+          <strong id="mStatSubs">0</strong>
+          <span>创意提案</span>
+        </div>
+        <div class="mobile-stat-box">
+          <strong id="mStatEndorse">0</strong>
+          <span>原版认可</span>
+        </div>
+        <div class="mobile-stat-box">
+          <strong id="mStatApproved">0</strong>
+          <span>已采纳</span>
+        </div>
+      </div>
+
+      <div class="mobile-menu-group">
+        <button type="button" id="mobileVarModeBtn" class="menu-sheet-btn">
+          <span class="menu-sheet-label">动态变量预览模式</span>
+          <span class="menu-sheet-val" id="mobileVarModeLabel">示例值</span>
+        </button>
+        <button type="button" id="mobileAuthorBtn" class="menu-sheet-btn">
+          <span class="menu-sheet-label">贡献者署名昵称</span>
+          <span class="menu-sheet-val accent-blue" id="mobileAuthorDisplay">匿名旅人</span>
+        </button>
+        <button type="button" id="mobileAdminBtn" class="menu-sheet-btn">
+          <span class="menu-sheet-label">管理员审核工作台</span>
+          <span class="menu-sheet-val accent-gold" id="mobileAdminLabel">登录管理</span>
+        </button>
+      </div>
+
+      <label class="mobile-menu-toggle">
+        <input type="checkbox" id="toggleInternalMobile">
+        <span>显示隐藏内部占位能力 (10)</span>
+      </label>
+
+      <p class="mobile-menu-note">
+        在上方逐条审阅现用中文，满意可点「当前文本挺好」，有更好想法则在改写框润色提交，并在下方与社区一起赞踩、讨论。
+      </p>
+    </div>
+  </aside>
+
+  <!-- Right Slide-Over Drawer: Community Feed, Draft Queue, Admin Queue -->
+  <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="sideDrawer" class="side-drawer hidden" aria-hidden="true">
+    <div class="drawer-head">
+      <div>
+        <span class="drawer-eyebrow" id="drawerEyebrow">尖塔典籍</span>
+        <h2 id="drawerTitle">社区动态</h2>
+      </div>
+      <button type="button" id="closeDrawerBtn" class="icon-btn" aria-label="关闭抽屉">
+        <img class="ui-ico ico-sm" src="/assets/ui/ico_close_x.webp" alt="" aria-hidden="true">
+      </button>
+    </div>
+    <div id="drawerBody" class="drawer-body"></div>
+  </aside>
+
+  <!-- Modal: Entry Picker / Nickname / Admin Login -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div id="modalCard" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <h3 id="modalTitle">设置署名昵称</h3>
+        <button type="button" id="closeModalBtn" class="icon-btn" aria-label="关闭弹窗">
+          <img class="ui-ico ico-sm" src="/assets/ui/ico_close_x.webp" alt="" aria-hidden="true">
+        </button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

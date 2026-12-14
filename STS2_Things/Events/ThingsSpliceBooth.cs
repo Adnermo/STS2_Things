@@ -19,12 +19,12 @@ namespace STS2_Things.Events;
 
 /// <summary>
 /// Depths event offering an Overclocked (-1 cost, 3 HP loss on play) enchantment,
-/// same-class same-rarity upgraded pair re-forging for a Clumsy curse, or random card downgrade for gold.
+/// same-class same-rarity upgraded card re-forging for a Clumsy curse, or chosen card downgrade for gold.
 /// </summary>
 public sealed class ThingsSpliceBooth : ThingsEventModel
 {
     public const int OverclockMaxHpLoss = 8;
-    public const int RewireCardCount = 2;
+    public const int RewireCardCount = 1;
     public const int DowngradeGold = 85;
 
     private bool _settling;
@@ -50,7 +50,7 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
                 || GetUpgradedCards(player).Count > 0));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "OVERCLOCK", "REWIRE", "SALVAGE", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "OVERCLOCK", "REWIRE", "SALVAGE");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
@@ -101,6 +101,7 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
                 .ThatDecreasesMaxHp(OverclockMaxHpLoss),
         };
 
+        bool canOverclock = !lowMaxHp && hasOverclockCard;
         bool canRewire = EventOwner.Deck.Cards.Count(card => CanRewire(EventOwner, card)) >= RewireCardCount;
         EventOption rewireOption = canRewire
             ? new EventOption(this, RewirePair, InitialOptionKey("REWIRE"), HoverTipFactory.FromCard<Clumsy>())
@@ -109,9 +110,16 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
         bool hasUpgraded = GetUpgradedCards(EventOwner).Count > 0;
         EventOption thirdOption = hasUpgraded
             ? new EventOption(this, SalvageCopper, InitialOptionKey("SALVAGE"))
-            : new EventOption(this, Leave, InitialOptionKey("LEAVE"));
+            : new EventOption(this, null, InitialOptionKey("SALVAGE_NO_CARD"));
 
-        return [overclockOption, rewireOption, thirdOption];
+        List<EventOption> options = [overclockOption, rewireOption, thirdOption];
+        // Zero-softlock fallback only when all three options are locked.
+        if (!canOverclock && !canRewire && !hasUpgraded)
+        {
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        }
+
+        return options;
     }
 
     private bool BeginSettlement()
@@ -220,18 +228,32 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
     {
         if (!BeginSettlement())
             return;
-        List<CardModel> upgraded = GetUpgradedCards(EventOwner);
-        if (upgraded.Count == 0 || Rng.NextItem(upgraded) is not { } target)
+        Player player = EventOwner;
+        if (GetUpgradedCards(player).Count == 0)
         {
-            _settling = false;
-            SetEventState(InitialDescription, GenerateInitialOptions());
+            CancelToInitial();
             return;
         }
 
-        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.EventScissorsSnip);
+        CardModel? target = (await CardSelectCmd.FromDeckGeneric(
+            player,
+            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.salvagePrompt"), 1)
+            {
+                Cancelable = true,
+                RequireManualConfirmation = true,
+            },
+            static card => card.IsUpgraded)).FirstOrDefault();
+
+        if (target == null || player.Creature.IsDead || !player.Deck.Cards.Contains(target) || !target.IsUpgraded)
+        {
+            CancelToInitial();
+            return;
+        }
+
+        ThingsSfx.PlayForLocal(player, ThingsSfx.EventScissorsSnip);
         CardCmd.Downgrade(target);
         CardCmd.Preview(target, 1.2f, CardPreviewStyle.EventLayout);
-        await PlayerCmd.GainGold(DowngradeGold, EventOwner);
+        await PlayerCmd.GainGold(DowngradeGold, player);
         Finish("SALVAGE.description");
     }
 

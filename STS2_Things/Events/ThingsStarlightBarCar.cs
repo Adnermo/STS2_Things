@@ -77,7 +77,7 @@ public sealed class ThingsStarlightBarCar : ThingsEventModel
             foreach (ThingsStarlightCocktailBase.CocktailGarnish g in ThingsStarlightCocktailBase.AllGarnishes)
             {
                 PotionModel p = ThingsStarlightCocktailBase.ResolveCanonical(b, g);
-                paths.Add(p.ImagePath);
+                paths.Add(p is ThingsPotionModel thingsPotion ? thingsPotion.DirectPackedImagePath : p.ImagePath);
                 paths.Add(p.LargeImagePath);
             }
         }
@@ -188,9 +188,11 @@ public sealed class ThingsStarlightBarCar : ThingsEventModel
         try
         {
             await PlayerCmd.GainMaxPotionCount(SlotGainAmount, EventOwner);
-            if (PlayerCanModifyPotions && CanProcureAnyPotion(EventOwner))
+            PotionModel? randomPotion = PlayerCanModifyPotions && CanProcureAnyPotion(EventOwner)
+                ? ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(EventOwner, Rng)?.ToMutable()
+                : null;
+            if (randomPotion != null)
             {
-                PotionModel randomPotion = PotionFactory.CreateRandomPotionOutOfCombat(EventOwner, Rng).ToMutable();
                 await GrantCraftedPotionAsync(EventOwner, randomPotion);
                 SetEventFinished(PageDescription("SOBER_SODA"));
             }

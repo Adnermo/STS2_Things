@@ -584,7 +584,7 @@ func _verify_event_localization(language: String) -> void:
 
 	var table := parsed as Dictionary
 	var expected_prefix_counts := {
-		"THINGS_ROBBERY_FAKE_MERCHANT.": 14,
+		"THINGS_ROBBERY_FAKE_MERCHANT.": 11,
 		"THINGS_BACKROOMS.": 30,
 		"THINGS_MEDUSA.": 18,
 		"THINGS_CUTTING_IT_CLOSE.": 18,

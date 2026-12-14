@@ -28,7 +28,7 @@ namespace STS2_Things.Monsters;
 /// <summary>
 /// 彩窗残翼 (Stained-Glass Sparrow) — Act 3 "Journey" (征程) Weak Trio Encounter monster.
 /// Built from leaded European cathedral stained-glass panes and blessed with <see cref="ThingsPrismRefractionPower"/>
-/// (50% chance on receiving an attack to halve it and refract the halved hit to a living ally).
+/// (every 3 times it takes damage, the next damage it takes is reduced by 50% and reflected to a living ally; removed when alone).
 /// Staggered 3-turn cycle across the trio (phases 0 / 1 / 2):
 ///   - Shard Peck   (碎晶啄击): Single Attack 9 (A9+: 11)
 ///   - Glass Flurry (彩羽连掠): Multi Attack 3x2 (A9+: 4x2)
@@ -159,7 +159,9 @@ public sealed class ThingsStainedGlassSparrow : ThingsSpineMonster
         if (!Creature.IsAlive || CombatManager.Instance.IsEnding)
             return;
 
-        if (!Creature.HasPower<ThingsPrismRefractionPower>())
+        if (!Creature.HasPower<ThingsPrismRefractionPower>() &&
+            CombatState != null &&
+            CombatState.GetTeammatesOf(Creature).Any(c => c != Creature && c.IsAlive))
         {
             await PowerCmd.Apply<ThingsPrismRefractionPower>(
                 new ThrowingPlayerChoiceContext(),

@@ -391,8 +391,11 @@ public sealed class ThingsBronzeCauldron : ThingsEventModel
         if (goldTotal > 0)
             rewards.Add(new GoldReward(goldTotal, goldTotal, player));
 
-        for (int i = 0; i < outcome.PotionCount; i++)
-            rewards.Add(new PotionReward(player));
+        if (outcome.PotionCount > 0 && ThingsEventHelpers.HasUnlockedPotions(player))
+        {
+            for (int i = 0; i < outcome.PotionCount; i++)
+                rewards.Add(new PotionReward(player));
+        }
 
         for (int i = 0; i < outcome.CardCount; i++)
         {

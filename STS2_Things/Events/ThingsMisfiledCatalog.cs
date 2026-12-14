@@ -28,7 +28,6 @@ namespace STS2_Things.Events;
 ///   grants an extra Rare Relic reward (fallback: 150 Gold) in the combat loot and resumes
 ///   after victory to let each player Remove 1 chosen card from their Deck.
 /// - SIGN_DEBT: Gain 160 Gold, choose 1 card in Deck to Upgrade, and add 《债务》 (<see cref="Debt"/>) to Deck.
-/// - LEAVE: Clean exit.
 /// </summary>
 public sealed class ThingsMisfiledCatalog : ThingsEventModel
 {
@@ -55,7 +54,7 @@ public sealed class ThingsMisfiledCatalog : ThingsEventModel
         runState.Players.Any(static player => !player.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "RAID_SHELF", "SIGN_DEBT", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "RAID_SHELF", "SIGN_DEBT");
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
@@ -70,12 +69,7 @@ public sealed class ThingsMisfiledCatalog : ThingsEventModel
             InitialOptionKey("SIGN_DEBT"),
             HoverTipFactory.FromCardWithCardHoverTips<Debt>());
 
-        EventOption leaveOption = new(
-            this,
-            LeaveAsync,
-            InitialOptionKey("LEAVE"));
-
-        return [raidOption, debtOption, leaveOption];
+        return [raidOption, debtOption];
     }
 
     private bool BeginSettlement()
@@ -196,13 +190,6 @@ public sealed class ThingsMisfiledCatalog : ThingsEventModel
 
         await CardPileCmd.AddCurseToDeck<Debt>(player);
         Finish("SIGN_DEBT.description");
-    }
-
-    private Task LeaveAsync()
-    {
-        if (BeginSettlement())
-            Finish("LEAVE.description");
-        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

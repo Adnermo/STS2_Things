@@ -68,7 +68,7 @@ public sealed class ThingsCrackedArmillary : ThingsEventModel
     protected override Task BeforeEventStarted(bool isPreFinished)
     {
         if (!isPreFinished && Owner != null)
-            _nightfallPotion ??= PotionFactory.CreateRandomPotionOutOfCombat(EventOwner, Rng);
+            _nightfallPotion ??= ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(EventOwner, Rng);
         return Task.CompletedTask;
     }
 

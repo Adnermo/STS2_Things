@@ -568,12 +568,9 @@ public partial class DepthsProbeNode : Node
                 "THINGS_OVERSTUFFED_BROOD.pages.INITIAL.options.CLONE_SAC.description",
                 "THINGS_OVERSTUFFED_BROOD.pages.INITIAL.options.CLONE_LOCKED.title",
                 "THINGS_OVERSTUFFED_BROOD.pages.INITIAL.options.CLONE_LOCKED.description",
-                "THINGS_OVERSTUFFED_BROOD.pages.INITIAL.options.SLASH_FLEE.title",
-                "THINGS_OVERSTUFFED_BROOD.pages.INITIAL.options.SLASH_FLEE.description",
                 "THINGS_OVERSTUFFED_BROOD.pages.REACH_CORE.description",
                 "THINGS_OVERSTUFFED_BROOD.pages.CLONE.description",
                 "THINGS_OVERSTUFFED_BROOD.pages.CLONE.loss",
-                "THINGS_OVERSTUFFED_BROOD.pages.FLEE.description",
                 "THINGS_OVERSTUFFED_BROOD.pages.ABORTED.description",
             })
                 AssertTextClean(FormatEventLoc(brood, key), $"{key} ({lang})");
@@ -616,11 +613,8 @@ public partial class DepthsProbeNode : Node
                 "THINGS_WALL_CRACK_LEDGER.pages.INITIAL.options.PAWN_RELIC.description",
                 "THINGS_WALL_CRACK_LEDGER.pages.INITIAL.options.PAWN_LOCKED.title",
                 "THINGS_WALL_CRACK_LEDGER.pages.INITIAL.options.PAWN_LOCKED.description",
-                "THINGS_WALL_CRACK_LEDGER.pages.INITIAL.options.SHOVE_BACK.title",
-                "THINGS_WALL_CRACK_LEDGER.pages.INITIAL.options.SHOVE_BACK.description",
                 "THINGS_WALL_CRACK_LEDGER.pages.SIGN_LOAN.description",
                 "THINGS_WALL_CRACK_LEDGER.pages.PAWN_RELIC.description",
-                "THINGS_WALL_CRACK_LEDGER.pages.SHOVE_BACK.description",
             })
                 AssertTextClean(FormatEventLoc(ledger, key), $"{key} ({lang})");
 
@@ -1640,7 +1634,10 @@ public partial class DepthsProbeNode : Node
         Player pCore = runCore.Players[0];
         int relicsBefore = pCore.Relics.Count;
         var evCore = BeginEventForPlayer<ThingsOverstuffedBrood>(pCore, runCore);
-        Assert(evCore.CurrentOptions.Count == 3, "ThingsOverstuffedBrood shows 3 options");
+        Assert(evCore.CurrentOptions.Count == 2, "ThingsOverstuffedBrood shows 2 options");
+        Assert(evCore.CurrentOptions[0].TextKey.EndsWith(".REACH_CORE", StringComparison.Ordinal)
+               && evCore.CurrentOptions[1].TextKey.EndsWith(".CLONE_SAC", StringComparison.Ordinal),
+            "ThingsOverstuffedBrood exposes REACH_CORE and CLONE_SAC without SLASH_FLEE");
         await evCore.CurrentOptions[0].Chosen();
         Assert(evCore.IsFinished, "REACH_CORE finishes event");
         Assert(pCore.Relics.Count == relicsBefore + 1 && pCore.Relics[^1].Rarity == RelicRarity.Rare,
@@ -1668,22 +1665,16 @@ public partial class DepthsProbeNode : Node
         Assert(pClone.Deck.Cards.Count(c => c.Id == upgradedStrike.Id && c.IsUpgraded) >= 3,
             "CLONE_SAC preserves upgrades on both cloned copies");
 
-        // 2b. CLONE_SAC locks when MaxHp <= CloneMaxHpLoss
+        // 2b. CLONE_SAC locks when MaxHp <= CloneMaxHpLoss while REACH_CORE remains unlocked (2 options total)
         RunState runCloneLock = SetupTestRun("brood-clone-lock");
         Player pCloneLock = runCloneLock.Players[0];
         pCloneLock.Creature.SetMaxHpInternal(ThingsOverstuffedBrood.CloneMaxHpLoss);
         var evCloneLock = BeginEventForPlayer<ThingsOverstuffedBrood>(pCloneLock, runCloneLock);
-        Assert(evCloneLock.CurrentOptions[1].IsLocked && evCloneLock.CurrentOptions[1].Title.LocEntryKey.Contains("CLONE_LOCKED"),
-            "CLONE_SAC locks when MaxHp <= 10");
-
-        // 3. Option 3 (SLASH_FLEE): leaves cleanly with 0 HP damage
-        RunState runFlee = SetupTestRun("brood-flee");
-        Player pFlee = runFlee.Players[0];
-        int hpBefore = pFlee.Creature.CurrentHp;
-        var evFlee = BeginEventForPlayer<ThingsOverstuffedBrood>(pFlee, runFlee);
-        await evFlee.CurrentOptions[2].Chosen();
-        Assert(evFlee.IsFinished && pFlee.Creature.CurrentHp == hpBefore,
-            "SLASH_FLEE leaves cleanly with 0 HP damage and finishes");
+        Assert(evCloneLock.CurrentOptions.Count == 2
+               && !evCloneLock.CurrentOptions[0].IsLocked
+               && evCloneLock.CurrentOptions[1].IsLocked
+               && evCloneLock.CurrentOptions[1].Title.LocEntryKey.Contains("CLONE_LOCKED"),
+            "CLONE_SAC locks when MaxHp <= 10 while REACH_CORE stays unlocked");
     }
 
     private async Task VerifyScalesOfVanityAsync()
@@ -1763,8 +1754,11 @@ public partial class DepthsProbeNode : Node
         RunState runLock = SetupTestRun("ledger-locked");
         Player pLock = runLock.Players[0];
         var evLock = BeginEventForPlayer<ThingsWallCrackLedger>(pLock, runLock);
-        Assert(evLock.CurrentOptions.Count == 3, "ThingsWallCrackLedger shows 3 options");
-        Assert(evLock.CurrentOptions[1].IsLocked, "PAWN_RELIC locks when player has no tradable Rare/Uncommon relic");
+        Assert(evLock.CurrentOptions.Count == 2, "ThingsWallCrackLedger shows 2 options");
+        Assert(evLock.CurrentOptions[0].TextKey.EndsWith(".SIGN_LOAN", StringComparison.Ordinal)
+               && evLock.CurrentOptions[1].IsLocked
+               && evLock.CurrentOptions[1].TextKey.EndsWith(".PAWN_LOCKED", StringComparison.Ordinal),
+            "PAWN_RELIC locks when player has no tradable Rare/Uncommon relic (no SHOVE_BACK)");
 
         // 2. Option 1 (SIGN_LOAN): +220 Gold, +1 Relic, 0 HP damage, +1 Debt curse
         int goldBefore = pLock.Gold;
@@ -1797,16 +1791,20 @@ public partial class DepthsProbeNode : Node
             $"PAWN_RELIC heals 25% Max HP ({expectedPawnHeal}, actual={pPawn.Creature.CurrentHp})");
         Assert(pPawn.Relics[^1].Rarity == RelicRarity.Common, "PAWN_RELIC grants 1 Common Relic");
 
-        // 4. Option 3 (SHOVE_BACK): leaves cleanly with 0 HP damage (keeps 3 options even at 1 HP)
-        RunState runShove = SetupTestRun("ledger-shove");
-        Player pShove = runShove.Players[0];
-        pShove.Creature.SetCurrentHpInternal(1);
-        int shoveHpBefore = pShove.Creature.CurrentHp;
-        var evShove = BeginEventForPlayer<ThingsWallCrackLedger>(pShove, runShove);
-        Assert(evShove.CurrentOptions.Count == 3, "ThingsWallCrackLedger keeps 3 options even at 1 HP");
-        await evShove.CurrentOptions[2].Chosen();
-        Assert(evShove.IsFinished && pShove.Creature.CurrentHp == shoveHpBefore,
-            "SHOVE_BACK leaves cleanly with 0 HP damage and finishes");
+        // 4. At 1 HP with no pawnable relic: keeps 2 options and SIGN_LOAN finishes with 0 HP damage
+        RunState runLowHp = SetupTestRun("ledger-1hp");
+        Player pLowHp = runLowHp.Players[0];
+        pLowHp.Creature.SetCurrentHpInternal(1);
+        var evLowHp = BeginEventForPlayer<ThingsWallCrackLedger>(pLowHp, runLowHp);
+        Assert(evLowHp.CurrentOptions.Count == 2
+               && !evLowHp.CurrentOptions[0].IsLocked
+               && evLowHp.CurrentOptions[0].TextKey.EndsWith(".SIGN_LOAN", StringComparison.Ordinal)
+               && evLowHp.CurrentOptions[0].WillKillPlayer == null
+               && evLowHp.CurrentOptions[1].IsLocked,
+            "ThingsWallCrackLedger keeps 2 options even at 1 HP with safe SIGN_LOAN");
+        await evLowHp.CurrentOptions[0].Chosen();
+        Assert(evLowHp.IsFinished && !pLowHp.Creature.IsDead && pLowHp.Creature.CurrentHp >= 1,
+            "SIGN_LOAN finishes cleanly at 1 HP without dealing HP damage");
     }
 
     private async Task VerifySpikedDoorAsync()
@@ -1924,7 +1922,7 @@ public partial class DepthsProbeNode : Node
         runPlinko.Players[0].Creature.SetCurrentHpInternal(ThingsForestPlinko.Tier1HpCost + 1);
         Assert(ModelDb.Event<ThingsForestPlinko>().IsAllowed(runPlinko), "ThingsForestPlinko allows when any living player has HP > 6");
 
-        // 4. ThingsWallCrackLedger: any living player (SIGN_LOAN and SHOVE_BACK deal 0 HP damage)
+        // 4. ThingsWallCrackLedger: any living player (SIGN_LOAN deals 0 HP damage)
         RunState runLedger = SetupTestRun("gate-ledger");
         runLedger.Players[0].Creature.SetCurrentHpInternal(1);
         Assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(runLedger),
@@ -1972,7 +1970,7 @@ public partial class DepthsProbeNode : Node
         Assert(ModelDb.Event<ThingsLendingVine>().IsAllowed(runVine),
             $"ThingsLendingVine allows floor >= 5 when any living teammate has HP > {ThingsLendingVine.InitialHpLoss} and removable card");
 
-        // 8. ThingsOverstuffedBrood: any living player (REACH_CORE and SLASH_FLEE deal 0 HP damage)
+        // 8. ThingsOverstuffedBrood: any living player (REACH_CORE deals 0 HP damage)
         RunState runBrood = SetupTestRun("gate-brood");
         runBrood.Players[0].Creature.SetMaxHpInternal(10);
         runBrood.Players[0].Creature.SetCurrentHpInternal(1);
@@ -1993,9 +1991,9 @@ public partial class DepthsProbeNode : Node
         Assert(ModelDb.Event<ThingsSilveredGallery>().IsAllowed(runShop), "ThingsSilveredGallery allows with cloneable deck (DUPLICATE costs Shame, not HP)");
         Assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(runShop), "ThingsShadowCloakroom allows without ShadowClaimTicket when deck has eligible/swappable cards");
         Assert(ModelDb.Event<ThingsPotionTasting>().IsAllowed(runShop), "ThingsPotionTasting allows any living player (SAMPLE / WATER have 0 HP cost)");
-        Assert(ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(runShop), "ThingsGrudgeVendingMachine allows any living player (KICK_ONCE / COIN_RETURN have 0 HP cost)");
+        Assert(ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(runShop), "ThingsGrudgeVendingMachine allows any living player (KICK_ONCE has 0 HP cost)");
         Assert(!ModelDb.Event<ThingsGildedPress>().IsAllowed(runShop), $"ThingsGildedPress blocks when MaxHP <= {ThingsGildedPress.SealMaxHpLoss} and Gold < {ThingsGildedPress.MoldGoldCost}");
-        Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runShop), $"ThingsReturnsCounter blocks when MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, Gold < {ThingsReturnsCounter.RummageCost}, and no non-Basic cards");
+        Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runShop), $"ThingsReturnsCounter blocks when MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, Gold < {ThingsReturnsCounter.ViewfinderFallbackGold}, and no non-Basic cards");
 
         pe.Creature.SetMaxHpInternal(80);
         pe.Creature.SetCurrentHpInternal(80);
@@ -2009,7 +2007,7 @@ public partial class DepthsProbeNode : Node
         Assert(ModelDb.Event<ThingsPotionTasting>().IsAllowed(runShop), "ThingsPotionTasting allows living player");
         Assert(ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(runShop), "ThingsGrudgeVendingMachine allows living player");
         Assert(ModelDb.Event<ThingsGildedPress>().IsAllowed(runShop), $"ThingsGildedPress allows MaxHP > {ThingsGildedPress.SealMaxHpLoss} or Gold >= {ThingsGildedPress.MoldGoldCost}");
-        Assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runShop), $"ThingsReturnsCounter allows Gold >= {ThingsReturnsCounter.RummageCost}, non-Basic returnable card, or MaxHP > {ThingsReturnsCounter.ReceiptMaxHpLoss}");
+        Assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runShop), $"ThingsReturnsCounter allows Gold >= {ThingsReturnsCounter.ViewfinderFallbackGold}, non-Basic returnable card, or MaxHP > {ThingsReturnsCounter.ReceiptMaxHpLoss}");
 
         RunState runCloakOwned = SetupTestRun("gate-cloak-owned");
         runCloakOwned.Players[0].AddRelicInternal(ModelDb.Relic<ThingsShadowClaimTicket>().ToMutable());
@@ -2090,7 +2088,7 @@ public partial class DepthsProbeNode : Node
                 ("forest_plinko", (p, r) => BeginEventForPlayer<ThingsForestPlinko>(p, r), 4, 1),
                 ("bronze_cauldron", (p, r) => BeginEventForPlayer<ThingsBronzeCauldron>(p, r), 2, 2),
                 ("lending_vine", (p, r) => BeginEventForPlayer<ThingsLendingVine>(p, r), 3, 1),
-                ("overstuffed_brood", (p, r) => BeginEventForPlayer<ThingsOverstuffedBrood>(p, r), 3, 1),
+                ("overstuffed_brood", (p, r) => BeginEventForPlayer<ThingsOverstuffedBrood>(p, r), 2, 1),
                 ("scales_of_vanity", (p, r) => { p.Gold = 280; return BeginEventForPlayer<ThingsScalesOfVanity>(p, r); }, 3, 1),
                 ("wall_crack_ledger", (p, r) =>
                 {
@@ -2098,7 +2096,7 @@ public partial class DepthsProbeNode : Node
                     p.AddRelicInternal(rare);
                     p.Creature.SetCurrentHpInternal(42);
                     return BeginEventForPlayer<ThingsWallCrackLedger>(p, r);
-                }, 3, 1),
+                }, 2, 1),
                 ("spiked_door", (p, r) => BeginEventForPlayer<ThingsSpikedDoor>(p, r), 3, 2),
             })
             {

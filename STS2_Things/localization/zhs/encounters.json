@@ -36,7 +36,7 @@
   "THINGS_SNAIL_TRIO_WEAK.title": "洞穴蜗牛",
   "THINGS_SNAIL_TRIO_WEAK.loss": "{character}被[gold]{encounter}[/gold]追上了。",
   "THINGS_HUMAN_FACE_COLUMN_ENCOUNTER.title": "人面柱",
-  "THINGS_HUMAN_FACE_COLUMN_ENCOUNTER.loss": "{character}没能躲过[gold]{encounter}[/gold]。",
+  "THINGS_HUMAN_FACE_COLUMN_ENCOUNTER.loss": "{character}成为了新的[gold]{encounter}[/gold]。",
   "THINGS_LANTERN_SPONGE_ENCOUNTER.title": "潭边生灵",
   "THINGS_LANTERN_SPONGE_ENCOUNTER.loss": "{character}没能逃出[gold]{encounter}[/gold]的围困。",
   "THINGS_SILK_SNAIL_ENCOUNTER.title": "蛾与蜗牛",
@@ -78,7 +78,7 @@
   "THINGS_TIMEWARP_POCKETWATCH_ENCOUNTER.title": "时间扭曲之怀表",
   "THINGS_TIMEWARP_POCKETWATCH_ENCOUNTER.loss": "{character}被困在[gold]{encounter}[/gold]周而复始的午夜钟声之中。",
   "THINGS_IMAGINATION_BEAST_BOSS_ENCOUNTER.title": "想象之兽",
-  "THINGS_IMAGINATION_BEAST_BOSS_ENCOUNTER.loss": "{character}被[gold]{encounter}[/gold]涂抹进了无尽星夜。",
+  "THINGS_IMAGINATION_BEAST_BOSS_ENCOUNTER.loss": "{character}被[gold]{encounter}[/gold]拉入[red]虚幻[/red]与[blue]真实[/blue]的间隙。",
   "THINGS_STAINED_GLASS_SPARROWS_WEAK.title": "彩窗残翼",
   "THINGS_STAINED_GLASS_SPARROWS_WEAK.loss": "{character}被[gold]{encounter}[/gold]折碎的琉璃光羽割裂了身躯。",
   "THINGS_TWIN_ASTROLABE_ENCOUNTER.title": "双面星盘卫",
@@ -114,5 +114,7 @@
   "THINGS_LAGAVULIN_HATCHLING_WEAK.title": "乐加维林幼体",
   "THINGS_LAGAVULIN_HATCHLING_WEAK.loss": "{character}吵醒了[gold]{encounter}[/gold]，被一对惊慌的幼螯夹倒在地。",
   "THINGS_FOGHORN_SIGNALMAN_ENCOUNTER.title": "信号灯守",
-  "THINGS_FOGHORN_SIGNALMAN_ENCOUNTER.loss": "{character}无视信号，在刺耳警笛中败给了[gold]{encounter}[/gold]。"
+  "THINGS_FOGHORN_SIGNALMAN_ENCOUNTER.loss": "{character}无视信号，在刺耳警笛中败给了[gold]{encounter}[/gold]。",
+  "THINGS_SNAPPING_JAXTREE_BOSS_ENCOUNTER.title": "闪光贾克斯树",
+  "THINGS_SNAPPING_JAXTREE_BOSS_ENCOUNTER.loss": "{character}倒在了[gold]{encounter}[/gold]饱饮赤汁的巨藤崩砸之下。"
 }

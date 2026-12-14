@@ -57,6 +57,7 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
     public const string RefoldTrigger = "Refold";
 
     public const int HexaDazedCount = 2;
+    public const int InitialArtifact = 2;
 
     public const float TetraStrikeContact = 0.54f;
     public const float TetraStrikeDuration = 1.35f;
@@ -80,6 +81,7 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
     private const string FinalDieSfx = "event:/sfx/enemy/enemy_attacks/the_kin_priest/the_kin_priest_die";
 
     private bool _isHexaForm;
+    private bool _tetraArtifactApplied;
     private MoveState? _refoldState;
 
     protected override string AssetSlug => "tetra_construct";
@@ -145,6 +147,7 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [
         ModelDb.Power<ThingsTetraRefoldPower>().ResolvedBigIconPath,
+        ModelDb.Power<ArtifactPower>().ResolvedBigIconPath,
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
         ModelDb.Power<PlatingPower>().ResolvedBigIconPath,
         ModelDb.Card<Dazed>().PortraitPath,
@@ -154,6 +157,7 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
     {
         base.AfterCloned();
         _isHexaForm = false;
+        _tetraArtifactApplied = false;
         _refoldState = null;
     }
 
@@ -235,6 +239,13 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
         {
             await PowerCmd.Apply<ThingsTetraRefoldPower>(
                 new ThrowingPlayerChoiceContext(), Creature, 1m, Creature, null);
+        }
+
+        if (!_tetraArtifactApplied)
+        {
+            _tetraArtifactApplied = true;
+            await PowerCmd.Apply<ArtifactPower>(
+                new ThrowingPlayerChoiceContext(), Creature, InitialArtifact, Creature, null);
         }
     }
 
@@ -370,8 +381,15 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
             await PowerCmd.Remove(refoldPower);
         }
 
-        // Belt-and-suspenders: guarantee zero lingering buffs/debuffs remain when Hexa enters play.
+        // Belt-and-suspenders: guarantee zero lingering buffs/debuffs remain before Hexa gains its fresh Artifact.
         await ClearAllOtherPowersAndBlockAsync(null);
+
+        if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+        {
+            await PowerCmd.Apply<ArtifactPower>(
+                new ThrowingPlayerChoiceContext(), Creature, InitialArtifact, Creature, null);
+        }
+
         await FinishMotion("revive", RefoldDuration);
     }
 

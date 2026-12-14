@@ -85,7 +85,7 @@ public partial class DepthsProbeNode
             }
         }
 
-        foreach (string id in new[] { "THINGS_REALITY_ALIGNED_HOUSES", "THINGS_MYCELIAL_BANK", "THINGS_BITING_CHEST", "THINGS_POLITE_MAW" })
+        foreach (string id in new[] { "THINGS_REALITY_ALIGNED_HOUSES", "THINGS_MYCELIAL_BANK", "THINGS_BITING_CHEST", "THINGS_POLITE_MAW", "THINGS_RELIC_WORKSHOP" })
         {
             var loss = new LocString("events", $"{id}.loss");
             Assert(loss.Exists(), $"RunHistory .loss key exists ({lang}): {id}");
@@ -155,7 +155,7 @@ public partial class DepthsProbeNode
             && pBlue.Creature.CurrentHp == 40 + ThingsRealityAlignedHouses.BlueHeal && pBlue.Gold == 100,
             "Blue Back Door heals 10 HP with Gold unchanged");
 
-        // 2. Road laps double 4/55 -> 8/110 -> stop = -12 HP, +165 Gold
+        // 2. Road laps double 4/35 -> 8/70 -> stop = -12 HP, +105 Gold
         RunState runRoad = NewEventTestRun("houses-road", gold: 100);
         Player pRoad = runRoad.Players[0];
         int hpStart = pRoad.Creature.CurrentHp;
@@ -163,13 +163,13 @@ public partial class DepthsProbeNode
         Assert(evRoad.CurrentOptions[2].WillKillPlayer != null, "ROAD advertises HP damage");
         await evRoad.CurrentOptions[2].Chosen();
         Assert(!evRoad.IsFinished && ThingsRealityAlignedHouses.InitialRoadHpLoss == 4
-            && ThingsRealityAlignedHouses.InitialRoadGold == 55
-            && pRoad.Creature.CurrentHp == hpStart - 4 && pRoad.Gold == 155,
-            "Road lap 1 costs 4 HP and grants 55 Gold");
+            && ThingsRealityAlignedHouses.InitialRoadGold == 35
+            && pRoad.Creature.CurrentHp == hpStart - 4 && pRoad.Gold == 135,
+            "Road lap 1 costs 4 HP and grants 35 Gold");
         Assert(evRoad.CurrentOptions[0].WillKillPlayer != null, "Road CONTINUE advertises doubled HP damage");
         await evRoad.CurrentOptions[0].Chosen();
-        Assert(!evRoad.IsFinished && pRoad.Creature.CurrentHp == hpStart - 12 && pRoad.Gold == 265,
-            "Road lap 2 costs 8 HP and grants 110 Gold");
+        Assert(!evRoad.IsFinished && pRoad.Creature.CurrentHp == hpStart - 12 && pRoad.Gold == 205,
+            "Road lap 2 costs 8 HP and grants 70 Gold");
         await evRoad.CurrentOptions[1].Chosen();
         Assert(evRoad.IsFinished, "Road STOP ends event cleanly");
 
@@ -283,16 +283,16 @@ public partial class DepthsProbeNode
             && pListen.Creature.CurrentHp == 40 + ThingsEchoingWell.ListenHeal && pListen.Gold == 100,
             "EchoingWell LISTEN heals 10 HP with Gold unchanged");
 
-        // SPIRAL (-45G, enchants Strike/Defend with Spiral)
+        // SPIRAL (-65G, enchants Strike/Defend with Spiral)
         RunState runSpiral = NewEventTestRun("well-spiral", gold: 100);
         Player pSpiral = runSpiral.Players[0];
         var evSpiral = await Begin<ThingsEchoingWell>(pSpiral);
         using (ProbeRuntimeApi.UseSelector(new LambdaCardSelector(cards => cards.Take(1))))
             await evSpiral.CurrentOptions[1].Chosen();
-        Assert(evSpiral.IsFinished && ThingsEchoingWell.SpiralCost == 45
+        Assert(evSpiral.IsFinished && ThingsEchoingWell.SpiralCost == 65
             && pSpiral.Gold == 100 - ThingsEchoingWell.SpiralCost
             && pSpiral.Deck.Cards.Any(c => c.Enchantment is Spiral),
-            "Carve Spiral costs 45G and enchants Basic card with Spiral");
+            "Carve Spiral costs 65G and enchants Basic card with Spiral");
 
         // RECORD removes 1 card and grants Bottled Echo
         RunState runRecord = NewEventTestRun("well-record", gold: 100);
@@ -313,7 +313,10 @@ public partial class DepthsProbeNode
         int attackHpBefore = pAttack.Creature.CurrentHp;
         int attackDeckBefore = pAttack.Deck.Cards.Count;
         var evAttack = await Begin<ThingsPoliteMaw>(pAttack);
-        Assert(evAttack.CurrentOptions[0].WillKillPlayer == null, "PoliteMaw ATTACK has no HP loss");
+        Assert(evAttack.CurrentOptions.Count == 4
+            && evAttack.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal))
+            && evAttack.CurrentOptions[0].WillKillPlayer == null,
+            "PoliteMaw exposes 4 feeding options without LEAVE normally and ATTACK has no HP loss");
         using (ProbeRuntimeApi.UseSelector(new LambdaCardSelector(cards => cards.Take(1))))
             await evAttack.CurrentOptions[0].Chosen();
         Assert(evAttack.IsFinished && pAttack.Deck.Cards.Count == attackDeckBefore - 1
@@ -327,8 +330,9 @@ public partial class DepthsProbeNode
         int skillHpBefore = pSkill.Creature.CurrentHp;
         int skillDeckBefore = pSkill.Deck.Cards.Count;
         var evSkill = await Begin<ThingsPoliteMaw>(pSkill);
-        Assert(evSkill.CurrentOptions.Count == 5 && evSkill.CurrentOptions.All(o => !o.IsLocked),
-            "PoliteMaw unlocks all 5 options with Attack/Skill/Power/Curse");
+        Assert(evSkill.CurrentOptions.Count == 4 && evSkill.CurrentOptions.All(o => !o.IsLocked)
+            && evSkill.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
+            "PoliteMaw unlocks all 4 feeding options with Attack/Skill/Power/Curse and omits LEAVE");
         using (ProbeRuntimeApi.UseSelector(new LambdaCardSelector(cards => cards.Take(1))))
             await evSkill.CurrentOptions[1].Chosen();
         Assert(evSkill.IsFinished && ThingsPoliteMaw.SkillGold == 75
@@ -354,15 +358,27 @@ public partial class DepthsProbeNode
 
         RunState runLeave = NewEventTestRun("maw-leave", gold: 50);
         Player pLeave = runLeave.Players[0];
+        var evStarter = await Begin<ThingsPoliteMaw>(pLeave);
+        Assert(evStarter.CurrentOptions.Count == 4
+            && !evStarter.CurrentOptions[0].IsLocked && !evStarter.CurrentOptions[1].IsLocked
+            && evStarter.CurrentOptions[2].IsLocked && evStarter.CurrentOptions[3].IsLocked
+            && evStarter.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
+            "Starter deck locks Power & Curse while Attack/Skill stay unlocked and omits LEAVE (4 options)");
+
+        // When all 4 feeding options are locked party-wide (<= 1 card in deck), LEAVE appears as 5th option
+        await CardPileCmd.RemoveFromDeck(pLeave.Deck.Cards.Skip(1).ToList());
         int leaveHpBefore = pLeave.Creature.CurrentHp;
         int leaveDeckBefore = pLeave.Deck.Cards.Count;
         var evLeave = await Begin<ThingsPoliteMaw>(pLeave);
-        Assert(evLeave.CurrentOptions[2].IsLocked && evLeave.CurrentOptions[3].IsLocked && !evLeave.CurrentOptions[4].IsLocked,
-            "Starter deck locks Power & Curse options while LEAVE stays unlocked");
+        Assert(evLeave.CurrentOptions.Count == 5
+            && evLeave.CurrentOptions[0].IsLocked && evLeave.CurrentOptions[1].IsLocked
+            && evLeave.CurrentOptions[2].IsLocked && evLeave.CurrentOptions[3].IsLocked
+            && !evLeave.CurrentOptions[4].IsLocked && evLeave.CurrentOptions[4].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "PoliteMaw adds LEAVE as 5th option when all 4 feeding options are locked party-wide");
         await evLeave.CurrentOptions[4].Chosen();
         Assert(evLeave.IsFinished && pLeave.Gold == 50 && pLeave.Creature.CurrentHp == leaveHpBefore
             && pLeave.Deck.Cards.Count == leaveDeckBefore,
-            "PoliteMaw LEAVE finishes with Gold, HP, and deck unchanged");
+            "PoliteMaw all-locked LEAVE finishes with Gold, HP, and deck unchanged");
     }
 
     private async Task VerifyMycelialBank()
@@ -371,33 +387,50 @@ public partial class DepthsProbeNode
         Player pShort = runShort.Players[0];
         int hpBefore = pShort.Creature.CurrentHp;
         var evShort = await Begin<ThingsMycelialBank>(pShort);
-        Assert(evShort.CurrentOptions[0].WillKillPlayer != null && evShort.CurrentOptions[1].WillKillPlayer != null,
-            "MycelialBank SHORT and LONG advertise HP/MaxHP loss");
+        Assert(evShort.CurrentOptions.Count == 2
+            && evShort.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal))
+            && evShort.CurrentOptions[0].WillKillPlayer != null && evShort.CurrentOptions[1].WillKillPlayer != null,
+            "MycelialBank exposes 2 deposit options normally (no LEAVE) advertising HP/MaxHP loss");
         await evShort.CurrentOptions[0].Chosen();
         var depShort = pShort.GetRelic<ThingsMycelialDeposit>();
         Assert(evShort.IsFinished && pShort.Creature.CurrentHp == hpBefore - 10 && depShort != null
             && depShort.PaymentsRemaining == 3 && ThingsMycelialDeposit.ShortRepayment == 8,
             "MycelialBank SHORT costs 10 HP for 3x8 repayment");
 
+        // Owning deposit locks both SHORT & LONG -> LEAVE appears as 3rd fallback option
+        var evOwned = await Begin<ThingsMycelialBank>(pShort);
+        Assert(evOwned.CurrentOptions.Count == 3
+            && evOwned.CurrentOptions[0].IsLocked && evOwned.CurrentOptions[1].IsLocked
+            && !evOwned.CurrentOptions[2].IsLocked && evOwned.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "MycelialBank exposes LEAVE as 3rd option when player already holds a deposit");
+
         RunState runLong = NewEventTestRun("bank-long");
         Player pLong = runLong.Players[0];
         int maxHpBefore = pLong.Creature.MaxHp;
         var evLong = await Begin<ThingsMycelialBank>(pLong);
+        Assert(evLong.CurrentOptions.Count == 2, "MycelialBank LONG run exposes 2 options normally");
         await evLong.CurrentOptions[1].Chosen();
         Assert(evLong.IsFinished && pLong.Creature.MaxHp == maxHpBefore - 6
             && pLong.GetRelic<ThingsMycelialDeposit>() != null && ThingsMycelialDeposit.LongRepayment == 15,
             "MycelialBank LONG costs 6 MaxHP for +15 MaxHP after Boss");
 
+        // Low HP & MaxHP locks both SHORT & LONG -> LEAVE appears as 3rd fallback option
         RunState runLeave = NewEventTestRun("bank-leave");
         Player pLeave = runLeave.Players[0];
+        pLeave.Creature.SetMaxHpInternal(ThingsMycelialDeposit.LongPrincipal);
+        pLeave.Creature.SetCurrentHpInternal(ThingsMycelialDeposit.LongPrincipal);
         int leaveMaxBefore = pLeave.Creature.MaxHp;
         int leaveHpBefore = pLeave.Creature.CurrentHp;
         var evLeave = await Begin<ThingsMycelialBank>(pLeave);
+        Assert(evLeave.CurrentOptions.Count == 3
+            && evLeave.CurrentOptions[0].IsLocked && evLeave.CurrentOptions[1].IsLocked
+            && !evLeave.CurrentOptions[2].IsLocked && evLeave.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "MycelialBank exposes LEAVE as 3rd option when !CanShort && !CanLong");
         await evLeave.CurrentOptions[2].Chosen();
         Assert(evLeave.IsFinished && pLeave.Creature.MaxHp == leaveMaxBefore
             && pLeave.Creature.CurrentHp == leaveHpBefore
             && pLeave.GetRelic<ThingsMycelialDeposit>() == null,
-            "MycelialBank LEAVE finishes with MaxHP/HP unchanged and no deposit relic");
+            "MycelialBank fallback LEAVE finishes with MaxHP/HP unchanged and no deposit relic");
     }
 
     private async Task VerifyUnlitFire()
@@ -505,8 +538,9 @@ public partial class DepthsProbeNode
         Assert(evRef.CurrentOptions.Count == 4
             && evRef.CurrentOptions[2].TextKey.EndsWith(".REFORGE", StringComparison.Ordinal)
             && evRef.CurrentOptions[2].WillKillPlayer == null
-            && evRef.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
-            "RelicWorkshop exposes free REFORGE and LEAVE");
+            && evRef.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)
+            && evRef.CurrentOptions[3].WillKillPlayer != null,
+            "RelicWorkshop exposes free REFORGE and 5-damage LEAVE");
         using (ProbeRuntimeApi.UseSelector(new LambdaCardSelector(_ => [])))
         {
             await evRef.CurrentOptions[2].Chosen();
@@ -518,17 +552,40 @@ public partial class DepthsProbeNode
         Assert(evRef.IsFinished && pRef.Creature.CurrentHp == refHpBefore && !pRef.Deck.Cards.Contains(first),
             "Reforge transforms 1 deck card with 0 HP loss");
 
-        // Empty deck omits REFORGE and keeps LEAVE at index 2
+        // Empty deck omits REFORGE and keeps LEAVE (5 HP damage) at index 2
         RunState runLeave = NewEventTestRun("workshop-leave");
         Player pLeave = runLeave.Players[0];
         await CardPileCmd.RemoveFromDeck(pLeave.Deck.Cards.ToList());
         await CreatureCmd.SetCurrentHp(pLeave.Creature, 40);
         var evLeave = await Begin<ThingsRelicWorkshop>(pLeave);
-        Assert(evLeave.CurrentOptions.Count == 3 && evLeave.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
-            "Empty deck RelicWorkshop exposes LEAVE at index 2");
+        Assert(evLeave.CurrentOptions.Count == 3
+            && evLeave.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)
+            && evLeave.CurrentOptions[2].WillKillPlayer != null
+            && !evLeave.CurrentOptions[2].WillKillPlayer!(pLeave),
+            "Empty deck RelicWorkshop exposes 5-damage LEAVE at index 2");
         await evLeave.CurrentOptions[2].Chosen();
-        Assert(evLeave.IsFinished && pLeave.Creature.CurrentHp == 40,
-            "Empty deck RelicWorkshop LEAVE finishes keeping HP unchanged");
+        Assert(evLeave.IsFinished
+            && ThingsRelicWorkshop.LeaveDamage == 5
+            && pLeave.Creature.CurrentHp == 40 - ThingsRelicWorkshop.LeaveDamage
+            && evLeave.Description != null
+            && evLeave.Description.GetRawText() == new LocString("events", "THINGS_RELIC_WORKSHOP.pages.LEAVE.description").GetRawText(),
+            "RelicWorkshop LEAVE deals 5 HP damage and uses LEAVE.description when non-lethal");
+
+        // Lethal LEAVE when HP <= 5 kills player and uses LEAVE.loss
+        RunState runLeaveLethal = NewEventTestRun("workshop-leave-lethal");
+        Player pLeaveLethal = runLeaveLethal.Players[0];
+        await CreatureCmd.SetCurrentHp(pLeaveLethal.Creature, ThingsRelicWorkshop.LeaveDamage);
+        var evLeaveLethal = await Begin<ThingsRelicWorkshop>(pLeaveLethal);
+        Assert(evLeaveLethal.CurrentOptions.Count == 4
+            && evLeaveLethal.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)
+            && evLeaveLethal.CurrentOptions[3].WillKillPlayer!(pLeaveLethal),
+            "RelicWorkshop LEAVE advertises lethal WillKillPlayer when HP <= 5");
+        await evLeaveLethal.CurrentOptions[3].Chosen();
+        Assert(evLeaveLethal.IsFinished
+            && pLeaveLethal.Creature.IsDead
+            && evLeaveLethal.Description != null
+            && evLeaveLethal.Description.GetRawText() == new LocString("events", "THINGS_RELIC_WORKSHOP.pages.LEAVE.loss").GetRawText(),
+            "RelicWorkshop LEAVE is lethal at HP <= 5 and uses LEAVE.loss");
     }
 
     private async Task VerifyPotionTasting()
@@ -641,8 +698,9 @@ public partial class DepthsProbeNode
         await CardPileCmd.Add(mawCoop.CreateCard<Inflame>(mawP0), PileType.Deck);
         var evP0 = await Begin<ThingsPoliteMaw>(mawP0);
         var evP1 = await Begin<ThingsPoliteMaw>(mawP1);
-        Assert(!evP0.CurrentOptions[2].IsLocked && !evP1.CurrentOptions[2].IsLocked,
-            "PoliteMaw POWER option unlock state is identical across co-op peers when only P0 has a Power");
+        Assert(evP0.CurrentOptions.Count == 4 && evP1.CurrentOptions.Count == 4
+            && !evP0.CurrentOptions[2].IsLocked && !evP1.CurrentOptions[2].IsLocked,
+            "PoliteMaw POWER option unlock state and 4-option count are identical across co-op peers when only P0 has a Power");
         int p1DeckBefore = mawP1.Deck.Cards.Count;
         int p1MaxHpBefore = mawP1.Creature.MaxHp;
         int p1RelicsBefore = mawP1.Relics.Count;
@@ -678,17 +736,21 @@ public partial class DepthsProbeNode
             && lowP1.Relics.Count == lowP1RelicsBefore + 1,
             "PoliteMaw POWER feeds safely without MaxHP loss for 5-MaxHP peer");
 
-        // 2. Low-HP safe fallbacks + CrowdedWard full-HP behavior.
+        // 2. Low-HP behavior + CrowdedWard full-HP behavior.
         RunState runLedger = NewEventTestRun("fallback-ledger-1hp", gold: 0);
         Player pLedger = runLedger.Players[0];
         pLedger.Creature.SetCurrentHpInternal(1);
         var evLedger = await Begin<ThingsWallCrackLedger>(pLedger);
-        Assert(evLedger.CurrentOptions.Count == 3 && !evLedger.CurrentOptions[2].IsLocked
-            && evLedger.CurrentOptions[2].TextKey.EndsWith(".SHOVE_BACK", StringComparison.Ordinal),
-            "WallCrackLedger exposes safe SHOVE_BACK at 1 HP with no pawnable relic");
-        await evLedger.CurrentOptions[2].Chosen();
-        Assert(evLedger.IsFinished && pLedger.Creature.CurrentHp == 1,
-            "WallCrackLedger SHOVE_BACK finishes cleanly with 1 HP intact");
+        Assert(evLedger.CurrentOptions.Count == 2
+            && !evLedger.CurrentOptions[0].IsLocked
+            && evLedger.CurrentOptions[0].TextKey.EndsWith(".SIGN_LOAN", StringComparison.Ordinal)
+            && evLedger.CurrentOptions[0].WillKillPlayer == null
+            && evLedger.CurrentOptions[1].IsLocked,
+            "WallCrackLedger exposes 2 options with safe SIGN_LOAN at 1 HP and no pawnable relic");
+        await evLedger.CurrentOptions[0].Chosen();
+        Assert(evLedger.IsFinished && !pLedger.Creature.IsDead && pLedger.Creature.CurrentHp >= 1
+            && pLedger.Gold >= ThingsWallCrackLedger.LoanGold,
+            "WallCrackLedger SIGN_LOAN finishes cleanly at 1 HP without dealing HP damage");
 
         RunState runGate = NewEventTestRun("fallback-gate-1hp", gold: 0);
         Player pGate = runGate.Players[0];
@@ -708,11 +770,17 @@ public partial class DepthsProbeNode
         Player pShop = runShop.Players[0];
         pShop.Creature.SetCurrentHpInternal(1);
         var evShop = await Begin<ThingsRelicWorkshop>(pShop);
-        Assert(evShop.CurrentOptions.Count == 4 && evShop.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
-            "RelicWorkshop exposes safe LEAVE at 1 HP with no tradable relic");
+        Assert(evShop.CurrentOptions.Count == 4
+            && evShop.CurrentOptions[2].TextKey.EndsWith(".REFORGE", StringComparison.Ordinal)
+            && evShop.CurrentOptions[2].WillKillPlayer == null
+            && evShop.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)
+            && evShop.CurrentOptions[3].WillKillPlayer!(pShop),
+            "RelicWorkshop exposes free REFORGE and lethal 5-damage LEAVE at 1 HP");
         await evShop.CurrentOptions[3].Chosen();
-        Assert(evShop.IsFinished && pShop.Creature.CurrentHp == 1,
-            "RelicWorkshop low-HP LEAVE finishes cleanly with 1 HP intact");
+        Assert(evShop.IsFinished && pShop.Creature.IsDead
+            && evShop.Description != null
+            && evShop.Description.GetRawText() == new LocString("events", "THINGS_RELIC_WORKSHOP.pages.LEAVE.loss").GetRawText(),
+            "RelicWorkshop LEAVE kills at 1 HP and uses LEAVE.loss");
 
         RunState runCut = NewEventTestRun("fallback-cut-1hp", gold: 0);
         Player pCut = runCut.Players[0];
@@ -740,12 +808,14 @@ public partial class DepthsProbeNode
         Player pWard = runWard.Players[0];
         Assert(!ModelDb.Event<ThingsCrowdedWard>().IsAllowed(runWard), "CrowdedWard IsAllowed false at full HP");
         var evWard = await Begin<ThingsCrowdedWard>(pWard);
-        Assert(evWard.CurrentOptions.Count == 3 && !evWard.CurrentOptions[2].IsLocked
-            && evWard.CurrentOptions[2].TextKey.EndsWith(".BANDAGES", StringComparison.Ordinal),
-            "CrowdedWard exposes free BANDAGES as option 2 without extra LEAVE");
-        await evWard.CurrentOptions[2].Chosen();
-        Assert(evWard.IsFinished && pWard.Gold == 100 && pWard.Creature.CurrentHp == pWard.Creature.MaxHp,
-            "CrowdedWard BANDAGES finishes cleanly keeping full HP and 100 Gold unchanged");
+        Assert(evWard.CurrentOptions.Count == 2
+            && evWard.CurrentOptions[0].TextKey.EndsWith(".TREAT", StringComparison.Ordinal)
+            && evWard.CurrentOptions[1].TextKey.EndsWith(".ANESTHETIZE", StringComparison.Ordinal),
+            "CrowdedWard exposes 2 options (TREAT, ANESTHETIZE) without BANDAGES or LEAVE");
+        await evWard.CurrentOptions[1].Chosen();
+        Assert(evWard.IsFinished && pWard.Gold == 100 && pWard.Creature.CurrentHp == pWard.Creature.MaxHp
+            && pWard.Relics.OfType<ThingsAnestheticChart>().Count() == 1,
+            "CrowdedWard ANESTHETIZE finishes cleanly at full HP keeping 100 Gold and capping HP");
     }
 
     private sealed class EventModelStub { }

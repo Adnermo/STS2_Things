@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>尖塔：琐事 · 全量事件逐个审查台</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-mark">◈</span>
+          <div>
+            <div class="brand-title">尖塔：琐事 · 事件审查台</div>
+            <div class="brand-sub" id="generatedMeta">加载中…</div>
+          </div>
+        </div>
+        <div class="progress-wrap" title="审查进度">
+          <div class="progress-stats" id="progressStats">0 / 0</div>
+          <div class="progress-bar">
+            <div class="prog-seg prog-approved" id="progApproved"></div>
+            <div class="prog-seg prog-changes" id="progChanges"></div>
+            <div class="prog-seg prog-discuss" id="progDiscuss"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="seg-group" role="group" aria-label="视图模式">
+          <button class="seg-btn active" data-mode="single">逐个审查</button>
+          <button class="seg-btn" data-mode="grid">画廊总览</button>
+        </div>
+
+        <div class="seg-group" role="group" aria-label="语言">
+          <button class="seg-btn active" data-lang="zhs">中文</button>
+          <button class="seg-btn" data-lang="eng">ENG</button>
+          <button class="seg-btn" data-lang="both">双语</button>
+        </div>
+
+        <button id="openSummaryBtn" class="btn btn-gold">
+          📋 汇总修改意见 <span class="badge-count" id="actionableCount">0</span>
+        </button>
+
+        <div class="save-pill" id="saveStatus" title="自动保存状态">初始化…</div>
+      </div>
+    </header>
+
+    <!-- Main 3-Column Workbench -->
+    <div class="workbench" id="workbench">
+      <!-- Left Sidebar: Event Navigator -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-controls">
+          <div class="search-wrap">
+            <input id="searchInput" type="search" placeholder="搜索事件名 / 选项 / 遗物 / 类名… ( / )" autocomplete="off" />
+          </div>
+          <select id="actFilter" class="select-input" aria-label="按章节筛选">
+            <option value="all">全部章节与分组</option>
+          </select>
+          <div class="filter-pills" id="statusFilterPills">
+            <button class="pill active" data-status="all">全部</button>
+            <button class="pill" data-status="unreviewed">未审</button>
+            <button class="pill pill-changes" data-status="changes">🔧 需修改</button>
+            <button class="pill pill-discuss" data-status="discuss">💬 待讨论</button>
+            <button class="pill pill-approved" data-status="approved">✅ 通过</button>
+            <button class="pill" data-status="has_note">✎ 有意见</button>
+          </div>
+          <div class="flag-filters">
+            <label class="mini-check"><input type="checkbox" id="flagMinigame" /> 仅小游戏</label>
+            <label class="mini-check"><input type="checkbox" id="flagCoop" /> 仅多人</label>
+            <label class="mini-check"><input type="checkbox" id="flagShared" /> 共享投票</label>
+            <label class="mini-check"><input type="checkbox" id="flagDeriv" /> 含衍生品</label>
+          </div>
+          <div class="list-count-bar">
+            <span id="filteredCountText">显示 0 / 0</span>
+            <button id="resetFiltersBtn" class="link-btn" type="button">重置筛选</button>
+          </div>
+        </div>
+
+        <div class="event-list" id="eventList" role="listbox" aria-label="事件列表"></div>
+      </aside>
+
+      <!-- Center: Single Event Stage OR Gallery Grid -->
+      <main class="main-pane" id="mainPane">
+        <!-- Single-Event Focus View -->
+        <div id="singleView" class="single-view">
+          <!-- Navigation Bar -->
+          <div class="stage-toolbar">
+            <div class="nav-controls">
+              <button id="prevBtn" class="btn btn-subtle" title="上一个事件 (←)">← 上一个</button>
+              <span class="nav-pos" id="navPosition">#1 / 81</span>
+              <button id="nextBtn" class="btn btn-subtle" title="下一个事件 (→)">下一个 →</button>
+              <button id="nextUnreviewedBtn" class="btn btn-accent" title="跳至下一个未审查事件 (N)">下一个未审 (N)</button>
+            </div>
+            <div class="view-controls">
+              <div class="seg-group seg-sm">
+                <button class="seg-btn active" data-artmode="ingame">🎮 16:9 实机模拟</button>
+                <button class="seg-btn" data-artmode="raw">🖼️ 完整原图 + 安全线</button>
+              </div>
+              <label class="mini-check" title="替换 DynamicVars 数值或显示原始占位符">
+                <input type="checkbox" id="showRawPlaceholders" /> 显示原始占位符
+              </label>
+              <label class="mini-check" title="在选项列表中显示锁定态选项">
+                <input type="checkbox" id="showLockedOptions" checked /> 显示锁定项
+              </label>
+              <label class="mini-check" title="显示仅在全部选项锁死或必死时才出现的防软锁兜底离开">
+                <input type="checkbox" id="showFallbackOptions" /> 显示防软锁兜底
+              </label>
+            </div>
+          </div>
+
+          <!-- Hero Stage -->
+          <section class="stage-card">
+            <div id="eventStage" class="event-stage mode-ingame"></div>
+            <div class="page-bar" id="pageBar"></div>
+          </section>
+
+          <!-- Bilingual / All Branches Inspector -->
+          <section class="panel" id="allTextPanel">
+            <div class="panel-head">
+              <h3>全分支文案与页面结构</h3>
+              <div class="panel-head-actions">
+                <span class="muted-note" id="pageSummaryHint"></span>
+                <button id="toggleAllPagesBtn" class="btn btn-xs btn-subtle" type="button">展开全部页</button>
+              </div>
+            </div>
+            <div id="currentPageDetail" class="page-detail"></div>
+            <div id="allPagesDetail" class="all-pages-detail hidden"></div>
+          </section>
+
+          <!-- Linked Derivatives (Relics / Potions / Cards / Enchantments) -->
+          <section class="panel hidden" id="derivativesPanel">
+            <div class="panel-head">
+              <h3>关联模组衍生物（遗物 / 药水 / 卡牌 / 附魔）</h3>
+              <span class="muted-note" id="derivativesCount"></span>
+            </div>
+            <div id="derivativesGrid" class="deriv-grid"></div>
+          </section>
+
+          <!-- Technical Metadata & Mechanism Summary -->
+          <section class="panel" id="metaPanel">
+            <div class="panel-head">
+              <h3>事件元信息与机制摘要</h3>
+              <code class="source-path" id="sourcePathText"></code>
+            </div>
+            <div class="meta-badges" id="metaBadges"></div>
+            <div class="meta-summary" id="metaSummary"></div>
+            <div class="meta-grid" id="metaGrid"></div>
+          </section>
+        </div>
+
+        <!-- Gallery Grid View -->
+        <div id="gridView" class="grid-view hidden">
+          <div class="gallery-grid" id="galleryGrid"></div>
+        </div>
+      </main>
+
+      <!-- Right Sticky Feedback Dock -->
+      <aside class="feedback-dock" id="feedbackDock">
+        <div class="dock-inner">
+          <div class="dock-header">
+            <div class="dock-kicker" id="dockIndex">#1</div>
+            <h2 class="dock-title" id="dockTitle">—</h2>
+            <div class="dock-sub" id="dockSub">—</div>
+          </div>
+
+          <div class="dock-section">
+            <div class="dock-label">审查结论 <span class="kbd-hint">快捷键 1 / 2 / 3 / 0</span></div>
+            <div class="verdict-grid" id="verdictButtons">
+              <button type="button" class="verdict-btn v-approved" data-verdict="approved">✅ 通过<span>1</span></button>
+              <button type="button" class="verdict-btn v-changes" data-verdict="changes">🔧 需修改<span>2</span></button>
+              <button type="button" class="verdict-btn v-discuss" data-verdict="discuss">💬 待讨论<span>3</span></button>
+              <button type="button" class="verdict-btn v-clear" data-verdict="">重置<span>0</span></button>
+            </div>
+          </div>
+
+          <div class="dock-section">
+            <div class="dock-label">问题标签（可多选）</div>
+            <div class="tag-grid" id="issueTagGrid"></div>
+          </div>
+
+          <div class="dock-section dock-note-section">
+            <div class="dock-label">
+              <span>修改意见 / 备注</span>
+              <span class="muted-note" id="noteSavedStamp"></span>
+            </div>
+            <textarea
+              id="feedbackNote"
+              class="note-textarea"
+              placeholder="写下你对这个事件的修改意见，例如：&#10;- 选项2收益偏低 / 代价太高&#10;- 改到第2幕或去掉直接离开&#10;- 插画偏亮 / 排版压字&#10;- 文案太长，精简成原版短句&#10;（输入即自动保存）"
+            ></textarea>
+          </div>
+
+          <div class="dock-actions">
+            <button id="saveAndNextBtn" class="btn btn-primary btn-full" type="button">
+              ✓ 保持并跳至下一个未审 <span class="btn-kbd">Ctrl+Enter</span>
+            </button>
+            <div class="dock-nav-row">
+              <button id="dockPrevBtn" class="btn btn-subtle" type="button">← 上一个</button>
+              <button id="dockNextBtn" class="btn btn-subtle" type="button">下一个 →</button>
+            </div>
+          </div>
+
+          <div class="dock-footer">
+            <div class="persist-info" id="persistInfo">检测保存通道…</div>
+            <div class="shortcuts-note">
+              快捷键：<code>←/→</code> 切换 · <code>1/2/3/0</code> 结论 · <code>N</code> 下一未审 · <code>E</code> 编辑意见 · <code>/</code> 搜索
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Summary & Export Modal -->
+  <div id="summaryModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="summaryModalTitle">
+    <div class="modal-backdrop" data-close-modal="1"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="summaryModalTitle">全部修改意见汇总</h2>
+          <div class="muted-note" id="summaryModalSub"></div>
+        </div>
+        <button class="icon-close" data-close-modal="1" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-tabs">
+        <button class="seg-btn active" data-sumtab="cards">卡片清单</button>
+        <button class="seg-btn" data-sumtab="markdown">Markdown 原文（可发给 AI）</button>
+      </div>
+      <div class="modal-body">
+        <div id="summaryCardsView" class="summary-cards"></div>
+        <textarea id="summaryMarkdownView" class="summary-md hidden" readonly></textarea>
+      </div>
+      <div class="modal-footer">
+        <div class="modal-footer-left">
+          <button id="exportJsonBtn" class="btn btn-subtle" type="button">📤 导出 JSON</button>
+          <label class="btn btn-subtle file-btn">
+            📥 导入 JSON
+            <input id="importJsonInput" type="file" accept=".json,application/json" hidden />
+          </label>
+          <button id="clearAllFeedbackBtn" class="btn btn-danger-subtle" type="button">🗑️ 清空意见</button>
+        </div>
+        <div class="modal-footer-right">
+          <button id="downloadMdBtn" class="btn btn-subtle" type="button">💾 下载 feedback.md</button>
+          <button id="copyMdBtn" class="btn btn-gold" type="button">📋 一键复制 Markdown</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="events-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
@@ -35,6 +36,7 @@ using MegaCrit.Sts2.Core.Unlocks;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
 using STS2_Things.Cards;
+using STS2_Things.Compatibility;
 using STS2_Things.Config;
 using STS2_Things.Encounters;
 using STS2_Things.Hooks;
@@ -846,7 +848,7 @@ public partial class CaveGodProbeNode
                 }
 
                 // Verify full-HP (>50%) deterministic 8-form Act 3 2-move cadence (9 sequences x 2 = 18 active MoveStates):
-                // Fixed StarryNight T1-T2 opening -> Round 1 visits 6 non-Realism worlds randomly -> 7th cycle lands on Realism climax -> Round 2 visits all 8 forms!
+                // Fixed StarryNight T1-T2 opening -> Round 1 visits 6 non-Realism worlds randomly -> 7th cycle lands on Realism climax -> Round 2 visits the 7 non-retired forms (excluding one-time Aero)!
                 (state, beast) = ImaginationBeastScenario(count: 1, ascension: 9, seed: "imagination-a9-fullhp-seq");
                 await beast.BeforeCombatStart();
                 scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
@@ -926,18 +928,25 @@ public partial class CaveGodProbeNode
                         beast.RollMove(state.PlayerCreatures);
                     }
                 }
-                Assert(seenRound1Others.Count == 7 && beast.HasTriggeredRealism,
-                    "Round 1 right after opening T1-T2 must visit all 7 remaining forms ending with Realism climax!");
+                Assert(seenRound1Others.Count == 7 &&
+                       seenRound1Others.Contains(AeroImaginationForm.AeroFormId) &&
+                       beast.HasTriggeredRealism,
+                    "Round 1 right after opening T1-T2 must visit all 7 remaining forms (including one-time Aero) ending with Realism climax!");
+                var round1AeroForm = beast.RegisteredForms.First(f => f.FormId == AeroImaginationForm.AeroFormId);
+                Assert(round1AeroForm.IsRetiredForCombat(beast) && !round1AeroForm.CanEnterForm(beast),
+                    "Aero form must be permanently retired for the rest of combat after its single Round 1 visit!");
 
-                // Round 2 (cycles 8..15) refills all 8 forms (StarryNight uses Cycle moves, Realism now joins regular rotation, zero back-to-back repeats across round boundary!)
+                // Round 2 (cycles 8..14) refills the 7 non-retired forms (StarryNight uses Cycle moves, Realism joins regular rotation, retired Aero is permanently skipped, zero back-to-back repeats across round boundary!)
                 var seenRound2All = new HashSet<string>();
-                for (int cycle = 0; cycle < 8; cycle++)
+                for (int cycle = 0; cycle < 7; cycle++)
                 {
                     string formId = beast.ActiveFormId;
+                    Assert(formId != AeroImaginationForm.AeroFormId,
+                        $"Round 2 cycle {cycle + 1} must NEVER revisit one-time retired Aero form!");
                     Assert(formId != prevCycleForm,
                         $"Back-to-back repeat detected in Round 2 cycle {cycle + 1}: {formId}");
                     Assert(seenRound2All.Add(formId),
-                        $"Round 2 must visit all 8 forms once without duplicate (got {formId})");
+                        $"Round 2 must visit all 7 non-retired forms once without duplicate (got {formId})");
                     prevCycleForm = formId;
                     string[] cycleExpected = MovesForForm(formId, isOpening: false);
                     for (int m = 0; m < cycleExpected.Length; m++)
@@ -948,10 +957,29 @@ public partial class CaveGodProbeNode
                         beast.RollMove(state.PlayerCreatures);
                     }
                 }
-                Assert(seenRound2All.Count == 8 &&
+                Assert(seenRound2All.Count == 7 &&
+                       !seenRound2All.Contains(AeroImaginationForm.AeroFormId) &&
                        seenRound2All.Contains(StarryNightImaginationForm.StarryNightFormId) &&
                        seenRound2All.Contains(RealismImaginationForm.RealismFormId),
-                    "Round 2 GrabBag must visit all 8 forms including starry_night & realism!");
+                    "Round 2 GrabBag must visit all 7 remaining forms (including starry_night & realism) and permanently skip retired aero!");
+
+                // Round 3 boundary check (cycle 15): verify Round 3 refill also never falls back into retired Aero and never repeats back-to-back!
+                string round3FirstForm = beast.ActiveFormId;
+                Assert(round3FirstForm != AeroImaginationForm.AeroFormId,
+                    $"Round 3 cycle 1 must NEVER fall back into retired Aero form, got {round3FirstForm}!");
+                Assert(round3FirstForm != prevCycleForm,
+                    $"Back-to-back repeat detected across Round 2 -> Round 3 boundary: {round3FirstForm}");
+                string[] round3FirstMoves = MovesForForm(round3FirstForm, isOpening: false);
+                for (int m = 0; m < round3FirstMoves.Length; m++)
+                {
+                    Assert(beast.NextMove.Id == round3FirstMoves[m],
+                        $"Round 3 Form {round3FirstForm} move[{m}] expected {round3FirstMoves[m]}, got {beast.NextMove.Id}");
+                    sm.OnMovePerformed(beast.NextMove);
+                    beast.RollMove(state.PlayerCreatures);
+                }
+                Assert(beast.ActiveFormId != AeroImaginationForm.AeroFormId &&
+                       beast.ActiveFormId != round3FirstForm,
+                    $"Round 3 cycle 2 must neither revisit retired Aero nor repeat '{round3FirstForm}', got {beast.ActiveFormId}");
 
                 // Multi-seed verification: EVERY seed opens fixed on StarryNight 2-turn corridor paint-over,
                 // while the first post-T2 world at full HP NEVER picks Realism early and covers all 6 non-Realism worlds!
@@ -2504,7 +2532,7 @@ public partial class CaveGodProbeNode
                 results.Add(new { inkWashForm = "PASS" });
             }
 
-            // 11. Frutiger Aero Form (【Frutiger Aero 生态水光形态】) End-to-End Gameplay, Native 'aero' Spine Skin, Living Glass Stage, ThingsPurityPower (-1 -> -3 Turn End) & Conditional Form Rotation Suite!
+            // 11. Frutiger Aero Form (【Frutiger Aero 生态水光形态】) End-to-End Gameplay, Native 'aero' Spine Skin, Living Glass Stage, ThingsPurityPower (-1 -> -3 Turn End) & Strict One-Time Retirement Suite!
             {
                 var (aState, aBeast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-aero-e2e", forcedOpeningFormId: InkWashImaginationForm.InkWashFormId);
                 var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
@@ -2531,7 +2559,10 @@ public partial class CaveGodProbeNode
                 var aSm = aBeast.MoveStateMachine!;
                 var aTargets = aState.PlayerCreatures.ToArray();
                 var aeroForm = aBeast.RegisteredForms.First(f => f.FormId == AeroImaginationForm.AeroFormId);
-                Assert(aeroForm.CanEnterForm(aBeast), "Aero form must be eligible before Boss obtains ThingsPurityPower!");
+                Assert(!aBeast.HasVisitedForm(AeroImaginationForm.AeroFormId) &&
+                       aeroForm.CanEnterForm(aBeast) &&
+                       !aeroForm.IsRetiredForCombat(aBeast),
+                    "Aero form must be unvisited, eligible, and not retired before Boss enters Aero!");
 
                 // Switch live Boss directly into Frutiger Aero Form with radial bubble-refraction wave!
                 bool switched = await aBeast.SwitchToFormAsync(
@@ -2609,8 +2640,12 @@ public partial class CaveGodProbeNode
                     "AQUA_RIPPLE must add 1 ThingsDoodleCard to Discard!");
                 Assert(aBeast.Creature.HasPower<ThingsPurityPower>(),
                     "AQUA_RIPPLE must bestow permanent ThingsPurityPower onto the Boss!");
-                Assert(aeroForm.CanEnterForm(aBeast),
-                    "Aero form CanEnterForm must REMAIN true on revisits even while Boss holds ThingsPurityPower!");
+                Assert(!aeroForm.CanEnterForm(aBeast) && aeroForm.IsRetiredForCombat(aBeast),
+                    "Once Aero has been entered / Purity granted, Aero must retire for the rest of combat!");
+                var aeroHoverTipIds = aScribbles.HoverTips.Select(t => t.Id).ToHashSet();
+                Assert(aeroHoverTipIds.Contains(HoverTipFactory.FromPower<ThingsPurityPower>().Id) &&
+                       !aeroHoverTipIds.Contains(HoverTipFactory.FromPower<VigorPower>().Id),
+                    "Aero FlowingScribbles HoverTips must include ThingsPurityPower and must NOT include VigorPower!");
                 Assert(aBeast.NextMove.Id == AeroImaginationForm.BubbleCascadeMoveId,
                     $"Expected next move BUBBLE_CASCADE, got {aBeast.NextMove.Id}");
                 await aScribbles.AfterPlayerTurnStartLate(Choice, p1);
@@ -2705,12 +2740,14 @@ public partial class CaveGodProbeNode
                     "BUBBLE_CASCADE must drive reverse inside-out body morph out of Aero!");
                 bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
 
-                // 11b. Re-enterable Aero Verification: even while holding ThingsPurityPower, Aero stays eligible & revisiting AQUA_RIPPLE grants AquaRippleRevisitVigor (truthful BuffIntent!)
-                Assert(aeroForm.CanEnterForm(aBeast),
-                    "Aero form must remain eligible in GrabBag even while Boss holds ThingsPurityPower!");
+                // 11b. Strict One-Time Aero Retirement Verification: once entered / Purity granted, Aero permanently retires across 3 full 7-form rounds (21 switches)!
+                Assert(!aeroForm.CanEnterForm(aBeast) && aeroForm.IsRetiredForCombat(aBeast),
+                    "Aero form must remain permanently retired in GrabBag once entered / Boss holds ThingsPurityPower!");
                 string prevRotatedForm = aBeast.ActiveFormId;
-                bool sawAeroRevisit = false;
-                for (int sw = 0; sw < 14; sw++)
+                Assert(prevRotatedForm != AeroImaginationForm.AeroFormId,
+                    $"Post-BUBBLE_CASCADE active form must not be retired Aero, got {prevRotatedForm}");
+                var seenPostAeroForms = new HashSet<string>(StringComparer.Ordinal) { prevRotatedForm };
+                for (int sw = 0; sw < 21; sw++)
                 {
                     int safety = 0;
                     string startForm = aBeast.ActiveFormId;
@@ -2721,20 +2758,23 @@ public partial class CaveGodProbeNode
                     }
                     Assert(aBeast.ActiveFormId != prevRotatedForm,
                         $"Switch #{sw + 1}: Form rotation repeated '{prevRotatedForm}' back-to-back!");
+                    Assert(aBeast.ActiveFormId != AeroImaginationForm.AeroFormId,
+                        $"Switch #{sw + 1}: GrabBag rotation must NEVER revisit one-time retired Aero form!");
+                    seenPostAeroForms.Add(aBeast.ActiveFormId);
                     prevRotatedForm = aBeast.ActiveFormId;
-                    if (aBeast.ActiveFormId == AeroImaginationForm.AeroFormId)
-                    {
-                        sawAeroRevisit = true;
-                        break;
-                    }
                 }
-                Assert(sawAeroRevisit, "GrabBag rotation must revisit Aero form cleanly even when Boss already holds ThingsPurityPower!");
-                int vigorBeforeRevisitRipple = aBeast.Creature.GetPowerAmount<VigorPower>();
-                ActionClock = 0;
-                await aBeast.NextMove.PerformMove(aTargets);
-                Assert(AeroImaginationForm.AquaRippleRevisitVigor == 2 &&
-                       aBeast.Creature.GetPowerAmount<VigorPower>() == vigorBeforeRevisitRipple + AeroImaginationForm.AquaRippleRevisitVigor,
-                    $"Revisit AQUA_RIPPLE with Purity already active must grant +{AeroImaginationForm.AquaRippleRevisitVigor} (A0=2) Vigor, got +{aBeast.Creature.GetPowerAmount<VigorPower>() - vigorBeforeRevisitRipple}");
+                Assert(seenPostAeroForms.Count == 7 &&
+                       !seenPostAeroForms.Contains(AeroImaginationForm.AeroFormId) &&
+                       seenPostAeroForms.Contains(StarryNightImaginationForm.StarryNightFormId) &&
+                       seenPostAeroForms.Contains(CollageImaginationForm.CollageFormId) &&
+                       seenPostAeroForms.Contains(PicassoImaginationForm.PicassoFormId) &&
+                       seenPostAeroForms.Contains(InkWashImaginationForm.InkWashFormId) &&
+                       seenPostAeroForms.Contains(MaximalistImaginationForm.MaximalistFormId) &&
+                       seenPostAeroForms.Contains(AsciiImaginationForm.AsciiFormId) &&
+                       seenPostAeroForms.Contains(RealismImaginationForm.RealismFormId),
+                    $"21 post-Aero switches must cleanly rotate across all 7 remaining forms without ever revisiting Aero, got [{string.Join(", ", seenPostAeroForms)}]!");
+                Assert(aBeast.Creature.HasPower<ThingsPurityPower>(),
+                    "Permanent ThingsPurityPower must remain active throughout all post-Aero rotations!");
 
                 ActionRoom = null;
                 nodes.Clear();
@@ -4133,7 +4173,7 @@ public partial class CaveGodProbeNode
                     {
                         "smartDescription", "starryDescription", "collageDescription",
                         "picassoDescription", "inkwashDescription", "aeroDescription",
-                        "aeroRevisitDescription", "maximalistDescription", "asciiDescription",
+                        "maximalistDescription", "asciiDescription",
                         "realismDescription",
                     })
                     {
@@ -4179,7 +4219,11 @@ public partial class CaveGodProbeNode
                 LocManager.Instance.SetLanguage(prevLang);
             }
 
-            // 6. 8-form flashback death animation unit/regression assertions
+            // 6. Out-of-band preview/advisor FollowUpState.GetNextState safety (F2 desync regression)
+            await VerifyOutOfBandRouterPeekSafetyAsync();
+            results.Add(new { outOfBandRouterPeekSafety = "PASS" });
+
+            // 7. 8-form flashback death animation unit/regression assertions
             VerifyImaginationDeathFlashbackAssertions();
             results.Add(new { deathFlashbackAssertions = "PASS" });
         }
@@ -9355,6 +9399,387 @@ public partial class CaveGodProbeNode
             viewport.QueueFree();
             DeactivateSyntheticCombat();
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private static async Task VerifyOutOfBandRouterPeekSafetyAsync()
+    {
+        // (a) Round 2 opening (STAR_TAIL_SLAM_MOVE -> OpeningCompleteRouterId) with _switchedDuringCurrentCycle == false
+        // and hand cards afflicted with ThingsScribbled + scrambled energy costs:
+        // out-of-band FollowUpState.GetNextState (XiaoSpireHint / intentgraph2) must mutate ZERO boss/card/RNG state,
+        // and the subsequent real RollMove must still execute the full committed transition cleanly!
+        {
+            var (state, beast) = ImaginationBeastScenario(
+                count: 1,
+                ascension: 0,
+                seed: "imagination-oob-round2-peek",
+                forcedOpeningFormId: StarryNightImaginationForm.StarryNightFormId);
+            try
+            {
+                await beast.BeforeCombatStart();
+                var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+                var sm = beast.MoveStateMachine!;
+                Player p1 = state.Players[0];
+
+                // Apply ThingsScribbled + scrambled costs to 2 hand cards before entering Round 2.
+                scribbles.QueuePendingScribblesForAllLivingPlayers(2);
+                await scribbles.BeforeSideTurnStart(Choice, CombatSide.Player, state.PlayerCreatures, state);
+                await CardPileCmd.Draw(Choice, 5, p1);
+                await scribbles.AfterPlayerTurnStartLate(Choice, p1);
+
+                Assert(beast.NextMove.Id == ThingsImaginationBeast.BrushSweepMoveId,
+                    $"OOB Round2 setup expected T1 BRUSH_SWEEP_MOVE, got {beast.NextMove.Id}");
+                sm.OnMovePerformed(beast.NextMove);
+                beast.RollMove(state.PlayerCreatures);
+                Assert(beast.NextMove.Id == ThingsImaginationBeast.StarTailSlamMoveId &&
+                       beast.Phase == ImaginationBeastPhase.OpeningPaintOver,
+                    $"OOB Round2 setup expected T2 STAR_TAIL_SLAM_MOVE in OpeningPaintOver, got {beast.NextMove.Id}/{beast.Phase}");
+
+                var handSnapshot = p1.PlayerCombatState!.Hand.Cards
+                    .Select(c => (Card: c, IsScribbled: c.Affliction is ThingsScribbled, Cost: c.EnergyCost.GetAmountToSpend()))
+                    .ToArray();
+                int scribbledCountBefore = handSnapshot.Count(static x => x.IsScribbled);
+                Assert(scribbledCountBefore == 2,
+                    $"OOB Round2 setup expected 2 ThingsScribbled hand cards, got {scribbledCountBefore}");
+
+                var openingRouter = beast.NextMove.FollowUpState as ImaginationFormRouterState;
+                Assert(openingRouter != null &&
+                       openingRouter.Id == ThingsImaginationBeast.OpeningCompleteRouterId &&
+                       !openingRouter.IsEntered,
+                    $"OOB Round2 expected unentered OpeningCompleteRouterId, got {beast.NextMove.FollowUpState?.Id}");
+
+                int formSwitchedEvents = 0;
+                beast.FormSwitched += _ => formSwitchedEvents++;
+                string activeFormBefore = beast.ActiveFormId;
+                ImaginationBeastPhase phaseBefore = beast.Phase;
+                int switchCountBefore = beast.FormSwitchCount;
+                string[] bagBefore = beast.RemainingFormBag.ToArray();
+                string[] visitedBefore = beast.VisitedFormHistory.ToArray();
+                string scribblesFormBefore = scribbles.ActiveFormId;
+                int scribblesSwitchCountBefore = scribbles.FormSwitchCount;
+                SerializableRng liveRngBefore = beast.RunRng.MonsterAi.ToSerializable();
+
+                // Out-of-band peek with cloned RNG (exact XiaoSpireHint / intentgraph2 call pattern)
+                var clonedRng = new Rng(liveRngBefore);
+                string peekedMove1 = openingRouter!.GetNextState(beast.Creature, clonedRng);
+                Assert(!string.IsNullOrWhiteSpace(peekedMove1) && sm.States.ContainsKey(peekedMove1),
+                    $"OOB Round2 peek returned invalid move ID: '{peekedMove1}'");
+                Assert(clonedRng.ToSerializable() == liveRngBefore,
+                    "OOB Round2 peek must NOT mutate caller's clonedRng!");
+
+                // Out-of-band peek passing live RunRng.MonsterAi directly must STILL be read-only because !IsEntered!
+                string peekedMove2 = openingRouter.GetNextState(beast.Creature, beast.RunRng.MonsterAi);
+                Assert(peekedMove2 == peekedMove1,
+                    $"Repeated OOB Round2 peek must be deterministic ({peekedMove1} vs {peekedMove2})!");
+
+                Assert(beast.ActiveFormId == activeFormBefore &&
+                       beast.Phase == phaseBefore &&
+                       beast.FormSwitchCount == switchCountBefore &&
+                       beast.RemainingFormBag.SequenceEqual(bagBefore) &&
+                       beast.VisitedFormHistory.SequenceEqual(visitedBefore) &&
+                       scribbles.ActiveFormId == scribblesFormBefore &&
+                       scribbles.FormSwitchCount == scribblesSwitchCountBefore &&
+                       beast.RunRng.MonsterAi.ToSerializable() == liveRngBefore &&
+                       formSwitchedEvents == 0 &&
+                       !openingRouter.IsEntered,
+                    $"OOB Round2 FollowUpState.GetNextState mutated live boss state! form={beast.ActiveFormId}, phase={beast.Phase}, switches={beast.FormSwitchCount}, events={formSwitchedEvents}");
+
+                foreach (var snap in handSnapshot)
+                {
+                    Assert((snap.Card.Affliction is ThingsScribbled) == snap.IsScribbled &&
+                           snap.Card.EnergyCost.GetAmountToSpend() == snap.Cost,
+                        $"OOB Round2 peek mutated hand card '{snap.Card.Id}'! scribbled={snap.Card.Affliction is ThingsScribbled} (expected {snap.IsScribbled}), cost={snap.Card.EnergyCost.GetAmountToSpend()} (expected {snap.Cost})");
+                }
+
+                // Subsequent real committed RollMove must match the peeked move and perform the full transition cleanly!
+                sm.OnMovePerformed(beast.NextMove);
+                beast.RollMove(state.PlayerCreatures);
+                Assert(beast.NextMove.Id == peekedMove1,
+                    $"Committed RollMove after OOB Round2 peek must match peeked move '{peekedMove1}', got '{beast.NextMove.Id}'");
+                Assert(beast.Phase == ImaginationBeastPhase.FormCycle &&
+                       beast.ActiveFormId != StarryNightImaginationForm.StarryNightFormId &&
+                       beast.ActiveFormId != RealismImaginationForm.RealismFormId &&
+                       beast.FormSwitchCount == switchCountBefore + 1 &&
+                       formSwitchedEvents == 1 &&
+                       !openingRouter.IsEntered &&
+                       beast.RunRng.MonsterAi.ToSerializable() != liveRngBefore,
+                    $"Committed RollMove after OOB Round2 peek failed full transition! form={beast.ActiveFormId}, phase={beast.Phase}, switches={beast.FormSwitchCount}, events={formSwitchedEvents}");
+                Assert(!p1.PlayerCombatState.Hand.Cards.Any(c => c.Affliction is ThingsScribbled),
+                    "Committed fallback RollMove on form switch must still clear ThingsScribbled afflictions cleanly!");
+            }
+            finally
+            {
+                DeactivateSyntheticCombat();
+            }
+        }
+
+        // (b) When _pendingRealismSwitch == true: out-of-band FollowUpState.GetNextState must return Realism's
+        // first cycle move (COLD_TIDE_MOVE) without flipping _realismTriggered or switching forms,
+        // and the subsequent real RollMove must still transition cleanly to Realism!
+        {
+            var (state, beast) = ImaginationBeastScenario(
+                count: 1,
+                ascension: 0,
+                seed: "imagination-oob-realism-peek",
+                forcedOpeningFormId: StarryNightImaginationForm.StarryNightFormId);
+            try
+            {
+                await beast.BeforeCombatStart();
+                var sm = beast.MoveStateMachine!;
+
+                // Advance to T2 STAR_TAIL_SLAM_MOVE (FollowUpState == OpeningCompleteRouterId)
+                sm.OnMovePerformed(beast.NextMove);
+                beast.RollMove(state.PlayerCreatures);
+                Assert(beast.NextMove.Id == ThingsImaginationBeast.StarTailSlamMoveId,
+                    $"OOB Realism setup expected STAR_TAIL_SLAM_MOVE, got {beast.NextMove.Id}");
+
+                int halfHp = beast.Creature.MaxHp / 2;
+                int hpDrop = beast.Creature.CurrentHp - halfHp;
+                beast.Creature.SetCurrentHpInternal(halfHp);
+                await beast.AfterCurrentHpChanged(beast.Creature, -hpDrop);
+                Assert(beast.HasPendingRealismSwitch && !beast.HasTriggeredRealism,
+                    "OOB Realism setup failed to arm _pendingRealismSwitch!");
+
+                var openingRouter = beast.NextMove.FollowUpState as ImaginationFormRouterState;
+                Assert(openingRouter != null && !openingRouter.IsEntered,
+                    "OOB Realism setup expected unentered OpeningCompleteRouterId!");
+
+                string activeFormBefore = beast.ActiveFormId;
+                ImaginationBeastPhase phaseBefore = beast.Phase;
+                int switchCountBefore = beast.FormSwitchCount;
+                string[] bagBefore = beast.RemainingFormBag.ToArray();
+                SerializableRng liveRngBefore = beast.RunRng.MonsterAi.ToSerializable();
+
+                var clonedRng = new Rng(liveRngBefore);
+                string peekedCloned = openingRouter!.GetNextState(beast.Creature, clonedRng);
+                string peekedLive = openingRouter.GetNextState(beast.Creature, beast.RunRng.MonsterAi);
+
+                Assert(peekedCloned == RealismImaginationForm.ColdTideMoveId &&
+                       peekedLive == RealismImaginationForm.ColdTideMoveId,
+                    $"OOB Realism peek must return COLD_TIDE_MOVE, got '{peekedCloned}' / '{peekedLive}'");
+                Assert(beast.HasPendingRealismSwitch &&
+                       !beast.HasTriggeredRealism &&
+                       beast.ActiveFormId == activeFormBefore &&
+                       beast.Phase == phaseBefore &&
+                       beast.FormSwitchCount == switchCountBefore &&
+                       beast.RemainingFormBag.SequenceEqual(bagBefore) &&
+                       beast.RunRng.MonsterAi.ToSerializable() == liveRngBefore &&
+                       clonedRng.ToSerializable() == liveRngBefore &&
+                       !openingRouter.IsEntered,
+                    $"OOB Realism peek mutated boss state! pending={beast.HasPendingRealismSwitch}, triggered={beast.HasTriggeredRealism}, form={beast.ActiveFormId}, switches={beast.FormSwitchCount}");
+
+                // Subsequent real committed RollMove transitions cleanly into Realism!
+                sm.OnMovePerformed(beast.NextMove);
+                beast.RollMove(state.PlayerCreatures);
+                Assert(beast.NextMove.Id == RealismImaginationForm.ColdTideMoveId &&
+                       beast.ActiveFormId == RealismImaginationForm.RealismFormId &&
+                       beast.HasTriggeredRealism &&
+                       !beast.HasPendingRealismSwitch &&
+                       beast.Phase == ImaginationBeastPhase.FormCycle &&
+                       beast.FormSwitchCount == switchCountBefore + 1 &&
+                       !openingRouter.IsEntered,
+                    $"Committed RollMove after OOB Realism peek failed to enter Realism! form={beast.ActiveFormId}, move={beast.NextMove.Id}, triggered={beast.HasTriggeredRealism}, pending={beast.HasPendingRealismSwitch}");
+            }
+            finally
+            {
+                DeactivateSyntheticCombat();
+            }
+        }
+
+        // (c) Random-opening OpeningSelectRouterId (initiallyEntered initial state) + FormSwitchRouterId
+        // with _switchedDuringCurrentCycle == true (out-of-band peek before RollMove must not clear flag or double-switch!)
+        {
+            var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-oob-open-select");
+            try
+            {
+                var forms = new IImaginationBeastForm[]
+                {
+                    new SyntheticProbeForm("oob_alpha", ["OOB_ALPHA_1", "OOB_ALPHA_2"], ImaginationCorridorStyleSpec.Collage),
+                    new SyntheticProbeForm("oob_beta", ["OOB_BETA_1", "OOB_BETA_2"], ImaginationCorridorStyleSpec.Picasso),
+                };
+                beast.ConfigureFormsForTest(forms, forcedOpeningFormId: null);
+                await beast.BeforeCombatStart();
+
+                var sm = beast.MoveStateMachine!;
+                Assert(sm.States.TryGetValue(ThingsImaginationBeast.OpeningSelectRouterId, out MonsterState? rawOpenRouter) &&
+                       rawOpenRouter is ImaginationFormRouterState openRouter &&
+                       !openRouter.IsEntered,
+                    "Random-opening setup must register OpeningSelectRouterId and exit it after Turn 1 RollMove!");
+
+                string openFormBefore = beast.OpeningFormId;
+                string activeFormBefore = beast.ActiveFormId;
+                string[] bagBefore = beast.RemainingFormBag.ToArray();
+                string[] visitedBefore = beast.VisitedFormHistory.ToArray();
+                SerializableRng rngBeforeOpenPeek = beast.RunRng.MonsterAi.ToSerializable();
+
+                var openClonedRng = new Rng(rngBeforeOpenPeek);
+                string peekedOpen1 = ((ImaginationFormRouterState)rawOpenRouter!).GetNextState(beast.Creature, openClonedRng);
+                string peekedOpen2 = ((ImaginationFormRouterState)rawOpenRouter).GetNextState(beast.Creature, beast.RunRng.MonsterAi);
+                Assert((peekedOpen1 is "OOB_ALPHA_1" or "OOB_BETA_1") && peekedOpen2 == peekedOpen1,
+                    $"OpeningSelectRouterId OOB peek returned unexpected/non-deterministic move: '{peekedOpen1}' / '{peekedOpen2}'");
+                Assert(beast.OpeningFormId == openFormBefore &&
+                       beast.ActiveFormId == activeFormBefore &&
+                       beast.RemainingFormBag.SequenceEqual(bagBefore) &&
+                       beast.VisitedFormHistory.SequenceEqual(visitedBefore) &&
+                       beast.RunRng.MonsterAi.ToSerializable() == rngBeforeOpenPeek &&
+                       openClonedRng.ToSerializable() == rngBeforeOpenPeek,
+                    "OpeningSelectRouterId OOB peek mutated boss opening/bag/RNG state!");
+
+                // Advance to M2 of active synthetic form (FollowUpState == FormSwitchRouterId), commit switch via CompleteCurrentFormCycleAsync,
+                // then peek FormSwitchRouterId out-of-band before RollMove: must return new form's M1 without double-switching on real RollMove!
+                sm.OnMovePerformed(beast.NextMove);
+                beast.RollMove(state.PlayerCreatures);
+                var formRouter = beast.NextMove.FollowUpState as ImaginationFormRouterState;
+                Assert(formRouter != null && formRouter.Id == ThingsImaginationBeast.FormSwitchRouterId && !formRouter.IsEntered,
+                    $"Expected unentered FormSwitchRouterId on M2, got {beast.NextMove.FollowUpState?.Id}");
+
+                bool switched = await beast.CompleteCurrentFormCycleAsync();
+                Assert(switched && beast.FormSwitchCount == 1 && beast.ActiveFormId != activeFormBefore,
+                    $"CompleteCurrentFormCycleAsync failed to switch synthetic form! form={beast.ActiveFormId}, count={beast.FormSwitchCount}");
+                string expectedNewMove = beast.ActiveFormId == "oob_alpha" ? "OOB_ALPHA_1" : "OOB_BETA_1";
+                SerializableRng rngAfterCycleSwitch = beast.RunRng.MonsterAi.ToSerializable();
+
+                string peekAfterSwitch1 = formRouter!.GetNextState(beast.Creature, new Rng(rngAfterCycleSwitch));
+                string peekAfterSwitch2 = formRouter.GetNextState(beast.Creature, beast.RunRng.MonsterAi);
+                Assert(peekAfterSwitch1 == expectedNewMove && peekAfterSwitch2 == expectedNewMove &&
+                       beast.FormSwitchCount == 1 &&
+                       beast.RunRng.MonsterAi.ToSerializable() == rngAfterCycleSwitch,
+                    $"OOB FormSwitchRouterId peek after CompleteCurrentFormCycleAsync mutated state! peek={peekAfterSwitch1}/{peekAfterSwitch2}, count={beast.FormSwitchCount}");
+
+                sm.OnMovePerformed(beast.NextMove);
+                beast.RollMove(state.PlayerCreatures);
+                Assert(beast.NextMove.Id == expectedNewMove &&
+                       beast.FormSwitchCount == 1 &&
+                       beast.RunRng.MonsterAi.ToSerializable() == rngAfterCycleSwitch &&
+                       !formRouter.IsEntered,
+                    $"Committed RollMove after OOB peek must preserve _switchedDuringCurrentCycle (no double-switch)! move={beast.NextMove.Id}, count={beast.FormSwitchCount}");
+            }
+            finally
+            {
+                DeactivateSyntheticCombat();
+            }
+        }
+
+        // (d) ExternalCombatSimulationGuard blocks private boss/card mutation even when MoveStateMachine.RollMove enters the router!
+        {
+            var (state, beast) = ImaginationBeastScenario(
+                count: 1,
+                ascension: 0,
+                seed: "imagination-oob-sim-guard",
+                forcedOpeningFormId: StarryNightImaginationForm.StarryNightFormId);
+            try
+            {
+                await beast.BeforeCombatStart();
+                var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+                var sm = beast.MoveStateMachine!;
+                Player p1 = state.Players[0];
+
+                scribbles.QueuePendingScribblesForAllLivingPlayers(2);
+                await scribbles.BeforeSideTurnStart(Choice, CombatSide.Player, state.PlayerCreatures, state);
+                await CardPileCmd.Draw(Choice, 5, p1);
+                await scribbles.AfterPlayerTurnStartLate(Choice, p1);
+
+                sm.OnMovePerformed(beast.NextMove);
+                beast.RollMove(state.PlayerCreatures);
+                var openingRouter = (ImaginationFormRouterState)beast.NextMove.FollowUpState!;
+
+                string[] bagBefore = beast.RemainingFormBag.ToArray();
+                SerializableRng rngBeforeSim = beast.RunRng.MonsterAi.ToSerializable();
+                int scribbledBefore = p1.PlayerCombatState!.Hand.Cards.Count(c => c.Affliction is ThingsScribbled);
+
+                sm.OnMovePerformed(beast.NextMove);
+                using (ExternalCombatSimulationGuard.BeginSimulatedExternalPreviewForTest())
+                {
+                    beast.RollMove(state.PlayerCreatures);
+                }
+
+                Assert(beast.ActiveFormId == StarryNightImaginationForm.StarryNightFormId &&
+                       beast.Phase == ImaginationBeastPhase.OpeningPaintOver &&
+                       beast.FormSwitchCount == 0 &&
+                       beast.RemainingFormBag.SequenceEqual(bagBefore) &&
+                       beast.RunRng.MonsterAi.ToSerializable() == rngBeforeSim &&
+                       p1.PlayerCombatState.Hand.Cards.Count(c => c.Affliction is ThingsScribbled) == scribbledBefore &&
+                       !openingRouter.IsEntered,
+                    $"ExternalCombatSimulationGuard failed to block live RollMove router mutation! form={beast.ActiveFormId}, phase={beast.Phase}, switches={beast.FormSwitchCount}");
+            }
+            finally
+            {
+                DeactivateSyntheticCombat();
+            }
+        }
+
+        // (e) ThingsBloodwingMoth NoRepeatBagBranchState (BAG_BRANCH) out-of-band peek safety across T1->T2 and bag refill boundaries!
+        {
+            var (mothState, _) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "bloodwing-moth-oob-peek");
+            try
+            {
+                var moth = Add<ThingsBloodwingMoth>(mothState, "bloodwing_moth_oob");
+                var mothSm = moth.MoveStateMachine!;
+                Assert(moth.NextMove.Id == ThingsBloodwingMoth.SilkBindMoveId,
+                    $"BloodwingMoth OOB setup expected SILK_BIND_MOVE, got {moth.NextMove.Id}");
+                MonsterState? bagBranch = moth.NextMove.FollowUpState;
+                Assert(bagBranch != null && bagBranch.Id == "BAG_BRANCH",
+                    $"BloodwingMoth OOB setup expected BAG_BRANCH FollowUpState, got {bagBranch?.Id}");
+
+                SerializableRng mothRngBefore = moth.RunRng.MonsterAi.ToSerializable();
+                var mothClonedRng = new Rng(mothRngBefore);
+                string peekedT2 = bagBranch!.GetNextState(moth.Creature, mothClonedRng);
+                Assert(peekedT2 is ThingsBloodwingMoth.BiteMoveId or ThingsBloodwingMoth.RazorWingMoveId,
+                    $"BloodwingMoth OOB T2 peek must never return COCOON_MOVE, got '{peekedT2}'");
+                Assert(mothClonedRng.ToSerializable() == mothRngBefore,
+                    "BloodwingMoth OOB peek must NOT mutate caller's clonedRng!");
+
+                for (int i = 0; i < 4; i++)
+                {
+                    string again = bagBranch.GetNextState(moth.Creature, mothClonedRng);
+                    Assert(again == peekedT2 && mothClonedRng.ToSerializable() == mothRngBefore,
+                        $"BloodwingMoth repeated OOB T2 peek diverged or mutated clonedRng ({peekedT2} vs {again})!");
+                }
+
+                string peekLiveRng = bagBranch.GetNextState(moth.Creature, moth.RunRng.MonsterAi);
+                Assert(peekLiveRng == peekedT2 && moth.RunRng.MonsterAi.ToSerializable() == mothRngBefore,
+                    $"BloodwingMoth OOB peek with live RunRng.MonsterAi diverged or mutated RNG ({peekedT2} vs {peekLiveRng})!");
+
+                // Perform real T2..T4 rolls: T2 must match peekedT2 and {T2, T3, T4} must be an exact 3-move bag permutation!
+                var bagCycle = new List<string>(3);
+                for (int t = 0; t < 3; t++)
+                {
+                    mothSm.OnMovePerformed(moth.NextMove);
+                    moth.RollMove(mothState.PlayerCreatures);
+                    bagCycle.Add(moth.NextMove.Id);
+                }
+
+                Assert(bagCycle[0] == peekedT2,
+                    $"BloodwingMoth real T2 RollMove expected '{peekedT2}', got '{bagCycle[0]}'");
+                Assert(bagCycle.Distinct().Count() == 3 &&
+                       bagCycle.Contains(ThingsBloodwingMoth.BiteMoveId) &&
+                       bagCycle.Contains(ThingsBloodwingMoth.RazorWingMoveId) &&
+                       bagCycle.Contains(ThingsBloodwingMoth.CocoonMoveId),
+                    $"BloodwingMoth real T2..T4 cycle corrupted after OOB peeks: [{string.Join(", ", bagCycle)}]");
+
+                // Across the T4 -> T5 bag refill boundary, repeated OOB peeks must stay non-repeating & zero-mutation!
+                string t4Move = bagCycle[2];
+                SerializableRng rngBeforeRefill = moth.RunRng.MonsterAi.ToSerializable();
+                var refillClonedRng = new Rng(rngBeforeRefill);
+                string peekedT5 = bagBranch.GetNextState(moth.Creature, refillClonedRng);
+                Assert(peekedT5 != t4Move && refillClonedRng.ToSerializable() == rngBeforeRefill,
+                    $"BloodwingMoth OOB refill peek repeated T4 '{t4Move}' or mutated clonedRng!");
+                for (int i = 0; i < 4; i++)
+                {
+                    Assert(bagBranch.GetNextState(moth.Creature, refillClonedRng) == peekedT5 &&
+                           moth.RunRng.MonsterAi.ToSerializable() == rngBeforeRefill,
+                        "BloodwingMoth repeated OOB refill peek mutated bag or RNG!");
+                }
+
+                mothSm.OnMovePerformed(moth.NextMove);
+                moth.RollMove(mothState.PlayerCreatures);
+                Assert(moth.NextMove.Id == peekedT5 && moth.NextMove.Id != t4Move,
+                    $"BloodwingMoth real T5 RollMove after OOB refill peeks expected '{peekedT5}', got '{moth.NextMove.Id}'");
+            }
+            finally
+            {
+                DeactivateSyntheticCombat();
+            }
         }
     }
 

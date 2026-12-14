@@ -21,6 +21,7 @@ using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
+using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 
@@ -70,6 +71,48 @@ internal static class ThingsEventHelpers
         potion != null
         && player.HasOpenPotionSlots
         && Hook.ShouldProcurePotion(player.RunState, player.Creature.CombatState, potion.ToMutable(), player);
+
+    public static bool HasUnlockedPotions(Player? player)
+    {
+        if (player == null)
+            return false;
+
+        try
+        {
+            return PotionFactory.GetPotionOptions(player).Any(static potion => potion != null);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Safely rolls a single canonical out-of-combat potion without throwing when a content-filter
+    /// mod (e.g. Sts2CardGuard) bans all potions or reduces the eligible pool/rarity to zero entries.
+    /// Uses <see cref="PotionFactory.CreateRandomPotionsOutOfCombat"/> directly so RNG consumption
+    /// is identical to <see cref="PotionFactory.CreateRandomPotionOutOfCombat"/> when pools are normal.
+    /// </summary>
+    public static PotionModel? TryCreateRandomPotionOutOfCombat(
+        Player player,
+        Rng rng,
+        IEnumerable<PotionModel>? blacklist = null)
+    {
+        try
+        {
+            foreach (PotionModel? candidate in PotionFactory.CreateRandomPotionsOutOfCombat(player, 1, rng, blacklist))
+            {
+                if (candidate != null)
+                    return candidate;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // Pool emptied or short-circuited by an upstream potion filter mod.
+        }
+
+        return null;
+    }
 
     public static Task DealUnblockableDamageAsync(Player player, decimal amount) =>
         CreatureCmd.Damage(

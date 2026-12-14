@@ -69,6 +69,7 @@ public partial class WaterSpongeProbeNode : Node
             SaveManager.Instance.SettingsSave.Language = "eng";
             LocManager.Initialize();
             InitializeModelDb();
+            LocManager.Initialize();
             await VerifyPoolsAndSeeds();
             await VerifyAbsorption();
             await VerifyMoveTransitions();
@@ -521,6 +522,9 @@ public partial class WaterSpongeProbeNode : Node
         reservoir.Removed += () => removed = true;
         await Hit(s);
         Assert(reservoir.Amount == 2 && updates == 1, "Native power amount event updates the HUD counter.");
+        var sprayTips = reservoir.HoverTips.OfType<MegaCrit.Sts2.Core.HoverTips.HoverTip>().ToList();
+        Assert(sprayTips.Any(t => t.Description.Contains(s.Sponge.SprayHealing.ToString(), StringComparison.Ordinal) && !t.Description.Contains("{SprayHeal}", StringComparison.Ordinal)),
+            $"Spray hover tip resolves live SprayHeal ({s.Sponge.SprayHealing}).");
         await PowerCmd.Remove(reservoir);
         Assert(removed && s.Sponge.Creature.GetPower<ThingsSpongeReservoirPower>() == null, "Native removal event clears the power.");
 

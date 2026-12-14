@@ -65,6 +65,8 @@ public static class ThingsModConfig
     public const string BossOriginFogmogStatPercent = "BossOriginFogmogStatPercent";
     public const string BossScaleBeetleWeightPercent = "BossScaleBeetleWeightPercent";
     public const string BossScaleBeetleStatPercent = "BossScaleBeetleStatPercent";
+    public const string BossSnappingJaxtreeWeightPercent = "BossSnappingJaxtreeWeightPercent";
+    public const string BossSnappingJaxtreeStatPercent = "BossSnappingJaxtreeStatPercent";
     public const string BossGravetideSlugWeightPercent = "BossGravetideSlugWeightPercent";
     public const string BossGravetideSlugStatPercent = "BossGravetideSlugStatPercent";
     public const string BossTheLegacyWeightPercent = "BossTheLegacyWeightPercent";
@@ -89,6 +91,8 @@ public static class ThingsModConfig
     public const string BossOriginFogmogForced = "BossOriginFogmogForced";
     public const string BossScaleBeetleEnabled = "BossScaleBeetleEnabled";
     public const string BossScaleBeetleForced = "BossScaleBeetleForced";
+    public const string BossSnappingJaxtreeEnabled = "BossSnappingJaxtreeEnabled";
+    public const string BossSnappingJaxtreeForced = "BossSnappingJaxtreeForced";
     public const string BossGravetideSlugEnabled = "BossGravetideSlugEnabled";
     public const string BossGravetideSlugForced = "BossGravetideSlugForced";
     public const string BossTheLegacyEnabled = "BossTheLegacyEnabled";
@@ -486,6 +490,10 @@ public static class ThingsModConfig
         new(BossScaleBeetleForced, Category.Boss, Default: false, Slot: SlotOvergrowth),
         new(BossScaleBeetleWeightPercent, Category.Boss, Default: 100, Slot: SlotOvergrowth),
         new(BossScaleBeetleStatPercent, Category.Boss, Default: 100, Slot: SlotOvergrowth, Min: 50, Max: 300),
+        new(BossSnappingJaxtreeEnabled, Category.Boss, Default: true, Slot: SlotOvergrowth),
+        new(BossSnappingJaxtreeForced, Category.Boss, Default: false, Slot: SlotOvergrowth),
+        new(BossSnappingJaxtreeWeightPercent, Category.Boss, Default: 100, Slot: SlotOvergrowth),
+        new(BossSnappingJaxtreeStatPercent, Category.Boss, Default: 100, Slot: SlotOvergrowth, Min: 50, Max: 300),
         new(BossGravetideSlugEnabled, Category.Boss, Default: true, Slot: SlotUnderdocks),
         new(BossGravetideSlugForced, Category.Boss, Default: false, Slot: SlotUnderdocks),
         new(BossGravetideSlugWeightPercent, Category.Boss, Default: 100, Slot: SlotUnderdocks),

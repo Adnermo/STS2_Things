@@ -53,6 +53,32 @@ export function sha256Hex(input) {
 const arr = v => Array.isArray(v) ? v : [];
 const normToken = s => String(s || "").toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, "");
 
+function isThingsOwnerToken(token) {
+  const raw = String(token || "").trim();
+  if (!raw) return false;
+  const norm = normToken(raw);
+  return (
+    norm === "sts2things"
+    || norm === "adnermosts2things"
+    || /^sts2_?things\b/i.test(raw)
+    || /^adnermo\.sts2_?things\b/i.test(raw)
+  );
+}
+
+function parseIsoMs(value) {
+  if (typeof value !== "string" || !value.trim()) return NaN;
+  const ms = Date.parse(value.trim());
+  return Number.isFinite(ms) ? ms : NaN;
+}
+
+function isPassiveDiagnosticMethod(methodPath) {
+  return (
+    /^(?:MegaCrit\.(?:[^.]+\.)*)?ChecksumTracker\.(?:CompareChecksums|LogStateDivergence)$/i.test(methodPath)
+    || /^(?:MegaCrit\.(?:[^.]+\.)*)?RunManager\.OnStateDivergence$/i.test(methodPath)
+    || /^(?:MegaCrit\.(?:[^.]+\.)*)?LogStateDivergence$/i.test(methodPath)
+  );
+}
+
 const VANILLA_OR_ENGINE_ROOTS = new Set([
   "system", "microsoft", "godot", "godotsharp", "megacrit", "sts2", "sts2_things",
   "harmonylib", "monomod", "newtonsoft", "netstandard", "mscorlib", "lambda_method",
@@ -232,6 +258,11 @@ function collectFaults(run) {
   const faults = [];
   const eventSignatures = new Set();
   const eventFaults = [];
+  const runStartedMs = parseIsoMs(run?.started_at);
+  const isBeforeCurrentRun = lastAt => {
+    const faultLastMs = parseIsoMs(lastAt);
+    return Number.isFinite(runStartedMs) && Number.isFinite(faultLastMs) && faultLastMs < runStartedMs - 2000;
+  };
 
   for (const ev of arr(run?.events)) {
     if (!ev || typeof ev !== "object") continue;
@@ -264,6 +295,13 @@ function collectFaults(run) {
     }
     const shortEx = shortExceptionName(exType, message || detailText);
     const sigKey = faultId || (shortEx + "|" + (frames[0]?.methodPath || message.slice(0, 80)));
+    const firstAt = (detail && typeof detail === "object"
+      ? (detail.first_at || detail.first_seen_utc || detail.observed_at || "")
+      : "") || ev.at || "";
+    const lastAt = (detail && typeof detail === "object"
+      ? (detail.last_at || detail.last_seen_utc || detail.last_observed_at || detail.first_at || detail.observed_at || "")
+      : "") || ev.at || firstAt;
+    const beforeCurrentRun = isBeforeCurrentRun(lastAt);
     eventSignatures.add(sigKey);
     eventFaults.push({
       sigKey,
@@ -274,7 +312,10 @@ function collectFaults(run) {
       frames,
       harmonyOwners: [],
       count: 1,
+      firstAt,
+      lastAt,
       fromPreviousSession: false,
+      beforeCurrentRun,
       corroboratedByEvent: true,
     });
   }
@@ -305,9 +346,13 @@ function collectFaults(run) {
       const shortEx = shortExceptionName(exType, msg);
       const fromPrev = f.session === "previous" || f.session === "last_run" || f.from_previous_session === true;
       const count = Number.isInteger(f.count) && f.count > 0 ? f.count : 1;
+      const firstAt = f.first_at || f.first_seen_utc || f.observed_at || "";
+      const lastAt = f.last_at || f.last_seen_utc || f.last_observed_at || firstAt;
+      const beforeCurrentRun = isBeforeCurrentRun(lastAt);
       const corroborated = eventFaults.some(ef =>
-        (f.fault_id && ef.faultId === f.fault_id)
-        || (ef.exceptionType === shortEx && ef.frames.some(x => frames.some(y => y.methodPath === x.methodPath)))
+        (!beforeCurrentRun || ef.beforeCurrentRun)
+        && ((f.fault_id && ef.faultId === f.fault_id)
+          || (ef.exceptionType === shortEx && ef.frames.some(x => frames.some(y => y.methodPath === x.methodPath))))
       );
       faults.push({
         sigKey: f.signature || (shortEx + "|" + (frames[0]?.methodPath || msg.slice(0, 80))),
@@ -317,7 +362,10 @@ function collectFaults(run) {
         frames,
         harmonyOwners: arr(f.harmony_owners).filter(x => typeof x === "string"),
         count,
+        firstAt,
+        lastAt,
         fromPreviousSession: fromPrev,
+        beforeCurrentRun,
         corroboratedByEvent: corroborated,
       });
     }
@@ -327,9 +375,13 @@ function collectFaults(run) {
       const frames = extractFramesFromStack(e.frames || e.stack, e.member);
       const msg = e.message || e.member || "";
       const shortEx = shortExceptionName(e.exception_type || e.type || e.code, msg);
+      const firstAt = e.first_at || e.first_seen_utc || e.observed_at || e.at || "";
+      const lastAt = e.last_at || e.last_seen_utc || e.last_observed_at || firstAt;
+      const beforeCurrentRun = isBeforeCurrentRun(lastAt);
       const corroborated = eventFaults.some(ef =>
-        (e.fault_id && ef.faultId === e.fault_id)
-        || (ef.exceptionType === shortEx && ef.frames.some(x => frames.some(y => y.methodPath === x.methodPath)))
+        (!beforeCurrentRun || ef.beforeCurrentRun)
+        && ((e.fault_id && ef.faultId === e.fault_id)
+          || (ef.exceptionType === shortEx && ef.frames.some(x => frames.some(y => y.methodPath === x.methodPath))))
       );
       faults.push({
         sigKey: e.fault_id || (shortEx + "|" + (frames[0]?.methodPath || msg.slice(0, 80))),
@@ -339,7 +391,10 @@ function collectFaults(run) {
         frames,
         harmonyOwners: [],
         count: 1,
+        firstAt,
+        lastAt,
         fromPreviousSession: Boolean(e.from_previous_session),
+        beforeCurrentRun,
         corroboratedByEvent: corroborated,
       });
     }
@@ -348,7 +403,10 @@ function collectFaults(run) {
   for (const ef of eventFaults) {
     const alreadyCovered = faults.some(f =>
       f.sigKey === ef.sigKey
-      || (f.exceptionType === ef.exceptionType && ef.frames.length > 0 && f.frames.some(x => x.methodPath === ef.frames[0].methodPath))
+      || ((!f.beforeCurrentRun || ef.beforeCurrentRun)
+        && f.exceptionType === ef.exceptionType
+        && ef.frames.length > 0
+        && f.frames.some(x => x.methodPath === ef.frames[0].methodPath))
     );
     if (!alreadyCovered) faults.push(ef);
   }
@@ -358,7 +416,7 @@ function collectFaults(run) {
 
 function buildModIndexes(run) {
   const activeMods = arr(run?.active_mods).filter(m => m && typeof m.id === "string");
-  const externalMods = activeMods.filter(m => m.id !== "STS2_Things");
+  const externalMods = activeMods.filter(m => !isThingsOwnerToken(m.id));
   const assemblies = arr(run?.assemblies).filter(a => a && typeof a.name === "string");
 
   const assemblyToMod = new Map();
@@ -391,11 +449,11 @@ function buildModIndexes(run) {
 function matchExternalModId(token, fullContext, indexes) {
   const norm = normToken(token);
   if (!norm) return "";
-  if (norm === "sts2things") return "STS2_Things";
+  if (isThingsOwnerToken(token)) return "STS2_Things";
 
   if (indexes.assemblyToMod.has(norm)) {
     const mapped = indexes.assemblyToMod.get(norm);
-    if (mapped && mapped !== "STS2_Things") return mapped;
+    if (mapped && !isThingsOwnerToken(mapped)) return mapped;
   }
 
   for (const mod of indexes.externalMods) {
@@ -434,13 +492,24 @@ function analyzeSingleFault(fault, indexes) {
   const nonWrapper = fault.frames.filter(f => !isWrapperFrame(f.methodPath));
   const specificFrame = nonWrapper.find(f => !isEngineOrBclFrame(f.methodPath)) || nonWrapper[0] || fault.frames[0] || null;
   const culpritPath = specificFrame ? specificFrame.methodPath : "UnknownFrame";
+  const isPassiveDiagnostic = isPassiveDiagnosticMethod(culpritPath);
   let attributedModId = "";
   let category = "game_runtime_error";
   let attributionFrame = culpritPath;
 
+  const passiveDiagnosticOwners = new Set();
+  for (const frame of nonWrapper) {
+    if (isPassiveDiagnosticMethod(frame.methodPath)) {
+      for (const owner of lookupHarmonyOwners(frame.methodPath, indexes.harmonyByMethod)) {
+        passiveDiagnosticOwners.add(owner);
+      }
+    }
+  }
+
   for (const frame of nonWrapper) {
     const mp = frame.methodPath;
-    if (/^STS2_Things\./i.test(mp)) {
+    if (isPassiveDiagnosticMethod(mp)) continue;
+    if (/^(?:Adnermo\.)?STS2_Things\./i.test(mp)) {
       attributedModId = "STS2_Things";
       category = "mod_runtime_error";
       attributionFrame = mp;
@@ -454,17 +523,20 @@ function analyzeSingleFault(fault, indexes) {
       attributionFrame = mp;
       break;
     }
+    if (isPassiveDiagnostic) continue;
     const patchedOwners = lookupHarmonyOwners(mp, indexes.harmonyByMethod);
     if (patchedOwners.length > 0 || frame.hadHarmonyMarker) {
-      const owners = patchedOwners.length > 0 ? patchedOwners : fault.harmonyOwners;
-      const extOwner = owners.find(o => normToken(o) !== "sts2things" && !VANILLA_OR_ENGINE_ROOTS.has(o.toLowerCase()));
+      const owners = patchedOwners.length > 0
+        ? patchedOwners
+        : fault.harmonyOwners.filter(o => !passiveDiagnosticOwners.has(o));
+      const extOwner = owners.find(o => !isThingsOwnerToken(o) && !VANILLA_OR_ENGINE_ROOTS.has(o.toLowerCase()));
       if (extOwner) {
         attributedModId = matchExternalModId(extOwner, mp + " " + fault.message, indexes);
         category = "external_mod_conflict";
         attributionFrame = mp;
         break;
       }
-      if (owners.some(o => normToken(o) === "sts2things" || /^STS2_Things/i.test(o))) {
+      if (owners.some(o => isThingsOwnerToken(o))) {
         attributedModId = "STS2_Things";
         category = "mod_runtime_error";
         attributionFrame = mp;
@@ -473,18 +545,19 @@ function analyzeSingleFault(fault, indexes) {
     }
   }
 
-  if (!attributedModId && fault.harmonyOwners.length > 0) {
-    const extOwner = fault.harmonyOwners.find(o => normToken(o) !== "sts2things" && !VANILLA_OR_ENGINE_ROOTS.has(o.toLowerCase()));
+  if (!attributedModId && !isPassiveDiagnostic && fault.harmonyOwners.length > 0) {
+    const owners = fault.harmonyOwners.filter(o => !passiveDiagnosticOwners.has(o));
+    const extOwner = owners.find(o => !isThingsOwnerToken(o) && !VANILLA_OR_ENGINE_ROOTS.has(o.toLowerCase()));
     if (extOwner) {
       attributedModId = matchExternalModId(extOwner, culpritPath + " " + fault.message, indexes);
       category = "external_mod_conflict";
-    } else if (fault.harmonyOwners.some(o => normToken(o) === "sts2things" || /^STS2_Things/i.test(o))) {
+    } else if (owners.some(o => isThingsOwnerToken(o))) {
       attributedModId = "STS2_Things";
       category = "mod_runtime_error";
     }
   }
 
-  if (!attributedModId) {
+  if (!attributedModId && !isPassiveDiagnostic) {
     const combinedText = fault.message + " " + fault.rawExceptionType + " " + fault.frames.map(f => f.raw).join(" ");
     if (/CardArtEditor\.PortraitPatch|PortraitPatch\.(?:RestoreDefaultState|TryReplacePortrait|UpdateVisuals)/i.test(combinedText)
       || (fault.exceptionType === "ObjectDisposedException" && /PortraitPatch/i.test(combinedText))) {
@@ -507,12 +580,13 @@ function analyzeSingleFault(fault, indexes) {
     shortCulprit: shortMethodLabel(attributionFrame || culpritPath),
     attributedModId,
     category,
+    isPassiveDiagnostic,
   };
 }
 
 function choosePrimaryFault(analyzedList) {
   if (analyzedList.length === 0) return null;
-  // Priority score: current-session + event-corroborated > current-session > event-corroborated > mod-attributed > latest.
+  // Priority score: current-session + in-current-run + event-corroborated > non-passive > mod-attributed > latest.
   let best = analyzedList[0];
   let bestScore = -1;
   for (let i = 0; i < analyzedList.length; i++) {
@@ -520,7 +594,9 @@ function choosePrimaryFault(analyzedList) {
     const f = item.fault;
     let score = 0;
     if (!f.fromPreviousSession) score += 100;
-    if (f.corroboratedByEvent) score += 80;
+    if (!f.beforeCurrentRun) score += 60;
+    if (f.corroboratedByEvent && !item.isPassiveDiagnostic) score += 80;
+    if (!item.isPassiveDiagnostic) score += 20;
     if (item.attributedModId) score += 20;
     if (item.culpritPath !== "UnknownFrame") score += 10;
     // Slight tie-breaker favoring later (more recent) faults in run timeline.

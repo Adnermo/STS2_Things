@@ -15,7 +15,6 @@ namespace STS2_Things.Events;
 public sealed class ThingsCrowdedWard : ThingsEventModel
 {
     public const int LocalHeal = 32;
-    public const int BandageHeal = 12;
     private bool _settling;
 
     protected override void AfterCloned()
@@ -26,7 +25,7 @@ public sealed class ThingsCrowdedWard : ThingsEventModel
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new HealVar("LocalHeal", LocalHeal), new HealVar("BandageHeal", BandageHeal),
+        new HealVar("LocalHeal", LocalHeal),
         new IntVar("Combats", ThingsAnestheticChart.Duration), new IntVar("Cards", ThingsAnestheticChart.DrawPenalty),
         new LocalizedStringVar("Curse", static _ => new LocString("cards", "NORMALITY.title").GetFormattedText()),
     ];
@@ -34,14 +33,13 @@ public sealed class ThingsCrowdedWard : ThingsEventModel
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(p => !p.Creature.IsDead && p.Creature.CurrentHp <= p.Creature.MaxHp * 0.75m);
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "TREAT", "ANESTHETIZE", "BANDAGES");
+        DepthsEventDefaults.DescribeOptions(this, "TREAT", "ANESTHETIZE");
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions() =>
     [
         new EventOption(this, Treat, InitialOptionKey("TREAT"), HoverTipFactory.FromCardWithCardHoverTips<Normality>()),
         new EventOption(this, Anesthetize, InitialOptionKey("ANESTHETIZE"),
             HoverTipFactory.FromRelic(ModelDb.Relic<ThingsAnestheticChart>())),
-        new EventOption(this, TakeBandages, InitialOptionKey("BANDAGES")),
     ];
 
     private bool BeginSettlement()
@@ -68,12 +66,5 @@ public sealed class ThingsCrowdedWard : ThingsEventModel
         else existing.Extend();
         await CreatureCmd.Heal(Owner.Creature, LocalHeal);
         SetEventFinished(L10NLookup("THINGS_CROWDED_WARD.pages.ANESTHETIZED.description"));
-    }
-
-    private async Task TakeBandages()
-    {
-        if (!BeginSettlement()) return;
-        await CreatureCmd.Heal(Owner!.Creature, BandageHeal);
-        SetEventFinished(L10NLookup("THINGS_CROWDED_WARD.pages.BANDAGES.description"));
     }
 }

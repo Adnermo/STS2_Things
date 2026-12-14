@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -209,7 +210,10 @@ internal static class CharacterPotionPoolUnlockedPotionsPatches
         }
     }
 
-    [HarmonyPriority(Priority.Last)]
+    // Run BEFORE downstream pool-filter mods (Priority.Normal, e.g. Sts2CardGuard) so
+    // enabled STS2_Things class potions are appended into the unlocked pool first and
+    // can still be excluded when the player filters/bans them in another mod.
+    [HarmonyPriority(Priority.First)]
     private static void Postfix(PotionPoolModel __instance, ref IEnumerable<PotionModel> __result)
     {
         __result = CustomPotionPoolPolicy.SyncCharacterPoolModPotions(__instance, __result);
@@ -276,7 +280,7 @@ internal static class PotionAtlasFallbackPatch
 [HarmonyPatch(typeof(AtlasResourceLoader), "LoadFallback", typeof(string), typeof(string))]
 internal static class AtlasFallbackReentrancyGuardPatch
 {
-    private const int MaxDepth = 4;
+    private const int MaxDepth = 2;
 
     [ThreadStatic]
     private static int _depth;
@@ -302,5 +306,218 @@ internal static class AtlasFallbackReentrancyGuardPatch
     {
         if (__state && _depth > 0)
             _depth--;
+    }
+}
+
+/// <summary>
+/// Guards <see cref="AtlasResourceLoader._Load"/> against collaborative work-stealing recursion
+/// (e.g. Godot's <c>WorkerThreadPool::_wait_collaboratively()</c> executing queued <c>.tres</c> preloads on
+/// the same thread stack while a nested <c>ResourceLoader.Load&lt;Texture2D&gt;()</c> is in flight).
+/// When re-entered, serves already-loaded atlas sprites in O(1) without touching <see cref="ResourceLoader"/>;
+/// otherwise returns <c>7L</c> (<see cref="Error.FileNotFound"/>) so <see cref="AssetLoadingSession"/>
+/// cleanly retries on the main thread without spawning fallback/missing-texture recursion or false warnings.
+/// </summary>
+[HarmonyPatch(
+    typeof(AtlasResourceLoader),
+    nameof(AtlasResourceLoader._Load),
+    typeof(string),
+    typeof(string),
+    typeof(bool),
+    typeof(int))]
+internal static class AtlasResourceLoaderLoadReentrancyGuardPatch
+{
+    internal const int MaxLoadDepth = 1;
+
+    [ThreadStatic]
+    internal static int _loadDepth;
+
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
+    private static bool Prefix(string? path, ref Variant __result, out bool __state)
+    {
+        if (_loadDepth >= MaxLoadDepth)
+        {
+            if (!string.IsNullOrEmpty(path))
+            {
+                (string? atlasName, string? spriteName) = AtlasResourceLoader.ParsePath(path);
+                if (!string.IsNullOrEmpty(atlasName)
+                    && !string.IsNullOrEmpty(spriteName)
+                    && AtlasManager.IsAtlasLoaded(atlasName))
+                {
+                    AtlasTexture? spriteTexture = AtlasManager.GetSprite(atlasName, spriteName);
+                    if (spriteTexture != null && GodotObject.IsInstanceValid(spriteTexture))
+                    {
+                        __result = Variant.From(spriteTexture);
+                        __state = false;
+                        return false;
+                    }
+                }
+            }
+
+            __result = Variant.From(7L);
+            __state = false;
+            return false;
+        }
+
+        _loadDepth++;
+        __state = true;
+        return true;
+    }
+
+    [HarmonyFinalizer]
+    private static void Finalizer(bool __state)
+    {
+        if (__state && _loadDepth > 0)
+            _loadDepth--;
+    }
+}
+
+/// <summary>
+/// Caches valid fallback placeholder textures returned by <see cref="AtlasResourceLoader.GetMissingTexture"/>
+/// per atlas name and blocks recursive re-entry into <see cref="AtlasResourceLoader.GetMissingTexture"/> so
+/// missing-sprite handling never triggers nested <c>ResourceLoader.Load&lt;Texture2D&gt;()</c> loops.
+/// </summary>
+[HarmonyPatch(typeof(AtlasResourceLoader), "GetMissingTexture", typeof(string))]
+internal static class AtlasMissingTextureCacheAndGuardPatch
+{
+    private static readonly ConcurrentDictionary<string, Texture2D> CachedMissingTextures =
+        new(StringComparer.Ordinal);
+
+    [ThreadStatic]
+    internal static int _missingDepth;
+
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
+    private static bool Prefix(string? atlasName, ref Variant __result, out bool __state)
+    {
+        string key = atlasName ?? string.Empty;
+        if (CachedMissingTextures.TryGetValue(key, out Texture2D? cached))
+        {
+            if (cached != null && GodotObject.IsInstanceValid(cached))
+            {
+                __result = Variant.From(cached);
+                __state = false;
+                return false;
+            }
+
+            CachedMissingTextures.TryRemove(key, out _);
+        }
+
+        if (_missingDepth >= 1
+            || AtlasResourceLoaderLoadReentrancyGuardPatch._loadDepth > AtlasResourceLoaderLoadReentrancyGuardPatch.MaxLoadDepth)
+        {
+            __result = Variant.From(7L);
+            __state = false;
+            return false;
+        }
+
+        _missingDepth++;
+        __state = true;
+        return true;
+    }
+
+    [HarmonyPostfix]
+    private static void Postfix(string? atlasName, ref Variant __result, bool __state)
+    {
+        if (!__state)
+            return;
+
+        if (__result.VariantType == Variant.Type.Object
+            && __result.AsGodotObject() is Texture2D tex
+            && GodotObject.IsInstanceValid(tex))
+        {
+            CachedMissingTextures[atlasName ?? string.Empty] = tex;
+        }
+    }
+
+    [HarmonyFinalizer]
+    private static void Finalizer(bool __state)
+    {
+        if (__state && _missingDepth > 0)
+            _missingDepth--;
+    }
+}
+
+/// <summary>
+/// Protects small shared <c>STS2_Things</c> icon/portrait <see cref="CompressedTexture2D"/> assets from being
+/// disposed by <see cref="AssetCache.UnloadAssets"/> and <see cref="AssetCache.UnloadMissedCacheAssets"/>.
+/// Vanilla <see cref="AssetCache"/> only exempts <see cref="AtlasTexture"/> instances, whereas standalone mod
+/// card portraits, relic/potion/power/enchantment icons are shared <see cref="CompressedTexture2D"/> handles
+/// reused across rooms; disposing them when leaving an event or encounter triggers
+/// <see cref="ObjectDisposedException"/> in subsequent <c>NCard.UpdateVisuals</c> / icon renders.
+/// Large room-scoped art (combat backgrounds, 3440x1616 event illustrations, Spine monster atlases, audio,
+/// scenes) is intentionally excluded and continues to unload normally.
+/// </summary>
+[HarmonyPatch]
+internal static class ThingsAssetCacheIconProtectionPatch
+{
+    private static readonly FieldInfo? MissedCacheAssetsField =
+        AccessTools.Field(typeof(AssetCache), "_missedCacheAssets");
+
+    private static readonly string[] ProtectedSharedIconPrefixes =
+    [
+        "res://images/packed/card_portraits/",
+        "res://images/cards/",
+        "res://images/relics/",
+        "res://images/potions/",
+        "res://images/powers/",
+        "res://images/enchantments/",
+        "res://images/atlases/relic_outline_atlas.sprites/",
+        "res://images/atlases/potion_outline_atlas.sprites/",
+        "res://images/atlases/power_atlas.sprites/",
+        "res://images/atlases/card_atlas.sprites/",
+        "res://images/atlases/relic_atlas.sprites/",
+        "res://images/atlases/potion_atlas.sprites/",
+    ];
+
+    internal static bool IsProtectedSharedIconPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path)
+            || !path.StartsWith("res://images/", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        int lastSlash = path.LastIndexOf('/');
+        if (lastSlash < 0 || lastSlash + 1 >= path.Length)
+            return false;
+
+        if (!path.AsSpan(lastSlash + 1).StartsWith("things_", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        foreach (string prefix in ProtectedSharedIconPrefixes)
+        {
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<string> FilterUnloadPaths(IEnumerable<string> source)
+    {
+        foreach (string path in source)
+        {
+            if (!IsProtectedSharedIconPath(path))
+                yield return path;
+        }
+    }
+
+    [HarmonyPatch(typeof(AssetCache), nameof(AssetCache.UnloadAssets), typeof(IEnumerable<string>))]
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
+    private static void BeforeUnloadAssets(ref IEnumerable<string> assetsToUnloadSet)
+    {
+        if (assetsToUnloadSet is not null)
+            assetsToUnloadSet = FilterUnloadPaths(assetsToUnloadSet);
+    }
+
+    [HarmonyPatch(typeof(AssetCache), nameof(AssetCache.UnloadMissedCacheAssets))]
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
+    private static void BeforeUnloadMissedCacheAssets(AssetCache __instance)
+    {
+        if (MissedCacheAssetsField?.GetValue(__instance) is HashSet<string> missed && missed.Count > 0)
+            missed.RemoveWhere(static path => IsProtectedSharedIconPath(path));
     }
 }

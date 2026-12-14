@@ -21,7 +21,6 @@ namespace STS2_Things.Events;
 /// Depths (Act 2) loan-shark ledger event ("墙缝账房 / The Wall-Crack Ledger").
 /// - Sign the Ledger: gain 220 Gold + 1 random Relic, add 1 Debt curse.
 /// - Pawn Relic: lose 1 randomly named tradable Rare or Uncommon Relic -> heal 25% Max HP + gain 1 random Common Relic.
-/// - Shove It Back: shove the ledger back and leave cleanly with no damage.
 /// </summary>
 public sealed class ThingsWallCrackLedger : ThingsEventModel
 {
@@ -59,7 +58,7 @@ public sealed class ThingsWallCrackLedger : ThingsEventModel
         runState.Players.Any(player => !player.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "SIGN_LOAN", "PAWN_RELIC", "SHOVE_BACK");
+        DepthsEventDefaults.DescribeOptions(this, "SIGN_LOAN", "PAWN_RELIC");
 
     private static bool IsPawnableRelic(RelicModel relic) =>
         relic.IsTradable && (relic.Rarity == RelicRarity.Rare || relic.Rarity == RelicRarity.Uncommon);
@@ -106,12 +105,7 @@ public sealed class ThingsWallCrackLedger : ThingsEventModel
                 .ThatHasDynamicTitle()
             : new EventOption(this, null, InitialOptionKey("PAWN_LOCKED"));
 
-        EventOption shoveOption = new(
-            this,
-            ShoveBackAsync,
-            InitialOptionKey("SHOVE_BACK"));
-
-        return [loanOption, pawnOption, shoveOption];
+        return [loanOption, pawnOption];
     }
 
     private bool BeginSettlement()
@@ -163,15 +157,6 @@ public sealed class ThingsWallCrackLedger : ThingsEventModel
             await PlayerCmd.GainGold(CommonRelicFallbackGold, player);
 
         Finish("PAWN_RELIC.description");
-    }
-
-    private Task ShoveBackAsync()
-    {
-        if (!BeginSettlement())
-            return Task.CompletedTask;
-
-        Finish("SHOVE_BACK.description");
-        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

@@ -22,7 +22,7 @@ namespace STS2_Things.Events;
 /// </summary>
 public sealed class ThingsChronometerRig : ThingsEventModel
 {
-    public const int GearGoldCost = 75;
+    public const int GearGoldCost = 150;
     public const int PinMaxHpLoss = 7;
     public const int OilFallbackGold = 35;
 
@@ -63,7 +63,7 @@ public sealed class ThingsChronometerRig : ThingsEventModel
     protected override Task BeforeEventStarted(bool isPreFinished)
     {
         if (!isPreFinished && Owner != null)
-            _oilPotion ??= PotionFactory.CreateRandomPotionOutOfCombat(EventOwner, Rng);
+            _oilPotion ??= ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(EventOwner, Rng);
         return Task.CompletedTask;
     }
 

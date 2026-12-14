@@ -21,12 +21,11 @@ namespace STS2_Things.Events;
 /// <summary>
 /// Depths event balancing deck weight vs speed: apply Weighted (+1 cost, 2x damage/block)
 /// by downgrading 1 chosen Upgraded card (or taking Clumsy if none), Slumbering Essence for 5 Max HP,
-/// or upgrade a random basic/common card (fallback +8 HP heal).
+/// or upgrade a random basic/common card.
 /// </summary>
 public sealed class ThingsCrookedCounterweight : ThingsEventModel
 {
     public const int WatchMaxHpLoss = 5;
-    public const int ShimFallbackHeal = 8;
 
     private bool _settling;
 
@@ -39,7 +38,6 @@ public sealed class ThingsCrookedCounterweight : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new MaxHpVar(WatchMaxHpLoss),
-        new HealVar("FallbackHeal", ShimFallbackHeal),
         new LocalizedStringVar("Curse", static _ => new LocString("cards", "CLUMSY.title").GetFormattedText()),
     ];
 
@@ -112,12 +110,20 @@ public sealed class ThingsCrookedCounterweight : ThingsEventModel
                 .ThatDecreasesMaxHp(WatchMaxHpLoss),
         };
 
+        bool canWatchOption = !lowMaxHp && canWatch;
         bool hasShimCard = GetShimCandidates(EventOwner).Count > 0;
         EventOption shimOption = hasShimCard
             ? new EventOption(this, ShimUpgrade, InitialOptionKey("SHIM_UPGRADE"))
-            : new EventOption(this, ShimHeal, InitialOptionKey("SHIM_HEAL"));
+            : new EventOption(this, null, InitialOptionKey("SHIM_NO_CARD"));
 
-        return [weightOption, watchOption, shimOption];
+        List<EventOption> options = [weightOption, watchOption, shimOption];
+        // Zero-softlock fallback only when all three options are locked.
+        if (!canWeight && !canWatchOption && !hasShimCard)
+        {
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        }
+
+        return options;
     }
 
     private bool BeginSettlement()
@@ -278,12 +284,12 @@ public sealed class ThingsCrookedCounterweight : ThingsEventModel
         return Task.CompletedTask;
     }
 
-    private async Task ShimHeal()
+    private Task Leave()
     {
         if (!BeginSettlement())
-            return;
-        await CreatureCmd.Heal(EventOwner.Creature, ShimFallbackHeal);
-        Finish("SHIM_HEAL.description");
+            return Task.CompletedTask;
+        Finish("LEAVE.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

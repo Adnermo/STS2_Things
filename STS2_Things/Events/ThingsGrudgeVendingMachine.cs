@@ -17,15 +17,14 @@ using STS2_Things.Core.Models;
 namespace STS2_Things.Events;
 
 /// <summary>
-/// Depths event featuring a spiteful vending cabinet: buy 1 of 3 shown potions,
+/// Depths event featuring a spiteful vending cabinet: buy 1 of 3 shown potions, or
 /// escalate up to 3 kicks (free +40G bait -> confiscate 1 random Potion or Debt for Common Relic
-/// -> Shame + lose 50% current Gold for Rare Relic), or take jammed loose change from the return slot.
+/// -> Shame + lose 50% current Gold for Rare Relic).
 /// </summary>
 public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
 {
     public const int CoinCost = 40;
     public const int Kick1Gold = 40;
-    public const int ReturnSlotGold = 18;
 
     private PotionModel[]? _vendingPotions;
     private bool _previousPotionPermission;
@@ -46,7 +45,6 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
         new GoldVar(CoinCost),
         new GoldVar("Kick1Gold", Kick1Gold),
         new GoldVar("Kick3GoldLoss", 0),
-        new GoldVar("ReturnGold", ReturnSlotGold),
         new LocalizedStringVar("DebtCurse", static _ => new LocString("cards", "DEBT.title").GetFormattedText()),
         new LocalizedStringVar("Curse", static _ => new LocString("cards", "SHAME.title").GetFormattedText()),
     ];
@@ -55,7 +53,7 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
         runState.Players.Any(player => !player.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "INSERT_COIN", "KICK_ONCE", "COIN_RETURN");
+        DepthsEventDefaults.DescribeOptions(this, "INSERT_COIN", "KICK_ONCE");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState).Concat(ThingsSfx.GrudgeVendingMachineAssetPaths).Distinct();
@@ -117,7 +115,6 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
         [
             coinOption,
             new EventOption(this, KickOnce, InitialOptionKey("KICK_ONCE")),
-            new EventOption(this, TakeReturnCoin, InitialOptionKey("COIN_RETURN")),
         ];
     }
 
@@ -301,15 +298,6 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
             Finish(pageSuffix);
         }
         return Task.CompletedTask;
-    }
-
-    private async Task TakeReturnCoin()
-    {
-        if (!BeginSettlement())
-            return;
-        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.EventVendingDispense);
-        await PlayerCmd.GainGold(ReturnSlotGold, EventOwner);
-        Finish("COIN_RETURN.description");
     }
 
     private async Task ObtainRelic(RelicRarity rarity)

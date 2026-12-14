@@ -1,0 +1,474 @@
+snapping_jaxtree.png
+size: 4096,2048
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+giant_vine
+  rotate: false
+  xy: 2, 2
+  size: 531, 722
+  orig: 531, 722
+  offset: 0, 0
+  index: -1
+vine_sap_glow
+  rotate: false
+  xy: 537, 2
+  size: 514, 700
+  orig: 514, 700
+  offset: 0, 0
+  index: -1
+trunk_body
+  rotate: false
+  xy: 1055, 2
+  size: 1092, 520
+  orig: 1092, 520
+  offset: 0, 0
+  index: -1
+trunk_absorb_glow
+  rotate: false
+  xy: 2151, 2
+  size: 277, 380
+  orig: 277, 380
+  offset: 0, 0
+  index: -1
+juice_absorb_wisps
+  rotate: false
+  xy: 2432, 2
+  size: 357, 374
+  orig: 357, 374
+  offset: 0, 0
+  index: -1
+ss_f0
+  rotate: false
+  xy: 2793, 2
+  size: 596, 354
+  orig: 596, 354
+  offset: 0, 0
+  index: -1
+ss_f1
+  rotate: false
+  xy: 3393, 2
+  size: 595, 354
+  orig: 595, 354
+  offset: 0, 0
+  index: -1
+ss_f5
+  rotate: false
+  xy: 2, 728
+  size: 596, 354
+  orig: 596, 354
+  offset: 0, 0
+  index: -1
+ss_f2
+  rotate: false
+  xy: 602, 728
+  size: 595, 353
+  orig: 595, 353
+  offset: 0, 0
+  index: -1
+ss_f3
+  rotate: false
+  xy: 1201, 728
+  size: 595, 353
+  orig: 595, 353
+  offset: 0, 0
+  index: -1
+ss_f4
+  rotate: false
+  xy: 1800, 728
+  size: 596, 353
+  orig: 596, 353
+  offset: 0, 0
+  index: -1
+hang_vine_3
+  rotate: false
+  xy: 2400, 728
+  size: 51, 322
+  orig: 51, 322
+  offset: 0, 0
+  index: -1
+jb_f5
+  rotate: false
+  xy: 2455, 728
+  size: 328, 321
+  orig: 328, 321
+  offset: 0, 0
+  index: -1
+canopy_crown
+  rotate: false
+  xy: 2787, 728
+  size: 1117, 316
+  orig: 1117, 316
+  offset: 0, 0
+  index: -1
+trunk_veins_glow
+  rotate: false
+  xy: 2, 1086
+  size: 333, 308
+  orig: 333, 308
+  offset: 0, 0
+  index: -1
+emerge_vine_3
+  rotate: false
+  xy: 339, 1086
+  size: 56, 297
+  orig: 56, 297
+  offset: 0, 0
+  index: -1
+emerge_sap_3
+  rotate: false
+  xy: 399, 1086
+  size: 56, 296
+  orig: 56, 296
+  offset: 0, 0
+  index: -1
+jb_f2
+  rotate: false
+  xy: 459, 1086
+  size: 256, 294
+  orig: 256, 294
+  offset: 0, 0
+  index: -1
+jb_f3
+  rotate: false
+  xy: 719, 1086
+  size: 285, 288
+  orig: 285, 288
+  offset: 0, 0
+  index: -1
+jb_f4
+  rotate: false
+  xy: 1008, 1086
+  size: 296, 286
+  orig: 296, 286
+  offset: 0, 0
+  index: -1
+hang_vine_2
+  rotate: false
+  xy: 1308, 1086
+  size: 58, 263
+  orig: 58, 263
+  offset: 0, 0
+  index: -1
+jb_f1
+  rotate: false
+  xy: 1370, 1086
+  size: 222, 251
+  orig: 222, 251
+  offset: 0, 0
+  index: -1
+hang_vine_4
+  rotate: false
+  xy: 1596, 1086
+  size: 85, 243
+  orig: 85, 243
+  offset: 0, 0
+  index: -1
+emerge_vine_1
+  rotate: false
+  xy: 1685, 1086
+  size: 53, 240
+  orig: 53, 240
+  offset: 0, 0
+  index: -1
+emerge_sap_1
+  rotate: false
+  xy: 1742, 1086
+  size: 51, 238
+  orig: 51, 238
+  offset: 0, 0
+  index: -1
+juice_spray_left
+  rotate: false
+  xy: 1797, 1086
+  size: 201, 236
+  orig: 201, 236
+  offset: 0, 0
+  index: -1
+juice_spray_up
+  rotate: false
+  xy: 2002, 1086
+  size: 176, 231
+  orig: 176, 231
+  offset: 0, 0
+  index: -1
+juice_spray_down
+  rotate: false
+  xy: 2182, 1086
+  size: 149, 231
+  orig: 149, 231
+  offset: 0, 0
+  index: -1
+emerge_vine_2
+  rotate: false
+  xy: 2335, 1086
+  size: 45, 225
+  orig: 45, 225
+  offset: 0, 0
+  index: -1
+bloom_mist
+  rotate: false
+  xy: 2384, 1086
+  size: 501, 224
+  orig: 501, 224
+  offset: 0, 0
+  index: -1
+emerge_sap_2
+  rotate: false
+  xy: 2889, 1086
+  size: 44, 223
+  orig: 44, 223
+  offset: 0, 0
+  index: -1
+vine_fruit_bundle
+  rotate: false
+  xy: 2937, 1086
+  size: 202, 215
+  orig: 202, 215
+  offset: 0, 0
+  index: -1
+hang_vine_5
+  rotate: false
+  xy: 3143, 1086
+  size: 69, 213
+  orig: 69, 213
+  offset: 0, 0
+  index: -1
+juice_splatter_trunk
+  rotate: false
+  xy: 3216, 1086
+  size: 168, 208
+  orig: 168, 208
+  offset: 0, 0
+  index: -1
+slam_debris
+  rotate: false
+  xy: 3388, 1086
+  size: 451, 199
+  orig: 451, 199
+  offset: 0, 0
+  index: -1
+emerge_vine_4
+  rotate: false
+  xy: 3843, 1086
+  size: 29, 196
+  orig: 29, 196
+  offset: 0, 0
+  index: -1
+emerge_sap_4
+  rotate: false
+  xy: 3876, 1086
+  size: 28, 196
+  orig: 28, 196
+  offset: 0, 0
+  index: -1
+jb_f0
+  rotate: false
+  xy: 3908, 1086
+  size: 147, 187
+  orig: 147, 187
+  offset: 0, 0
+  index: -1
+hang_vine_1
+  rotate: false
+  xy: 2, 1398
+  size: 49, 166
+  orig: 49, 166
+  offset: 0, 0
+  index: -1
+trunk_vine_collar
+  rotate: false
+  xy: 55, 1398
+  size: 401, 161
+  orig: 401, 161
+  offset: 0, 0
+  index: -1
+emerge_debris
+  rotate: false
+  xy: 460, 1398
+  size: 167, 161
+  orig: 167, 161
+  offset: 0, 0
+  index: -1
+entry_debris
+  rotate: false
+  xy: 631, 1398
+  size: 98, 133
+  orig: 98, 133
+  offset: 0, 0
+  index: -1
+slam_shockwave
+  rotate: false
+  xy: 733, 1398
+  size: 619, 125
+  orig: 619, 125
+  offset: 0, 0
+  index: -1
+fruit_4_wilt
+  rotate: false
+  xy: 1356, 1398
+  size: 84, 116
+  orig: 84, 116
+  offset: 0, 0
+  index: -1
+fruit_4
+  rotate: false
+  xy: 1444, 1398
+  size: 93, 112
+  orig: 93, 112
+  offset: 0, 0
+  index: -1
+fruit_4_dry
+  rotate: false
+  xy: 1541, 1398
+  size: 65, 112
+  orig: 65, 112
+  offset: 0, 0
+  index: -1
+fruit_2_wilt
+  rotate: false
+  xy: 1610, 1398
+  size: 85, 111
+  orig: 85, 111
+  offset: 0, 0
+  index: -1
+fruit_2
+  rotate: false
+  xy: 1699, 1398
+  size: 98, 108
+  orig: 98, 108
+  offset: 0, 0
+  index: -1
+fruit_2_dry
+  rotate: false
+  xy: 1801, 1398
+  size: 65, 108
+  orig: 65, 108
+  offset: 0, 0
+  index: -1
+fruit_3_wilt
+  rotate: false
+  xy: 1870, 1398
+  size: 79, 105
+  orig: 79, 105
+  offset: 0, 0
+  index: -1
+fruit_1_wilt
+  rotate: false
+  xy: 1953, 1398
+  size: 75, 105
+  orig: 75, 105
+  offset: 0, 0
+  index: -1
+fruit_3
+  rotate: false
+  xy: 2032, 1398
+  size: 96, 103
+  orig: 96, 103
+  offset: 0, 0
+  index: -1
+fruit_1
+  rotate: false
+  xy: 2132, 1398
+  size: 91, 103
+  orig: 91, 103
+  offset: 0, 0
+  index: -1
+fruit_3_dry
+  rotate: false
+  xy: 2227, 1398
+  size: 60, 102
+  orig: 60, 102
+  offset: 0, 0
+  index: -1
+fruit_1_dry
+  rotate: false
+  xy: 2291, 1398
+  size: 50, 102
+  orig: 50, 102
+  offset: 0, 0
+  index: -1
+fruit_4_glow
+  rotate: false
+  xy: 2345, 1398
+  size: 76, 83
+  orig: 76, 83
+  offset: 0, 0
+  index: -1
+root_shadow
+  rotate: false
+  xy: 2425, 1398
+  size: 1098, 80
+  orig: 1098, 80
+  offset: 0, 0
+  index: -1
+fruit_2_glow
+  rotate: false
+  xy: 3527, 1398
+  size: 90, 78
+  orig: 90, 78
+  offset: 0, 0
+  index: -1
+fruit_3_glow
+  rotate: false
+  xy: 3621, 1398
+  size: 86, 75
+  orig: 86, 75
+  offset: 0, 0
+  index: -1
+entry_crater_back
+  rotate: false
+  xy: 3711, 1398
+  size: 152, 72
+  orig: 152, 72
+  offset: 0, 0
+  index: -1
+fruit_1_glow
+  rotate: false
+  xy: 3867, 1398
+  size: 82, 70
+  orig: 82, 70
+  offset: 0, 0
+  index: -1
+emerge_slit_back_b
+  rotate: false
+  xy: 2, 1568
+  size: 160, 50
+  orig: 160, 50
+  offset: 0, 0
+  index: -1
+emerge_slit_front_b
+  rotate: false
+  xy: 166, 1568
+  size: 157, 45
+  orig: 157, 45
+  offset: 0, 0
+  index: -1
+entry_crater_front
+  rotate: false
+  xy: 327, 1568
+  size: 149, 44
+  orig: 149, 44
+  offset: 0, 0
+  index: -1
+burrow_trail
+  rotate: false
+  xy: 480, 1568
+  size: 216, 39
+  orig: 216, 39
+  offset: 0, 0
+  index: -1
+emerge_slit_back_f
+  rotate: false
+  xy: 700, 1568
+  size: 160, 34
+  orig: 160, 34
+  offset: 0, 0
+  index: -1
+emerge_slit_front_f
+  rotate: false
+  xy: 864, 1568
+  size: 157, 31
+  orig: 157, 31
+  offset: 0, 0
+  index: -1

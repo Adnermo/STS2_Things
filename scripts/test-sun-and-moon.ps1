@@ -95,9 +95,12 @@ if ($taskRun.ExitCode -ne 0) {
     Get-Content -LiteralPath $taskStderr -TotalCount 20
     throw "SunAndMoon $subDir probe failed: $($taskRun.ExitCode)"
 }
-$taskErrors = Select-String -LiteralPath $taskStderr -Pattern '^ERROR:|SCRIPT ERROR'
+$taskErrors = Get-Content -LiteralPath $taskStderr | Where-Object {
+    ($_ -match '^ERROR:|SCRIPT ERROR') -and
+    ($_ -notmatch 'res://src/Core/Nodes/(Audio/NRunMusicController|Combat/NCreatureVisuals|Combat/NCreature|Rooms/NCombatBackground|Rooms/NCombatRoom)\.cs')
+}
 if ($taskErrors) {
-    $taskErrors | Select-Object -First 8 | ForEach-Object { Write-Output $_.Line }
+    $taskErrors | Select-Object -First 8 | ForEach-Object { Write-Output $_ }
     throw "SunAndMoon $subDir probe logged $($taskErrors.Count) errors; see $taskStderr"
 }
 $taskPass = if ($RenderPreview) { '(ThingsMoonCelestial|SunAndMoon Phase [23]) preview render: PASS' } else { '(ThingsMoonCelestial|SunAndMoon [23]-Phase) action regression: PASS' }

@@ -685,17 +685,16 @@ public partial class ExporterNode : Node
                     ?.Invoke(m, [pageIdx]);
             };
 
-            // 10 dedicated per-form state machines (identical to in-game Bestiary pagination & live combat)
+            // 9 dedicated per-form state machines (identical to in-game Bestiary pagination & live combat)
             list.Add(new VariantSpec("form0_starry_open", "01 · 开篇粉刷（星夜）", "01 · Opening (Starry)", true, Configure: PreviewPage(0), Accent: "#f5c842"));
             list.Add(new VariantSpec("form1_starry", "02 · 星夜之兽（重访）", "02 · Starry Night (Revisit)", true, Configure: PreviewPage(1), Accent: "#eab308"));
             list.Add(new VariantSpec("form2_collage", "03 · 拼贴之兽", "03 · Collage", true, Configure: PreviewPage(2), Accent: "#fb7185"));
             list.Add(new VariantSpec("form3_picasso", "04 · 立体之兽", "04 · Cubism", true, Configure: PreviewPage(3), Accent: "#a78bfa"));
             list.Add(new VariantSpec("form4_inkwash", "05 · 水墨之兽", "05 · Ink Wash", true, Configure: PreviewPage(4), Accent: "#94a3b8"));
-            list.Add(new VariantSpec("form5_aero", "06 · 千禧之兽（首至）", "06 · Aero (First Visit)", true, Configure: PreviewPage(5), Accent: "#38bdf8"));
-            list.Add(new VariantSpec("form5_aero_purity", "07 · 千禧之兽（含纯净）", "07 · Aero (+Purity)", true, Configure: PreviewPage(6), Accent: "#06b6d4"));
-            list.Add(new VariantSpec("form6_maximalist", "08 · 极繁之兽", "08 · Maximalism", true, Configure: PreviewPage(7), Accent: "#f59e0b"));
-            list.Add(new VariantSpec("form7_ascii", "09 · 字符之兽", "09 · ASCII", true, Configure: PreviewPage(8), Accent: "#34d399"));
-            list.Add(new VariantSpec("form8_realism", "10 · 现实之兽", "10 · Realism", true, Configure: PreviewPage(9), Accent: "#ef4444"));
+            list.Add(new VariantSpec("form5_aero", "06 · 千禧之兽（整场一次）", "06 · Aero (Once/Combat)", true, Configure: PreviewPage(5), Accent: "#38bdf8"));
+            list.Add(new VariantSpec("form6_maximalist", "07 · 极繁之兽", "07 · Maximalism", true, Configure: PreviewPage(6), Accent: "#f59e0b"));
+            list.Add(new VariantSpec("form7_ascii", "08 · 字符之兽", "08 · ASCII", true, Configure: PreviewPage(7), Accent: "#34d399"));
+            list.Add(new VariantSpec("form8_realism", "09 · 现实之兽", "09 · Realism", true, Configure: PreviewPage(8), Accent: "#ef4444"));
             list.Add(new VariantSpec("overview_all", "9 行总览合图（备选）", "9-Row Overview (Fallback)", true, IsOverview: true));
             return list;
         }

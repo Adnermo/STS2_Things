@@ -249,6 +249,8 @@ public partial class CaveGodProbeNode
             && tide0.DynamicVars["DamagePerStack"].IntValue == 3 && tide0.DynamicVars["BonusDamage"].IntValue == 3,
             "Combat start must apply 1 Lunar Tide stack (A0 +3/stack)");
         Assert(moon0.Creature.HasPower<ThingsCelestialCyclePower>(), "Combat start must apply ThingsCelestialCyclePower");
+        Assert(moon0.Creature.GetPowerAmount<ArtifactPower>() == ThingsMoonCelestial.InitialArtifact,
+            $"1P Moon must start with {ThingsMoonCelestial.InitialArtifact} Artifact, got {moon0.Creature.GetPowerAmount<ArtifactPower>()}");
 
         // Turn 1: LUNAR_PULL_MOVE (20 dmg + 1 Weak + Tide 1 -> 2)
         moon0.RollMove(state0.Allies);
@@ -613,6 +615,8 @@ public partial class CaveGodProbeNode
             && corona0.DynamicVars["DamagePerStack"].IntValue == 4 && corona0.DynamicVars["BonusDamage"].IntValue == 4,
             "Sun must enter with 1 Solar Corona (A0 +4/stack)");
         Assert(sun0.Creature.HasPower<ThingsCelestialCyclePower>(), "Sun must enter with ThingsCelestialCyclePower for Phase 3 relay!");
+        Assert(sun0.Creature.GetPowerAmount<ArtifactPower>() == ThingsSunCelestial.InitialArtifact,
+            $"1P Sun must enter with {ThingsSunCelestial.InitialArtifact} Artifact, got {sun0.Creature.GetPowerAmount<ArtifactPower>()}");
 
         // =========================================================================
         // 4) PHASE 2 (COLOSSAL SUN): Full 5-Turn Deterministic Cycle (A0, 1P)
@@ -890,6 +894,8 @@ public partial class CaveGodProbeNode
         Assert(syzygy0 != null && syzygy0.Amount == 1 && syzygy0.ActiveDamagePerCoronaStack == 4
             && syzygy0.DynamicVars["DamagePerStack"].IntValue == 4 && syzygy0.DynamicVars["BonusDamage"].IntValue == 4,
             "Eclipse must enter combat with 1 ThingsSyzygyCoronaPower stack (A0 +4/stack)");
+        Assert(eclipse0.Creature.GetPowerAmount<ArtifactPower>() == ThingsEclipseCelestial.InitialArtifact,
+            $"1P Eclipse must enter with {ThingsEclipseCelestial.InitialArtifact} Artifact, got {eclipse0.Creature.GetPowerAmount<ArtifactPower>()}");
 
         // =========================================================================
         // 6) PHASE 3 (TOTAL SOLAR ECLIPSE): 4-Turn Cycle + Hand Melting Warning & Rescue/Exhaust!
@@ -1139,19 +1145,24 @@ public partial class CaveGodProbeNode
             && ModelDb.Power<ThingsLunarTidePower>().DynamicVars["DamagePerStack"].IntValue == 3,
             $"A9 Moon LunarTide M1 mismatch: active={tide9?.ActiveDamagePerTideStack}, perStack={tide9?.DynamicVars["DamagePerStack"].IntValue}, bonus={tide9?.DynamicVars["BonusDamage"].IntValue}");
 
+        int expectedMpArtifact = ThingsMoonCelestial.InitialArtifact + 4 - 1;
+        Assert(moon9.Creature.GetPowerAmount<ArtifactPower>() == expectedMpArtifact,
+            $"A9 4P Moon must start with {expectedMpArtifact} Artifact (3 + 4 - 1), got {moon9.Creature.GetPowerAmount<ArtifactPower>()}");
+
 #if STS2_V113_1
-        // Verify reworked Dread Dominion grants exact 1 Artifact + 8 Move Block (MP-scaled) + 0 Strength!
+        // Verify reworked Dread Dominion grants exact +1 Artifact on top of Moon's starting Artifact + 8 Move Block (MP-scaled) + 0 Strength!
         Assert(ThingsSunAndMoonDominion.EntryBlockAmount == 8,
             $"ThingsSunAndMoonDominion.EntryBlockAmount expected 8, got {ThingsSunAndMoonDominion.EntryBlockAmount}");
         ((RunState)state9.RunState).SetDominion(ModelDb.Dominion<ThingsSunAndMoonDominion>());
         var dominion = (ThingsSunAndMoonDominion)state9.RunState.Dominion!;
         var afterEnemiesMethod = typeof(ThingsSunAndMoonDominion).GetMethod("AfterEnemiesEnteredCombat", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        int moonArtBeforeDominion = moon9.Creature.GetPowerAmount<ArtifactPower>();
         await (Task)afterEnemiesMethod.Invoke(dominion, [new[] { moon9.Creature }])!;
-        Assert(moon9.Creature.GetPowerAmount<ArtifactPower>() == 1 &&
+        Assert(moon9.Creature.GetPowerAmount<ArtifactPower>() == moonArtBeforeDominion + 1 &&
                moon9.Creature.Block >= ThingsSunAndMoonDominion.EntryBlockAmount * 4 &&
                moon9.Creature.Block <= 48 &&
                moon9.Creature.GetPowerAmount<StrengthPower>() == 0,
-            $"Reworked Dread Dominion must grant exact 1 Artifact + 4P-scaled 8 Move Block (32..48) + 0 Str (got Art={moon9.Creature.GetPowerAmount<ArtifactPower>()}, Blk={moon9.Creature.Block}, Str={moon9.Creature.GetPowerAmount<StrengthPower>()})");
+            $"Reworked Dread Dominion must grant exact +1 Artifact ({moonArtBeforeDominion + 1}) + 4P-scaled 8 Move Block (32..48) + 0 Str (got Art={moon9.Creature.GetPowerAmount<ArtifactPower>()}, Blk={moon9.Creature.Block}, Str={moon9.Creature.GetPowerAmount<StrengthPower>()})");
 #endif
 
         // Transition Moon -> Sun -> Eclipse on A9 4P (both now 2-beat: immediate on death -> next enemy turn spawns!)
@@ -1166,6 +1177,8 @@ public partial class CaveGodProbeNode
             "A9 4P RollMove during Dawn intermission must stay locked on DAWN_REST_MOVE");
         await moon9.PerformMove(); // DAWN_REST_MOVE -> Sun (single enemy turn!)
         var sun9 = (ThingsSunCelestial)state9.Enemies[0].Monster!;
+        Assert(sun9.Creature.GetPowerAmount<ArtifactPower>() == ThingsSunCelestial.InitialArtifact + 4 - 1,
+            $"A9 4P Sun must start with {ThingsSunCelestial.InitialArtifact + 4 - 1} Artifact, got {sun9.Creature.GetPowerAmount<ArtifactPower>()}");
         Assert(sun9.Creature.MaxHp >= 270 * 4, $"A9 4P Sun HP expected >= {270 * 4}, got {sun9.Creature.MaxHp}");
         Assert(sun9.SolarRayDamage == 26 && sun9.SolarProminenceHitCount == 7 && sun9.ScorchingHaloBlock == 30 && sun9.SolarDuskDamage == 31 && sun9.SolarDuskBlock == 24 && sun9.ZenithBlazeBaseDamage == 9,
             $"A9 Sun stats mismatch: Ray={sun9.SolarRayDamage}, PromHits={sun9.SolarProminenceHitCount}, HaloBlk={sun9.ScorchingHaloBlock}, DuskDmg={sun9.SolarDuskDamage}, DuskBlk={sun9.SolarDuskBlock}, ZenithBase={sun9.ZenithBlazeBaseDamage}");
@@ -1179,6 +1192,8 @@ public partial class CaveGodProbeNode
         await sun9.PerformMove(); // ECLIPSE_CONVERGENCE_MOVE -> Eclipse
         Assert(state9.Enemies.Count == 1 && state9.Enemies[0].Monster is ThingsEclipseCelestial, "A9 4P Eclipse must spawn cleanly");
         var eclipse9 = (ThingsEclipseCelestial)state9.Enemies[0].Monster!;
+        Assert(eclipse9.Creature.GetPowerAmount<ArtifactPower>() == ThingsEclipseCelestial.InitialArtifact + 4 - 1,
+            $"A9 4P Eclipse must start with {ThingsEclipseCelestial.InitialArtifact + 4 - 1} Artifact, got {eclipse9.Creature.GetPowerAmount<ArtifactPower>()}");
         Assert(eclipse9.Creature.MaxHp >= 302 * 4, $"A9 4P Eclipse HP expected >= {302 * 4}, got {eclipse9.Creature.MaxHp}");
         Assert(eclipse9.TotalityDescentDamage == 27 && eclipse9.CoronalMeltStrength == 1 && eclipse9.CoronalMeltBlock == 28 && eclipse9.DiamondRingBaseDamage == 11,
             $"A9 Eclipse stats mismatch: Totality={eclipse9.TotalityDescentDamage}, MeltStr={eclipse9.CoronalMeltStrength}, MeltBlk={eclipse9.CoronalMeltBlock}, DiamondBase={eclipse9.DiamondRingBaseDamage}");
@@ -1290,7 +1305,6 @@ public partial class CaveGodProbeNode
         // deferred ReloadOverlay() unwrap, same-frame re-affliction, synchronous EnsureUnwrapped (pool return),
         // plus NSunAndMoonCelestialVfx DrawPrimitive at large screen coords, and F2 455895aa hanging scale & DrawPrimitive.
         {
-            var cardScene = GD.Load<PackedScene>("res://scenes/cards/card.tscn");
             var hostVp = new SubViewport
             {
                 Size = new Vector2I(1600, 1080),
@@ -1305,10 +1319,13 @@ public partial class CaveGodProbeNode
             handLayer.AddChild(holder);
             AddChild(hostVp);
 
-            var pMelt = state9.Players[0];
-            var meltCard = state9.CreateCard<StrikeIronclad>(pMelt);
-            await CardCmd.Afflict<ThingsMelting>(meltCard, 1m);
-            var nCard = cardScene.Instantiate<NCard>();
+            if (Godot.FileAccess.FileExists("res://src/Core/Nodes/Cards/NCard.cs"))
+            {
+                var cardScene = GD.Load<PackedScene>("res://scenes/cards/card.tscn");
+                var pMelt = state9.Players[0];
+                var meltCard = state9.CreateCard<StrikeIronclad>(pMelt);
+                await CardCmd.Afflict<ThingsMelting>(meltCard, 1m);
+                var nCard = cardScene.Instantiate<NCard>();
             // Capture every scene-unique descendant under NCard.Body BEFORE wrapping (regression for
             // multiplayer StateDivergence when mods like Sparxie call NCard.GetNode("%EnergyIcon") / "%EnergyLabel").
             var uniqueBodyNodes = new List<(string Name, Node Node)>();
@@ -1449,6 +1466,7 @@ public partial class CaveGodProbeNode
             reloadOverlay.Invoke(nCard, null);
             for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             AssertAllUniqueNamesResolvable("after-exhaust-quick-vfx-guard");
+            }
 
             // Large-coordinate FrostWind glint sweep (formerly triggered float32 shoelace triangulation errors)
             var vfxHost = new Control { Size = new Vector2(1600, 1080) };

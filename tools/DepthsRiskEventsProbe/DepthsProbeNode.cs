@@ -149,7 +149,7 @@ public partial class DepthsProbeNode : Node
             File.WriteAllText(Path.Combine(output, "behavior-report.json"), JsonSerializer.Serialize(new
             {
                 assertions = _checks, languages = new[] {"zhs", "eng"}, simulatedPlayerCounts = new[] {1,2,3,4},
-                checks = "Both chest RNG outcomes, deterministic seed, all six choices, repeat clicks, depleted bags, HP cap, lethal warnings, owner isolation, native hand draw, modifiers, two-combat expiry and save round trip",
+                checks = "Both chest RNG outcomes, deterministic seed, all five choices, repeat clicks, depleted bags, HP cap, lethal warnings, owner isolation, native hand draw, modifiers, two-combat expiry and save round trip",
                 limitation = "Native single-process model probe; not a real multiplayer session"
             }, new JsonSerializerOptions {WriteIndented = true}));
             GD.Print($"Depths risk events probe: PASS ({_checks} assertions)"); GetTree().Quit(0);
@@ -338,19 +338,22 @@ public partial class DepthsProbeNode : Node
         await biteEvent.CurrentOptions[0].Chosen();
         Assert(biteRun.Players[0].Creature.IsDead && biteRun.Players[0].Deck.Cards.Count == biteDeckBefore && biteEvent.Description != null && biteEvent.Description.GetRawText() == new LocString("events", "THINGS_BITING_CHEST.pages.BITTEN.loss").GetRawText(), "Custom BITTEN.loss description without post-mortem curse");
 
-        foreach (int branch in new[] {0,1,2})
+        foreach (int branch in new[] {0,1})
         {
             var run = NewRun("ward-choice-" + branch, 4); var p = run.Players[0];
             Assert(!ModelDb.Event<ThingsCrowdedWard>().IsAllowed(run), "Ward IsAllowed false at full HP");
             await CreatureCmd.SetCurrentHp(p.Creature,10);
             Assert(ModelDb.Event<ThingsCrowdedWard>().IsAllowed(run), "Ward IsAllowed true at <=75% HP");
             int deck = p.Deck.Cards.Count, gold = p.Gold; var model = await Begin<ThingsCrowdedWard>(p);
-            Assert(model.CurrentOptions.Count == 3, "Ward exposes 3 options");
+            Assert(model.CurrentOptions.Count == 2
+                && model.CurrentOptions[0].TextKey.EndsWith(".TREAT", StringComparison.Ordinal)
+                && model.CurrentOptions[1].TextKey.EndsWith(".ANESTHETIZE", StringComparison.Ordinal),
+                "Ward exposes 2 options (TREAT, ANESTHETIZE)");
             var opt = model.CurrentOptions[branch];
             await opt.Chosen(); await opt.Chosen();
             Assert(model.IsFinished, "Ward finishes once");
-            Assert(ThingsCrowdedWard.LocalHeal == 32 && ThingsCrowdedWard.BandageHeal == 12, "Ward heal constants");
-            Assert(p.Creature.CurrentHp == (branch == 0 ? p.Creature.MaxHp : branch == 1 ? 10 + ThingsCrowdedWard.LocalHeal : 10 + ThingsCrowdedWard.BandageHeal), "Ward healing amount");
+            Assert(ThingsCrowdedWard.LocalHeal == 32, "Ward heal constant");
+            Assert(p.Creature.CurrentHp == (branch == 0 ? p.Creature.MaxHp : 10 + ThingsCrowdedWard.LocalHeal), "Ward healing amount");
             Assert(p.Gold == gold, "No ward option spends gold");
             Assert(p.Deck.Cards.Count == deck + (branch == 0 ? 1 : 0), "Only full treatment adds curse");
             Assert(branch != 0 || (p.Deck.Cards.Last() is Normality normality && !normality.Keywords.Contains(MegaCrit.Sts2.Core.Entities.Cards.CardKeyword.Eternal)), "Native treatment curse");
@@ -360,14 +363,17 @@ public partial class DepthsProbeNode : Node
         var nearFull = NewRun("ward-cap"); var fullPlayer = nearFull.Players[0];
         int capGold = fullPlayer.Gold;
         await CreatureCmd.SetCurrentHp(fullPlayer.Creature,fullPlayer.Creature.MaxHp-1);
-        var cap = await Begin<ThingsCrowdedWard>(fullPlayer); await cap.CurrentOptions[2].Chosen();
+        var cap = await Begin<ThingsCrowdedWard>(fullPlayer); await cap.CurrentOptions[1].Chosen();
         Assert(fullPlayer.Creature.CurrentHp == fullPlayer.Creature.MaxHp && fullPlayer.Gold == capGold, "Heal caps at native max HP without spending gold");
         var poorWardRun = NewEventTestRun("ward-poor", gold: 0); var poorPlayer = poorWardRun.Players[0];
         await CreatureCmd.SetCurrentHp(poorPlayer.Creature, 10);
         var poorWard = await Begin<ThingsCrowdedWard>(poorPlayer);
-        Assert(poorWard.CurrentOptions.Count == 3 && poorWard.CurrentOptions[2].TextKey.EndsWith(".BANDAGES", StringComparison.Ordinal), "0 Gold keeps Ward option 2 as free BANDAGES");
-        await poorWard.CurrentOptions[2].Chosen();
-        Assert(poorWard.IsFinished && poorPlayer.Creature.CurrentHp == 10 + ThingsCrowdedWard.BandageHeal && poorPlayer.Gold == 0, "Free Ward BANDAGES heals 12 HP with 0 Gold spent");
+        Assert(poorWard.CurrentOptions.Count == 2
+            && poorWard.CurrentOptions[0].TextKey.EndsWith(".TREAT", StringComparison.Ordinal)
+            && poorWard.CurrentOptions[1].TextKey.EndsWith(".ANESTHETIZE", StringComparison.Ordinal),
+            "0 Gold keeps Ward options as TREAT and ANESTHETIZE");
+        await poorWard.CurrentOptions[1].Chosen();
+        Assert(poorWard.IsFinished && poorPlayer.Creature.CurrentHp == 10 + ThingsCrowdedWard.LocalHeal && poorPlayer.Gold == 0, "Ward ANESTHETIZE heals 32 HP with 0 Gold spent");
     }
     private async Task VerifyAnesthesia()
     {

@@ -45,6 +45,13 @@ public partial class NJourneyRailwayLayer : Node2D
     private const float JunctionOuterRadius = 42.0f;
     private const float BossBridgeClearance = 138f;
     private const float BridgePulseRedrawInterval = 1f / 30f;
+    private const int StationRingSegments = 32;
+    private const int JunctionRingSegments = 36;
+    private const int SmallDotSides = 8;
+    private const int MedallionFillSides = 24;
+
+    private static readonly Vector2[] UnitSmallDot = BuildUnitRing(SmallDotSides);
+    private static readonly Vector2[] UnitMedallionFill = BuildUnitRing(MedallionFillSides);
 
     private static readonly Color GildedBronzeGlint = new("A8864D");
     private static readonly Color CelestialGoldHalo = new("C89F55");
@@ -209,6 +216,7 @@ public partial class NJourneyRailwayLayer : Node2D
     private Vector2 _cachedCorridorBossPos = new(float.NaN, float.NaN);
     private bool _hasRailBossPos;
     private bool _hasCorridorBossPos;
+    private float _cachedContainerCenterX = float.NaN;
     private long _lastStateFingerprint = long.MinValue;
     private bool _isA10BridgeActive;
     private float _bridgePulseTime;
@@ -222,6 +230,8 @@ public partial class NJourneyRailwayLayer : Node2D
     private readonly HashSet<MapCoord> _borderEntries = [];
     private bool _borderEntriesBuilt;
     private readonly Vector2[] _diamondVerts = new Vector2[4];
+    private readonly Vector2[] _smallDotVerts = new Vector2[SmallDotSides];
+    private readonly Vector2[] _medallionFillVerts = new Vector2[MedallionFillSides];
     private readonly List<BakedBranchDrawData> _bakedBranches = [];
 
     private const int BridgeArcSamples = 32;
@@ -319,13 +329,12 @@ public partial class NJourneyRailwayLayer : Node2D
         if (_role == RenderRole.Stations)
         {
             SetProcess(false);
-            QueueRedraw();
             return;
         }
 
         HookScreenSignals();
-        RefreshSnapshotAndCheckDirty(forceRedraw: true);
-        SyncProcessState();
+        if (SyncProcessState())
+            RefreshSnapshotAndCheckDirty(forceRedraw: false);
     }
 
     public override void _ExitTree()
@@ -386,7 +395,7 @@ public partial class NJourneyRailwayLayer : Node2D
     private void OnScreenOpened()
     {
         SyncProcessState();
-        RefreshSnapshotAndCheckDirty(forceRedraw: true);
+        RefreshSnapshotAndCheckDirty(forceRedraw: false);
     }
 
     private void OnScreenClosed()
@@ -440,7 +449,7 @@ public partial class NJourneyRailwayLayer : Node2D
         }
     }
 
-    private bool RefreshSnapshotAndCheckDirty(bool forceRedraw)
+    private bool RefreshSnapshotAndCheckDirty(bool forceRedraw, bool queueRedraw = true)
     {
         int stationCount = _allTrackedStations.Length;
         if (_cachedStationPositions.Length != stationCount)
@@ -452,6 +461,13 @@ public partial class NJourneyRailwayLayer : Node2D
         }
 
         bool dirty = forceRedraw || !_snapshotInitialized;
+        float containerCenterX = GetContainerCenterX();
+        if (float.IsNaN(_cachedContainerCenterX) || !Mathf.IsEqualApprox(containerCenterX, _cachedContainerCenterX))
+        {
+            _cachedContainerCenterX = containerCenterX;
+            dirty = true;
+        }
+
         for (int i = 0; i < stationCount; i++)
         {
             if (TryGetLivePointLocalCenter(_allTrackedStations[i], out Vector2 pos))
@@ -493,12 +509,15 @@ public partial class NJourneyRailwayLayer : Node2D
         if (dirty)
         {
             _tracksGeometryDirty = true;
-            QueueRedraw();
-            if (_stationsSibling != null &&
-                GodotObject.IsInstanceValid(_stationsSibling) &&
-                !_stationsSibling.IsQueuedForDeletion())
+            if (queueRedraw)
             {
-                _stationsSibling.QueueRedraw();
+                QueueRedraw();
+                if (_stationsSibling != null &&
+                    GodotObject.IsInstanceValid(_stationsSibling) &&
+                    !_stationsSibling.IsQueuedForDeletion())
+                {
+                    _stationsSibling.QueueRedraw();
+                }
             }
         }
 
@@ -547,7 +566,7 @@ public partial class NJourneyRailwayLayer : Node2D
     private void DrawTracksLayer()
     {
         if (!_snapshotInitialized)
-            RefreshSnapshotAndCheckDirty(forceRedraw: false);
+            RefreshSnapshotAndCheckDirty(forceRedraw: false, queueRedraw: false);
 
         if (_plan.Branches.Count == 0)
             return;
@@ -661,7 +680,7 @@ public partial class NJourneyRailwayLayer : Node2D
         bool isEntry)
     {
         // Gentle parchment fill lift inside the station ring so room icons remain crisp over rails.
-        DrawCircle(pos, StationInnerRadius - 0.5f, new Color(liftFill, isActive ? 0.76f : 0.66f), true, -1f, true);
+        DrawDisc(pos, StationInnerRadius - 0.5f, new Color(liftFill, isActive ? 0.76f : 0.66f));
 
         Color ringInk = isActive ? traveledInk : untraveledInk;
         float innerAlpha = isActive ? 0.85f : 0.62f;
@@ -670,8 +689,8 @@ public partial class NJourneyRailwayLayer : Node2D
         float outerWidth = isActive ? 1.25f : 1.15f;
 
         // Double-concentric antique cartographic station frame.
-        DrawArc(pos, StationInnerRadius, 0f, Mathf.Tau, 48, new Color(ringInk, innerAlpha), innerWidth, true);
-        DrawArc(pos, StationOuterRadius, 0f, Mathf.Tau, 48, new Color(ringInk, outerAlpha), outerWidth, true);
+        DrawArc(pos, StationInnerRadius, 0f, Mathf.Tau, StationRingSegments, new Color(ringInk, innerAlpha), innerWidth, true);
+        DrawArc(pos, StationOuterRadius, 0f, Mathf.Tau, StationRingSegments, new Color(ringInk, outerAlpha), outerWidth, true);
 
         // Subtle antique brass accent ring on visited stations.
         if (isTraveled)
@@ -681,7 +700,7 @@ public partial class NJourneyRailwayLayer : Node2D
                 (StationInnerRadius + StationOuterRadius) * 0.5f,
                 0f,
                 Mathf.Tau,
-                48,
+                StationRingSegments,
                 new Color(GildedBronzeGlint, 0.52f),
                 1.0f,
                 true);
@@ -694,10 +713,10 @@ public partial class NJourneyRailwayLayer : Node2D
         {
             float angle = k * (Mathf.Pi * 0.5f);
             Vector2 pip = pos + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * StationOuterRadius;
-            DrawCircle(pip, rivetRadius, rivetColor, true, -1f, true);
+            DrawSmallDot(pip, rivetRadius, rivetColor);
             if (isEntry || isTraveled)
             {
-                DrawCircle(pip, 0.9f, new Color(isTraveled ? GildedBronzeGlint : bgColor, 0.92f), true, -1f, true);
+                DrawSmallDot(pip, 0.9f, new Color(isTraveled ? GildedBronzeGlint : bgColor, 0.92f));
             }
         }
     }
@@ -712,7 +731,7 @@ public partial class NJourneyRailwayLayer : Node2D
         bool isActive)
     {
         // Slightly fuller warm parchment lift cleanly separates converging tracks behind the room icon.
-        DrawCircle(pos, JunctionInnerRadius - 0.5f, new Color(liftFill, isActive ? 0.84f : 0.74f), true, -1f, true);
+        DrawDisc(pos, JunctionInnerRadius - 0.5f, new Color(liftFill, isActive ? 0.84f : 0.74f));
 
         Color ringInk = isActive ? traveledInk : untraveledInk;
         float innerAlpha = isActive ? 0.92f : 0.72f;
@@ -721,8 +740,8 @@ public partial class NJourneyRailwayLayer : Node2D
         float outerWidth = isActive ? 1.50f : 1.30f;
 
         // Ornate double-ring junction bezel.
-        DrawArc(pos, JunctionInnerRadius, 0f, Mathf.Tau, 56, new Color(ringInk, innerAlpha), innerWidth, true);
-        DrawArc(pos, JunctionOuterRadius, 0f, Mathf.Tau, 56, new Color(ringInk, outerAlpha), outerWidth, true);
+        DrawArc(pos, JunctionInnerRadius, 0f, Mathf.Tau, JunctionRingSegments, new Color(ringInk, innerAlpha), innerWidth, true);
+        DrawArc(pos, JunctionOuterRadius, 0f, Mathf.Tau, JunctionRingSegments, new Color(ringInk, outerAlpha), outerWidth, true);
 
         // Permanent subtle inner gilded brass band identifying this station as a Grand Junction.
         float brassAlpha = isTraveled ? 0.74f : (isActive ? 0.58f : 0.44f);
@@ -731,7 +750,7 @@ public partial class NJourneyRailwayLayer : Node2D
             (JunctionInnerRadius + JunctionOuterRadius) * 0.5f,
             0f,
             Mathf.Tau,
-            56,
+            JunctionRingSegments,
             new Color(GildedBronzeGlint, brassAlpha),
             1.25f,
             true);
@@ -751,10 +770,10 @@ public partial class NJourneyRailwayLayer : Node2D
 
             Vector2 pip = pos + dir * JunctionOuterRadius;
             float pipRadius = cardinal ? (isActive ? 2.65f : 2.35f) : (isActive ? 2.0f : 1.75f);
-            DrawCircle(pip, pipRadius, tickColor, true, -1f, true);
+            DrawSmallDot(pip, pipRadius, tickColor);
             if (cardinal)
             {
-                DrawCircle(pip, 1.0f, brassCore, true, -1f, true);
+                DrawSmallDot(pip, 1.0f, brassCore);
             }
         }
     }
@@ -1327,7 +1346,7 @@ public partial class NJourneyRailwayLayer : Node2D
             DrawDiamond(diamondCenter, tan, dir, 4.4f, 3.0f, tickColor);
             if (visited)
             {
-                DrawCircle(diamondCenter, 1.2f, new Color(GildedBronzeGlint, 0.92f), true, -1f, true);
+                DrawSmallDot(diamondCenter, 1.2f, new Color(GildedBronzeGlint, 0.92f));
             }
         }
     }
@@ -1475,6 +1494,36 @@ public partial class NJourneyRailwayLayer : Node2D
         _diamondVerts[2] = center - axisA * halfA;
         _diamondVerts[3] = center - axisB * halfB;
         DrawColoredPolygon(_diamondVerts, color);
+    }
+
+    private void DrawSmallDot(Vector2 center, float radius, Color color)
+    {
+        if (radius <= 0f)
+            return;
+        for (int i = 0; i < SmallDotSides; i++)
+            _smallDotVerts[i] = center + UnitSmallDot[i] * radius;
+        DrawColoredPolygon(_smallDotVerts, color);
+    }
+
+    private void DrawDisc(Vector2 center, float radius, Color color)
+    {
+        if (radius <= 0f)
+            return;
+        for (int i = 0; i < MedallionFillSides; i++)
+            _medallionFillVerts[i] = center + UnitMedallionFill[i] * radius;
+        DrawColoredPolygon(_medallionFillVerts, color);
+    }
+
+    private static Vector2[] BuildUnitRing(int sides)
+    {
+        var ring = new Vector2[sides];
+        float step = Mathf.Tau / sides;
+        for (int i = 0; i < sides; i++)
+        {
+            float angle = i * step;
+            ring[i] = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+        }
+        return ring;
     }
 
     private IReadOnlyList<MapCoord> GetVisitedMapCoords() =>

@@ -88,6 +88,14 @@ public static class ThingsSettingsCatalog
             ThingsModConfig.BossScaleBeetleStatPercent,
             static () => ModelDb.Encounter<ThingsScaleBeetleBossEncounter>()),
         new(
+            "snapping_jaxtree",
+            "THINGS_CFG_ACT_OVERGROWTH",
+            ThingsModConfig.BossSnappingJaxtreeEnabled,
+            ThingsModConfig.BossSnappingJaxtreeForced,
+            ThingsModConfig.BossSnappingJaxtreeWeightPercent,
+            ThingsModConfig.BossSnappingJaxtreeStatPercent,
+            static () => ModelDb.Encounter<ThingsSnappingJaxtreeBossEncounter>()),
+        new(
             "gravetide_slug",
             "THINGS_CFG_ACT_UNDERDOCKS",
             ThingsModConfig.BossGravetideSlugEnabled,

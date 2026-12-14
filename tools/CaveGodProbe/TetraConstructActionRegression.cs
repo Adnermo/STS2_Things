@@ -93,6 +93,33 @@ public partial class CaveGodProbeNode
         return false;
     }
 
+    private static bool TetraStartDeathAnim(NCreature __instance, ref float __result)
+    {
+        if (__instance.Entity?.Monster is not ThingsTetraConstruct) return true;
+        if (typeof(NCreature).GetField("_stateDisplay", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(__instance) != null)
+            return true;
+        if (typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(__instance) is CreatureAnimator animator &&
+            animator.HasTrigger("Dead"))
+        {
+            animator.SetTrigger("Dead");
+        }
+        __result = 0f;
+        return false;
+    }
+
+    private static bool TetraStartReviveAnim(NCreature __instance)
+    {
+        if (__instance.Entity?.Monster is not ThingsTetraConstruct) return true;
+        if (typeof(NCreature).GetField("_stateDisplay", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(__instance) != null)
+            return true;
+        if (typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(__instance) is CreatureAnimator animator &&
+            animator.HasTrigger("Revive"))
+        {
+            animator.SetTrigger("Revive");
+        }
+        return false;
+    }
+
     private static int ExpectedPlatingAmount(CombatState state, Creature owner, int baseAmount)
     {
         if (state.Players.Count <= 1)
@@ -192,7 +219,7 @@ public partial class CaveGodProbeNode
             var bgInstance = packedBg!.Instantiate();
             Assert(bgInstance is NJourneyCorridorBackground,
                 $"things_tetra_construct_weak_background.tscn root must be NJourneyCorridorBackground, got {bgInstance?.GetType().Name}");
-            bgInstance!.Free();
+            bgInstance!.QueueFree();
         }
 
         foreach (string layerPath in new[]
@@ -208,8 +235,9 @@ public partial class CaveGodProbeNode
             Assert(packedLayer != null, $"Failed to load layer PackedScene {layerPath}");
             var layerInstance = packedLayer!.Instantiate();
             Assert(layerInstance != null, $"Failed to instantiate layer {layerPath}");
-            layerInstance!.Free();
+            layerInstance!.QueueFree();
         }
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         {
             var bgAssets = new BackgroundAssets("things_tetra_construct_weak", new Rng(1u));
@@ -243,6 +271,14 @@ public partial class CaveGodProbeNode
             prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraCreatureNode)));
         harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)),
             prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        if (AccessTools.Method(typeof(NCreature), nameof(NCreature.RefreshIntents)) is { } refreshIntents)
+        {
+            harmony.Patch(refreshIntents, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        }
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.StartDeathAnim), [typeof(bool)]),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraStartDeathAnim)));
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.StartReviveAnim)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraStartReviveAnim)));
         if (AccessTools.Method(typeof(NCreature), "OnPowerFlashed") is { } onPowerFlashed)
         {
             harmony.Patch(onPowerFlashed, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
@@ -271,18 +307,36 @@ public partial class CaveGodProbeNode
                 var (state, construct) = TetraConstructScenario(count, ascension: 0);
 
                 // 2. Scene, Spine skeleton clips, and CreatureAnimator trigger contract.
-                var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                bool hasVanillaCreatureCs = Godot.FileAccess.FileExists("res://src/Core/Nodes/Combat/NCreature.cs");
+                var node = hasVanillaCreatureCs
+                    ? GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>()
+                    : new NCreature();
                 typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, construct.Creature);
                 var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/tetra_construct.tscn").Instantiate<NCreatureVisuals>();
                 typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
                 ActionRoom = null;
                 nodes.Add(node);
-                room.AddChild(node);
-                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                CreatureAnimator animator;
+                Node2D sprite;
+                if (hasVanillaCreatureCs)
+                {
+                    room.AddChild(node);
+                    for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    animator = (CreatureAnimator)typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(node)!;
+                    sprite = visuals.GetNode<Node2D>("Visuals");
+                    sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                }
+                else
+                {
+                    room.AddChild(visuals);
+                    animator = construct.GenerateAnimator(visuals.SpineBody!);
+                    visuals.SetUpSkin(construct);
+                    typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, animator);
+                    sprite = visuals.GetNode<Node2D>("Visuals");
+                    sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                    for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                }
                 ActionRoom = room;
-
-                var sprite = visuals.GetNode<Node2D>("Visuals");
-                sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
                 ActionSprites = [sprite];
 
                 var skelData = sprite.Get("skeleton_data_res").AsGodotObject();
@@ -299,7 +353,6 @@ public partial class CaveGodProbeNode
                         $"tetra_construct Spine skeleton missing animation '{animName}'");
                 }
 
-                var animator = (CreatureAnimator)typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(node)!;
                 foreach (string trigger in new[] { "Idle", "Attack", "Cast", "PowerUp", "Hit", "Dead", "Summon", "Knockout", "Refold" })
                     Assert(animator.HasTrigger(trigger), $"ThingsTetraConstruct animator missing trigger '{trigger}'");
                 Assert(!animator.HasTrigger("Revive"),
@@ -310,6 +363,9 @@ public partial class CaveGodProbeNode
                 await construct.BeforeCombatStart();
                 Assert(construct.Creature.HasPower<ThingsTetraRefoldPower>(),
                     "BeforeCombatStart must apply ThingsTetraRefoldPower to Tetra");
+                int expectedArtifact = ThingsTetraConstruct.InitialArtifact + count - 1;
+                Assert(construct.Creature.GetPowerAmount<ArtifactPower>() == expectedArtifact,
+                    $"Phase 1 Tetra ({count}P) must start with {expectedArtifact} Artifact, got {construct.Creature.GetPowerAmount<ArtifactPower>()}");
                 Assert(!construct.IsHexaForm && !construct.ShouldDisappearFromDoom,
                     "Phase 1 Tetra must start with IsHexaForm=false and ShouldDisappearFromDoom=false");
                 Assert(construct.Title.GetFormattedText() == "Failed Subject #C1001: Tetra",
@@ -377,9 +433,10 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), move = "TetraFortifyMove", release = new { blockRelease.clip, blockRelease.time }, block = construct.Creature.Block });
                 }
 
-                // 3c. First Defeat (Option A): stack diverse buffs/debuffs + Block, kill Tetra ->
+                // 3c. First Defeat (Option A): strip starting Artifact so diverse test debuffs can land alongside buffs + Block, kill Tetra ->
                 //     collapse in place, combat does NOT end, NOT removed, NOT hittable, ALL other powers & Block cleared, REFOLD_MOVE queued!
                 {
+                    await PowerCmd.Remove<ArtifactPower>(construct.Creature);
                     await PowerCmd.Apply<PoisonPower>(Choice, construct.Creature, 8m, p1.Creature, null, silent: true);
                     await PowerCmd.Apply<VulnerablePower>(Choice, construct.Creature, 3m, p1.Creature, null, silent: true);
                     await PowerCmd.Apply<WeakPower>(Choice, construct.Creature, 2m, p1.Creature, null, silent: true);
@@ -414,7 +471,8 @@ public partial class CaveGodProbeNode
                 }
 
                 // 3d. REFOLD_MOVE: triggers 'Refold' -> 'revive' clip, snaps @ 1.12s -> IsHexaForm=true,
-                //     Title becomes 'Failed Subject #C1000: Hexa', heals to scaled 90 HP, removes ThingsTetraRefoldPower, 0 powers.
+                //     Title becomes 'Failed Subject #C1000: Hexa', heals to scaled 90 HP, removes ThingsTetraRefoldPower,
+                //     purges lingering Tetra powers & grants fresh Hexa Artifact (2 + P - 1).
                 {
                     ActionClock = 0;
                     TetraReleases.Clear();
@@ -434,8 +492,10 @@ public partial class CaveGodProbeNode
                     int expectedP2Hp = (int)Creature.ScaleHpForMultiplayer(90, state.Encounter, count, state.RunState.CurrentActIndex);
                     Assert(construct.Creature.MaxHp == expectedP2Hp && construct.Creature.CurrentHp == expectedP2Hp,
                         $"Phase 2 HP ({count}P): expected {expectedP2Hp}, got {construct.Creature.CurrentHp}/{construct.Creature.MaxHp}");
-                    Assert(construct.Creature.Powers.Count == 0 && construct.Creature.Block == 0,
-                        $"Hexa must enter Phase 2 with 0 powers and 0 Block, got powers={construct.Creature.Powers.Count}, block={construct.Creature.Block}");
+                    Assert(construct.Creature.Powers.Count == 1 &&
+                           construct.Creature.GetPowerAmount<ArtifactPower>() == expectedArtifact &&
+                           construct.Creature.Block == 0,
+                        $"Hexa ({count}P) must enter Phase 2 with ONLY {expectedArtifact} fresh Artifact and 0 Block, got powers=[{string.Join(", ", construct.Creature.Powers.Select(p => $"{p.Id}:{p.Amount}"))}], block={construct.Creature.Block}");
                     AssertTetraClipCompleted(sprite, "revive", "idle_loop_hexa", $"RefoldMove/{mode}");
                     results.Add(new { count, mode = mode.ToString(), move = "RefoldMove", snap = new { healRelease.clip, healRelease.time }, hp = construct.Creature.MaxHp });
                 }
@@ -516,7 +576,15 @@ public partial class CaveGodProbeNode
 
                     nodes.Clear();
                     ActionRoom = null;
-                    node.QueueFree();
+                    if (hasVanillaCreatureCs)
+                    {
+                        node.QueueFree();
+                    }
+                    else
+                    {
+                        node.Free();
+                        visuals.QueueFree();
+                    }
                     ActionSprites = [];
                     await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
@@ -569,10 +637,11 @@ public partial class CaveGodProbeNode
                 Assert(construct.NextMove.Id == ThingsTetraConstruct.RefoldMoveId,
                     $"Thorns self-kill must queue REFOLD_MOVE, got {construct.NextMove.Id}");
 
-                // Execute RefoldMove via PerformMove and verify Phase 2 cycle!
+                // Execute RefoldMove via PerformMove and verify Phase 2 cycle + fresh Hexa Artifact!
                 await construct.PerformMove();
-                Assert(construct.IsHexaForm && construct.Creature.CurrentHp == 98 && construct.Creature.MaxHp == 98,
-                    $"A9 RefoldMove failed to enter 98 HP Hexa form: IsHexa={construct.IsHexaForm}, HP={construct.Creature.CurrentHp}/{construct.Creature.MaxHp}");
+                Assert(construct.IsHexaForm && construct.Creature.CurrentHp == 98 && construct.Creature.MaxHp == 98 &&
+                       construct.Creature.Powers.Count == 1 && construct.Creature.GetPowerAmount<ArtifactPower>() == ThingsTetraConstruct.InitialArtifact,
+                    $"A9 RefoldMove failed to enter 98 HP Hexa form with {ThingsTetraConstruct.InitialArtifact} Artifact: IsHexa={construct.IsHexaForm}, HP={construct.Creature.CurrentHp}/{construct.Creature.MaxHp}, Art={construct.Creature.GetPowerAmount<ArtifactPower>()}");
 
                 string[] expectedP2Cycle =
                 [
@@ -712,6 +781,14 @@ public partial class CaveGodProbeNode
             harmony.Patch(onFlashed, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
         harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)),
             prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        if (AccessTools.Method(typeof(NCreature), nameof(NCreature.RefreshIntents)) is { } refreshIntents)
+        {
+            harmony.Patch(refreshIntents, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        }
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.StartDeathAnim), [typeof(bool)]),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraStartDeathAnim)));
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.StartReviveAnim)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraStartReviveAnim)));
         if (AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation") is { } updateNav)
             harmony.Patch(updateNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
 

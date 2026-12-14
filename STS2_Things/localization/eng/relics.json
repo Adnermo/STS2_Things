@@ -6,7 +6,7 @@
   "THINGS_WHITE_FLAG.title": "White Flag",
   "THINGS_WHITE_FLAG.description": "Upon pickup, add [blue]1[/blue] [gold]Surrender[/gold] and [blue]1[/blue] [gold]Eternal[/gold] [red]Shame[/red] to your [gold]Deck[/gold].",
   "THINGS_WHITE_FLAG.eventDescription": "Add [blue]1[/blue] [gold]Surrender[/gold] and [blue]1[/blue] [gold]Eternal[/gold] [red]Shame[/red] to your [gold]Deck[/gold].",
-  "THINGS_WHITE_FLAG.flavor": "I surrender!...",
+  "THINGS_WHITE_FLAG.flavor": "You raise the white flag in shame, yet your other hand creeps toward a dagger behind your back...",
   "THINGS_CURSE_REMOVER.title": "Yellow Talisman",
   "THINGS_CURSE_REMOVER.description": "The first [blue]{Cards}[/blue] [red]{Cards:plural:Curse|Curses}[/red] you obtain are [gold]Enchanted[/gold] with [purple]Disperse[/purple].",
   "THINGS_CURSE_REMOVER.eventDescription": "The first [blue]{Cards}[/blue] [red]{Cards:plural:Curse|Curses}[/red] you obtain are [gold]Enchanted[/gold] with [purple]Disperse[/purple].",

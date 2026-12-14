@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Random;
+using STS2_Things.Compatibility;
 using STS2_Things.Powers;
 using STS2_Things.Visuals;
 
@@ -281,8 +282,53 @@ public sealed class ThingsBloodwingMoth : ThingsSpineMonster
 
         public override bool ShouldAppearInLogs => false;
 
+        public bool IsEntered { get; private set; }
+
+        public override void OnEnterState() => IsEntered = true;
+
+        public override void OnExitState() => IsEntered = false;
+
+        private bool IsCommittedRoll(Creature? owner, Rng? rng)
+        {
+            if (!IsEntered || owner?.Monster is not { IsMutable: true } monster)
+                return false;
+
+            if (ExternalCombatSimulationGuard.IsActive(owner))
+                return false;
+
+            if (monster.RunRng?.MonsterAi is { } liveMonsterAi && !ReferenceEquals(rng, liveMonsterAi))
+                return false;
+
+            return true;
+        }
+
         public override string GetNextState(Creature owner, Rng rng)
         {
+            if (!IsCommittedRoll(owner, rng))
+            {
+                var peekBag = new List<string>(_remainingBag);
+                if (peekBag.Count == 0)
+                {
+                    peekBag.Add(BiteMoveId);
+                    peekBag.Add(RazorWingMoveId);
+                    peekBag.Add(CocoonMoveId);
+                }
+
+                List<string> peekEligible = peekBag;
+                if (_isFirstBagDraw)
+                {
+                    peekEligible = peekBag.Where(id => id != CocoonMoveId).ToList();
+                }
+                else if (peekBag.Count == 3 && _lastMoveId != null)
+                {
+                    peekEligible = peekBag.Where(id => id != _lastMoveId).ToList();
+                }
+
+                Rng? peekRng = rng != null ? new Rng(rng.ToSerializable()) : null;
+                int peekIndex = peekRng != null ? peekRng.NextInt(peekEligible.Count) : 0;
+                return peekEligible[peekIndex];
+            }
+
             if (_remainingBag.Count == 0)
             {
                 _remainingBag.Add(BiteMoveId);

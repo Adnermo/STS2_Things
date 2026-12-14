@@ -87,7 +87,7 @@ public sealed class ThingsPoliteMaw : ThingsEventModel
     }
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "ATTACK", "SKILL", "POWER", "CURSE", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "ATTACK", "SKILL", "POWER", "CURSE");
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
@@ -96,7 +96,7 @@ public sealed class ThingsPoliteMaw : ThingsEventModel
         bool power = CanAnyoneFeed(CardType.Power);
         bool curse = CanFeedCurse;
 
-        return
+        List<EventOption> options =
         [
             new EventOption(this, attack ? FeedAttack : null,
                 InitialOptionKey(attack ? "ATTACK" : "ATTACK_LOCKED"),
@@ -107,8 +107,13 @@ public sealed class ThingsPoliteMaw : ThingsEventModel
                 InitialOptionKey(power ? "POWER" : "POWER_LOCKED"),
                 _offeredRelic?.HoverTips ?? Array.Empty<IHoverTip>()),
             new EventOption(this, curse ? FeedCurse : null, InitialOptionKey(curse ? "CURSE" : "CURSE_LOCKED")),
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
         ];
+        // Shared-safe zero-softlock fallback only when all 4 feeding options are locked party-wide.
+        if (!attack && !skill && !power && !curse)
+        {
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        }
+        return options;
     }
 
     private async Task<bool> TakeFood(CardType type)

@@ -863,13 +863,6 @@ public static class ThingsEventMinigameSync
                 forestPlinko.ReceiveRemoteOutcome(message.ToSanitizedOutcome());
         }
 
-        public void HandleCauldronHand(ThingsCauldronHandMessage message, ulong senderId)
-        {
-            if (senderId == LocalPlayerId)
-                return;
-            ActiveCauldron?.ApplyRemoteHandPosition(senderId, message.HandX, message.HandY, message.IsClenched);
-        }
-
         public void HandleCauldronGrabRequest(ThingsCauldronGrabRequestMessage message, ulong senderId)
         {
             if (senderId == LocalPlayerId || ActiveCauldron == null || !ActiveCauldron.IsHostAuthority)
@@ -923,7 +916,68 @@ public static class ThingsEventMinigameSync
         }
     }
 
+    /// <summary>
+    /// Persistent per-<see cref="INetGameService"/> transport binding for unreliable 20Hz
+    /// <see cref="ThingsCauldronHandMessage"/> packets. Mirrors vanilla <c>PeerInputSynchronizer</c>:
+    /// registered directly on <see cref="INetGameService"/> and unregistered only when
+    /// <see cref="INetGameService.Disconnected"/> fires, so in-flight packets arriving during
+    /// <see cref="RunManager.CleanUp"/> or reload transitions are silently dropped instead of hitting
+    /// <c>NetMessageBus</c> with zero handlers.
+    /// </summary>
+    private sealed class CauldronHandTransportBinding(INetGameService gameService)
+    {
+        private readonly INetGameService _gameService = gameService;
+        private State? _activeState;
+        private bool _registered;
+
+        public void Attach(State state)
+        {
+            _activeState = state;
+            if (!_registered)
+            {
+                _gameService.RegisterMessageHandler<ThingsCauldronHandMessage>(HandleCauldronHand);
+                _gameService.Disconnected += HandleDisconnected;
+                _registered = true;
+            }
+        }
+
+        public void Detach(State state)
+        {
+            if (ReferenceEquals(_activeState, state))
+                _activeState = null;
+        }
+
+        private void HandleCauldronHand(ThingsCauldronHandMessage message, ulong senderId)
+        {
+            if (!IsRunActive)
+                return;
+
+            State? state = _activeState;
+            if (state == null || state.LocalDisconnected || senderId == state.LocalPlayerId)
+                return;
+
+            BronzeCauldronMinigame? cauldron = state.ActiveCauldron;
+            if (cauldron == null || message.Location != state.Buffer.CurrentLocation)
+                return;
+
+            cauldron.ApplyRemoteHandPosition(senderId, message.HandX, message.HandY, message.IsClenched);
+        }
+
+        private void HandleDisconnected(NetErrorInfo _)
+        {
+            _activeState = null;
+            if (_registered)
+            {
+                _registered = false;
+                _gameService.UnregisterMessageHandler<ThingsCauldronHandMessage>(HandleCauldronHand);
+                _gameService.Disconnected -= HandleDisconnected;
+            }
+            CauldronHandBindings.Remove(_gameService);
+        }
+    }
+
     private static readonly ConditionalWeakTable<OneOffSynchronizer, State> States = new();
+    private static readonly ConditionalWeakTable<INetGameService, CauldronHandTransportBinding> CauldronHandBindings = new();
 
     internal static void Bind(
         OneOffSynchronizer synchronizer,
@@ -938,10 +992,13 @@ public static class ThingsEventMinigameSync
         buffer.RegisterMessageHandler<ThingsRuneLoomResultMessage>(state.HandleRuneLoom);
         buffer.RegisterMessageHandler<ThingsClamClawResultMessage>(state.HandleClamClaw);
         buffer.RegisterMessageHandler<ThingsForestPlinkoResultMessage>(state.HandleForestPlinko);
-        buffer.RegisterMessageHandler<ThingsCauldronHandMessage>(state.HandleCauldronHand);
         buffer.RegisterMessageHandler<ThingsCauldronGrabRequestMessage>(state.HandleCauldronGrabRequest);
         buffer.RegisterMessageHandler<ThingsCauldronGrabAckMessage>(state.HandleCauldronGrabAck);
         buffer.RegisterMessageHandler<ThingsCauldronFinalOutcomeMessage>(state.HandleCauldronFinal);
+        CauldronHandTransportBinding handBinding = CauldronHandBindings.GetValue(
+            gameService,
+            static gs => new CauldronHandTransportBinding(gs));
+        handBinding.Attach(state);
         gameService.Disconnected += state.HandleLocalDisconnected;
         if (gameService is INetHostGameService hostService)
         {
@@ -959,10 +1016,13 @@ public static class ThingsEventMinigameSync
         state.Buffer.UnregisterMessageHandler<ThingsRuneLoomResultMessage>(state.HandleRuneLoom);
         state.Buffer.UnregisterMessageHandler<ThingsClamClawResultMessage>(state.HandleClamClaw);
         state.Buffer.UnregisterMessageHandler<ThingsForestPlinkoResultMessage>(state.HandleForestPlinko);
-        state.Buffer.UnregisterMessageHandler<ThingsCauldronHandMessage>(state.HandleCauldronHand);
         state.Buffer.UnregisterMessageHandler<ThingsCauldronGrabRequestMessage>(state.HandleCauldronGrabRequest);
         state.Buffer.UnregisterMessageHandler<ThingsCauldronGrabAckMessage>(state.HandleCauldronGrabAck);
         state.Buffer.UnregisterMessageHandler<ThingsCauldronFinalOutcomeMessage>(state.HandleCauldronFinal);
+        // Keep the persistent INetGameService ThingsCauldronHandMessage handler registered until Disconnected
+        // so in-flight 20Hz packets during RunManager.CleanUp / reload are dropped silently instead of logging errors.
+        if (CauldronHandBindings.TryGetValue(state.GameService, out CauldronHandTransportBinding? handBinding))
+            handBinding.Detach(state);
         state.DetachAndCancelAll();
         States.Remove(synchronizer);
     }
@@ -1067,8 +1127,12 @@ public static class ThingsEventMinigameSync
 
     internal static void SendCauldronHandUpdate(float x, float y, bool isClenched)
     {
+        if (!IsRunActive)
+            return;
         OneOffSynchronizer? sync = RunManager.Instance?.OneOffSynchronizer;
         if (sync == null || !States.TryGetValue(sync, out State? state))
+            return;
+        if (state.LocalDisconnected || !state.GameService.IsConnected || state.ActiveCauldron == null)
             return;
         state.GameService.SendMessage(new ThingsCauldronHandMessage
         {

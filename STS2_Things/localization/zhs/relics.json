@@ -6,7 +6,7 @@
   "THINGS_WHITE_FLAG.title": "白旗",
   "THINGS_WHITE_FLAG.description": "拾起时，将[blue]1[/blue]张[gold]诈降[/gold]和[blue]1[/blue]张带有[gold]永恒[/gold]的[red]羞耻[/red]加入你的[gold]牌组[/gold]。",
   "THINGS_WHITE_FLAG.eventDescription": "将[blue]1[/blue]张[gold]诈降[/gold]和[blue]1[/blue]张带有[gold]永恒[/gold]的[red]羞耻[/red]加入你的[gold]牌组[/gold]。",
-  "THINGS_WHITE_FLAG.flavor": "我投降！……",
+  "THINGS_WHITE_FLAG.flavor": "你羞愧地举起了白旗，可另一只手又偷偷摸向背后的小刀……",
   "THINGS_CURSE_REMOVER.title": "黄符",
   "THINGS_CURSE_REMOVER.description": "你获得的前[blue]{Cards}[/blue]张[red]诅咒[/red]将被[gold]附魔[/gold]：[purple]消散[/purple]。",
   "THINGS_CURSE_REMOVER.eventDescription": "你获得的前[blue]{Cards}[/blue]张[red]诅咒[/red]将被[gold]附魔[/gold]：[purple]消散[/purple]。",

@@ -49,7 +49,7 @@ public sealed class ThingsMycelialBank : ThingsEventModel
     }
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "SHORT", "LONG", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "SHORT", "LONG");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState).Concat(ThingsSfx.MycelialBankAssetPaths).Distinct();
@@ -66,12 +66,13 @@ public sealed class ThingsMycelialBank : ThingsEventModel
                 .ThatDecreasesMaxHp(ThingsMycelialDeposit.LongPrincipal)
             : new EventOption(this, null, InitialOptionKey("LONG_LOCKED"), Terms(true));
 
-        return
-        [
-            shortOption,
-            longOption,
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
-        ];
+        List<EventOption> options = [shortOption, longOption];
+        // Zero-softlock fallback only when both deposit tiers are locked (e.g. already owns deposit or low HP/MaxHP peer).
+        if (!CanShort && !CanLong)
+        {
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        }
+        return options;
     }
 
     private async Task DepositShort()

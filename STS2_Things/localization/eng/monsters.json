@@ -556,5 +556,10 @@
   "THINGS_FOGHORN_SIGNALMAN.name": "Signalman",
   "THINGS_FOGHORN_SIGNALMAN.moves.STALL_RAM.title": "Ram",
   "THINGS_FOGHORN_SIGNALMAN.moves.CLEAR_WHISTLE.title": "Clear Whistle",
-  "THINGS_FOGHORN_SIGNALMAN.moves.RED_HORN.title": "Red Horn"
+  "THINGS_FOGHORN_SIGNALMAN.moves.RED_HORN.title": "Red Horn",
+  "THINGS_SNAPPING_JAXTREE.name": "Snapping Jaxtree",
+  "THINGS_SNAPPING_JAXTREE.moves.VINE_SWEEP.title": "Vine Slam",
+  "THINGS_SNAPPING_JAXTREE.moves.FRUIT_BLOOM.title": "Lush Fruiting",
+  "THINGS_SNAPPING_JAXTREE.moves.CRUSH_ABSORB.title": "Drain & Wither",
+  "THINGS_SNAPPING_JAXTREE.moves.OVERDRIVE_SLAM.title": "Sap-Surge Slam"
 }

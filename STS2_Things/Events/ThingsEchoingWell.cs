@@ -20,7 +20,7 @@ namespace STS2_Things.Events;
 
 public sealed class ThingsEchoingWell : ThingsEventModel
 {
-    public const int SpiralCost = 45;
+    public const int SpiralCost = 65;
     public const int ListenHeal = 10;
     private bool _settling;
 

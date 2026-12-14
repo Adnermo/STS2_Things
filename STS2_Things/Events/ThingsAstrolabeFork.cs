@@ -80,7 +80,7 @@ public sealed class ThingsAstrolabeFork : ThingsEventModel
     protected override Task BeforeEventStarted(bool isPreFinished)
     {
         if (!isPreFinished && Owner != null)
-            _lanternPotion ??= PotionFactory.CreateRandomPotionOutOfCombat(EventOwner, Rng);
+            _lanternPotion ??= ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(EventOwner, Rng);
         return Task.CompletedTask;
     }
 

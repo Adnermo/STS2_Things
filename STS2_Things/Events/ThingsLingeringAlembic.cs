@@ -211,8 +211,8 @@ public sealed class ThingsLingeringAlembic : ThingsEventModel
             return;
 
         Player player = EventOwner;
-        PotionModel potion = (PotionModel)PotionFactory.CreateRandomPotionOutOfCombat(player, Rng).ToMutable();
-        if (!Hook.ShouldProcurePotion(player.RunState, null, potion, player))
+        PotionModel? potion = ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(player, Rng)?.ToMutable();
+        if (potion == null || !Hook.ShouldProcurePotion(player.RunState, null, potion, player))
         {
             await PlayerCmd.GainGold(PotionBlockedFallbackGold, player);
             Finish("COLLECT_POTION_FALLBACK");

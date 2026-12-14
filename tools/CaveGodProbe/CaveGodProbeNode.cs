@@ -426,6 +426,12 @@ public partial class CaveGodProbeNode : Node
                 GetTree().Quit(0);
                 return;
             }
+            if (OS.GetCmdlineUserArgs().Contains("--snapping-jaxtree-actions"))
+            {
+                await VerifySnappingJaxtreeActions();
+                GetTree().Quit(0);
+                return;
+            }
             if (OS.GetCmdlineUserArgs().Contains("--unframed-portrait-actions"))
             {
                 await VerifyUnframedPortraitActions();

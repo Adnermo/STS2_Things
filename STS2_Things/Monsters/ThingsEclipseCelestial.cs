@@ -52,6 +52,7 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
     public const string DiamondRingMoveId = "DIAMOND_RING_MOVE";
 
     public const int MaxSyzygyStacks = 3;
+    public const int InitialArtifact = 3;
     public const int DiamondRingDamagePerSyzygy = 4;
     public const int AscensionDiamondRingDamagePerSyzygy = 5;
     public const int DiamondRingHitCount = 2;
@@ -69,6 +70,7 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
     private const string DiamondRingHitSfx = "event:/sfx/enemy/enemy_attacks/punch_construct/punch_construct_attack_single";
 
     private bool _convergenceAlreadyPlayed;
+    private bool _initialArtifactApplied;
     private bool _isExecutingDiamondRing;
     private bool _deathHandled;
 
@@ -124,6 +126,7 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
         ModelDb.Power<ThingsSolunarCadencePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsLunarFrostPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsSolarScorchPower>().ResolvedBigIconPath,
+        ModelDb.Power<ArtifactPower>().ResolvedBigIconPath,
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
         ModelDb.Power<WeakPower>().ResolvedBigIconPath,
         ModelDb.Card<ThingsTidalDrenchCard>().PortraitPath,
@@ -162,6 +165,7 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
     {
         base.AfterCloned();
         _convergenceAlreadyPlayed = false;
+        _initialArtifactApplied = false;
         _isExecutingDiamondRing = false;
         _deathHandled = false;
     }
@@ -199,6 +203,17 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
                 new ThrowingPlayerChoiceContext(),
                 Creature,
                 ThingsSolunarCadencePower.IgniteInterval,
+                Creature,
+                null);
+        }
+
+        if (!_initialArtifactApplied)
+        {
+            _initialArtifactApplied = true;
+            await PowerCmd.Apply<ArtifactPower>(
+                new ThrowingPlayerChoiceContext(),
+                Creature,
+                InitialArtifact,
                 Creature,
                 null);
         }

@@ -17,15 +17,13 @@ using STS2_Things.Enchantments;
 namespace STS2_Things.Events;
 
 /// <summary>
-/// Depths event offering Royally Approved (7 Max HP + 100 Gold) or Counterfeit Approval (55 Gold),
-/// plus a small thematic Gold fallback.
+/// Depths event offering Royally Approved (7 Max HP + 100 Gold) or Counterfeit Approval (55 Gold).
 /// </summary>
 public sealed class ThingsGildedPress : ThingsEventModel
 {
     public const int SealMaxHpLoss = 7;
     public const int SealGoldCost = 100;
     public const int MoldGoldCost = 55;
-    public const int ScrapeGold = 30;
 
     private bool _settling;
 
@@ -40,7 +38,6 @@ public sealed class ThingsGildedPress : ThingsEventModel
         new MaxHpVar(SealMaxHpLoss),
         new GoldVar("SealGold", SealGoldCost),
         new GoldVar(MoldGoldCost),
-        new GoldVar("ScrapeGold", ScrapeGold),
     ];
 
     public override bool IsAllowed(IRunState runState) =>
@@ -53,7 +50,7 @@ public sealed class ThingsGildedPress : ThingsEventModel
                     && player.Deck.Cards.Any(CanApplyEnchantment<ThingsCounterfeitApproval>))));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "SEAL", "WAX_MOLD", "SCRAPE_GOLD");
+        DepthsEventDefaults.DescribeOptions(this, "SEAL", "WAX_MOLD");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
@@ -114,12 +111,16 @@ public sealed class ThingsGildedPress : ThingsEventModel
                 HoverTipFactory.FromEnchantment<ThingsCounterfeitApproval>()),
         };
 
-        return
-        [
-            sealOption,
-            moldOption,
-            new EventOption(this, ScrapeGoldDust, InitialOptionKey("SCRAPE_GOLD")),
-        ];
+        bool canSeal = !lowMaxHp && hasSealCard && !lowSealGold;
+        bool canMold = hasMoldCard && hasGold;
+        List<EventOption> options = [sealOption, moldOption];
+        // Zero-softlock fallback only when both seal options are locked (e.g. co-op peer lacking Gold or eligible cards).
+        if (!canSeal && !canMold)
+        {
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        }
+
+        return options;
     }
 
     private bool BeginSettlement()
@@ -201,12 +202,12 @@ public sealed class ThingsGildedPress : ThingsEventModel
         static player => PlayerCmd.LoseGold(MoldGoldCost, player, GoldLossType.Spent),
         canKill: false);
 
-    private async Task ScrapeGoldDust()
+    private Task Leave()
     {
         if (!BeginSettlement())
-            return;
-        await PlayerCmd.GainGold(ScrapeGold, EventOwner);
-        Finish("SCRAPE_GOLD.description");
+            return Task.CompletedTask;
+        Finish("LEAVE.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

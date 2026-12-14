@@ -534,6 +534,249 @@ test("deterministic fingerprinting & external mod attribution (PortraitPatch vs 
   assert.equal(a5.cluster_key, "manual:TreasureRoom");
 });
 
+test("auto-attribution: Adnermo.STS2_Things Harmony owners are recognized as STS2_Things", () => {
+  // 1. Adnermo.STS2_Things on a Harmony-patched vanilla method -> mod_runtime_error (STS2_Things), NOT external
+  const ownHarmony = payload(4);
+  ownHarmony.run.harmony_patches = [{
+    method: "MegaCrit.Sts2.Core.Rooms.RewardRoom.GenerateRewards",
+    owners: ["Adnermo.STS2_Things"],
+  }];
+  ownHarmony.run.runtime_faults = [{
+    exception_type: "System.NullReferenceException",
+    message: "Object reference not set to an instance of an object.",
+    top_frame: "MegaCrit.Sts2.Core.Rooms.RewardRoom.GenerateRewards_Patch1",
+    harmony_owners: ["Adnermo.STS2_Things"],
+    stack: ["at MegaCrit.Sts2.Core.Rooms.RewardRoom.GenerateRewards_Patch1(RewardRoom this)"],
+    count: 1,
+  }];
+  const r1 = analyzeReport(ownHarmony);
+  assert.equal(r1.attributed_mod_id, "STS2_Things");
+  assert.equal(r1.category, "mod_runtime_error");
+  assert.equal(r1.cluster_key, "things:NullReferenceException:RewardRoom.GenerateRewards");
+
+  // 2. Sub-ID Harmony owner (e.g. Adnermo.STS2_Things.MonsterStatScaling) via fault.harmony_owners fallback
+  const subOwner = payload(4);
+  subOwner.run.runtime_faults = [{
+    exception_type: "System.InvalidOperationException",
+    message: "Sequence contains no elements",
+    top_frame: "MegaCrit.Sts2.Core.Entities.Creatures.Creature.SetMaxHp",
+    harmony_owners: ["Adnermo.STS2_Things.MonsterStatScaling"],
+    stack: ["at MegaCrit.Sts2.Core.Entities.Creatures.Creature.SetMaxHp(Int32 value)"],
+    count: 1,
+  }];
+  const r2 = analyzeReport(subOwner);
+  assert.equal(r2.attributed_mod_id, "STS2_Things");
+  assert.equal(r2.category, "mod_runtime_error");
+
+  // 3. Co-patched method with Adnermo.STS2_Things + external MomoLib still attributes external mod
+  const coPatched = payload(4);
+  coPatched.run.harmony_patches = [{
+    method: "MegaCrit.Sts2.Core.Combat.CombatManager.EndTurn",
+    owners: ["Adnermo.STS2_Things", "MomoLib"],
+  }];
+  coPatched.run.runtime_faults = [{
+    exception_type: "System.IndexOutOfRangeException",
+    message: "Index was outside the bounds of the array.",
+    harmony_owners: ["Adnermo.STS2_Things", "MomoLib"],
+    stack: ["at MegaCrit.Sts2.Core.Combat.CombatManager.EndTurn_Patch1(Object self)"],
+    count: 1,
+  }];
+  const r3 = analyzeReport(coPatched);
+  assert.equal(r3.attributed_mod_id, "external:MomoLib");
+  assert.equal(r3.category, "external_mod_conflict");
+});
+
+test("auto-attribution: passive ChecksumTracker/StateDivergence diagnostic hooks are not blamed for desync", () => {
+  // 1. 6f921947 shape: STS2-RitsuLib only hooks ChecksumTracker.CompareChecksums / LogStateDivergence
+  const passiveDesync = payload(4);
+  passiveDesync.run.active_mods.push({id: "STS2-RitsuLib", version: "1.0.0"});
+  passiveDesync.run.desync = {detected: true, summary: "Checksum mismatch at state 17"};
+  passiveDesync.run.checkpoint = {available: true, encounter_id: "LEECH_MOTHER_ENCOUNTER"};
+  passiveDesync.run.harmony_patches = [
+    {
+      method: "MegaCrit.Sts2.Core.Multiplayer.Game.ChecksumTracker.CompareChecksums",
+      owners: ["STS2-RitsuLib"],
+      postfixes: [{owner: "STS2-RitsuLib", method: "RitsuLibSidecarChecksumDivergenceRelayPatch.Postfix"}],
+    },
+    {
+      method: "MegaCrit.Sts2.Core.Multiplayer.Game.ChecksumTracker.LogStateDivergence",
+      owners: ["STS2-RitsuLib"],
+      postfixes: [{owner: "STS2-RitsuLib", method: "StateDivergenceDiagnosticsLogPatch.Postfix"}],
+    },
+  ];
+  passiveDesync.run.runtime_faults = [{
+    exception_type: "runtime_error",
+    message: "State divergence detected for state 17 (RitsuLib relay logged)",
+    top_frame: "MegaCrit.Sts2.Core.Multiplayer.Game.ChecksumTracker.LogStateDivergence_Patch1",
+    harmony_owners: ["STS2-RitsuLib"],
+    stack: [
+      "at Godot.GD.PushError(String msg)",
+      "at MegaCrit.Sts2.Core.Logging.Log.Error(String msg)",
+      "at MegaCrit.Sts2.Core.Multiplayer.Game.ChecksumTracker.LogStateDivergence_Patch1(ChecksumTracker this)",
+      "at MegaCrit.Sts2.Core.Multiplayer.Game.ChecksumTracker.CompareChecksums_Patch1(ChecksumTracker this)",
+      "at MegaCrit.Sts2.Core.Runs.RunManager.OnStateDivergence(Object sender)",
+    ],
+    count: 1,
+  }];
+  const r1 = analyzeReport(passiveDesync);
+  assert.equal(r1.category, "multiplayer_desync");
+  assert.equal(r1.attributed_mod_id, "");
+  assert.equal(r1.cluster_key, "desync:LEECH_MOTHER_ENCOUNTER");
+
+  // 2. RunManager.OnStateDivergence & unqualified ChecksumTracker.CompareChecksums without harmony_patches
+  for (const frame of [
+    "MegaCrit.Sts2.Core.Runs.RunManager.OnStateDivergence_Patch1",
+    "ChecksumTracker.CompareChecksums_Patch1",
+  ]) {
+    const p = payload(4);
+    p.run.active_mods.push({id: "STS2-RitsuLib", version: "1.0.0"});
+    p.run.desync = {detected: true};
+    p.run.runtime_faults = [{
+      exception_type: "runtime_error",
+      message: "State divergence",
+      top_frame: frame,
+      harmony_owners: ["STS2-RitsuLib"],
+      stack: [`at ${frame}(Object self)`],
+      count: 1,
+    }];
+    const res = analyzeReport(p);
+    assert.equal(res.category, "multiplayer_desync");
+    assert.equal(res.attributed_mod_id, "");
+  }
+
+  // 3. Desync with both a real gameplay fault AND a passive ChecksumTracker log blames the real gameplay fault
+  const withGameplayFault = structuredClone(passiveDesync);
+  withGameplayFault.run.harmony_patches.push({
+    method: "MegaCrit.Sts2.Core.Combat.CombatManager.EndTurn",
+    owners: ["MomoLib"],
+  });
+  withGameplayFault.run.events = [{
+    at: "2026-12-13T09:00:02.000Z",
+    kind: "runtime_error",
+    detail: {
+      exception_type: "runtime_error",
+      message: "State divergence detected",
+      top_frame: "MegaCrit.Sts2.Core.Multiplayer.Game.ChecksumTracker.LogStateDivergence_Patch1",
+      frames: ["MegaCrit.Sts2.Core.Multiplayer.Game.ChecksumTracker.LogStateDivergence_Patch1"],
+    },
+  }];
+  withGameplayFault.run.runtime_faults.unshift({
+    exception_type: "System.NullReferenceException",
+    message: "Object reference not set",
+    top_frame: "MegaCrit.Sts2.Core.Combat.CombatManager.EndTurn_Patch1",
+    harmony_owners: ["MomoLib"],
+    stack: ["at MegaCrit.Sts2.Core.Combat.CombatManager.EndTurn_Patch1(Object self)"],
+    count: 1,
+  });
+  const r3 = analyzeReport(withGameplayFault);
+  assert.equal(r3.category, "multiplayer_desync");
+  assert.equal(r3.attributed_mod_id, "external:MomoLib");
+
+  // 4. Non-passive gameplay method patched by STS2-RitsuLib is still properly attributed
+  const realRitsuFault = payload(4);
+  realRitsuFault.run.active_mods.push({id: "STS2-RitsuLib", version: "1.0.0"});
+  realRitsuFault.run.harmony_patches = [{
+    method: "MegaCrit.Sts2.Core.Combat.CombatManager.PlayCard",
+    owners: ["STS2-RitsuLib"],
+  }];
+  realRitsuFault.run.runtime_faults = [{
+    exception_type: "System.InvalidOperationException",
+    message: "Invalid card play state",
+    harmony_owners: ["STS2-RitsuLib"],
+    stack: ["at MegaCrit.Sts2.Core.Combat.CombatManager.PlayCard_Patch1(Object self)"],
+    count: 1,
+  }];
+  const r4 = analyzeReport(realRitsuFault);
+  assert.equal(r4.category, "external_mod_conflict");
+  assert.equal(r4.attributed_mod_id, "STS2-RitsuLib");
+});
+
+test("auto-attribution: pre-run same-process faults are demoted behind in-run faults", () => {
+  // 1. 88c3bef1 shape: F[11] occurred 8m48s before run.started_at (same process) and appears later in the list than in-run F[10]
+  const preRunHijack = payload(4);
+  preRunHijack.run.started_at = "2026-12-13T08:54:43.764Z";
+  preRunHijack.run.runtime_faults = [
+    {
+      exception_type: "System.InvalidOperationException",
+      message: "In-run combat action failure",
+      top_frame: "MegaCrit.Sts2.Core.Combat.CombatManager.ExecuteAction",
+      stack: ["at MegaCrit.Sts2.Core.Combat.CombatManager.ExecuteAction()"],
+      first_at: "2026-12-13T08:58:41.778Z",
+      last_at: "2026-12-13T08:58:41.778Z",
+      session: "current",
+      count: 1,
+    },
+    {
+      exception_type: "System.ObjectDisposedException",
+      message: "Stale disconnect fault from previous run in same process",
+      top_frame: "MegaCrit.Sts2.Core.Multiplayer.NetClientGameService.Disconnect_Patch1",
+      harmony_owners: ["Adnermo.STS2_Things"],
+      stack: ["at MegaCrit.Sts2.Core.Multiplayer.NetClientGameService.Disconnect_Patch1()"],
+      first_at: "2026-12-13T08:45:55.968Z",
+      last_at: "2026-12-13T08:45:55.968Z",
+      session: "current",
+      count: 1,
+    },
+  ];
+  const r1 = analyzeReport(preRunHijack);
+  assert.equal(r1.category, "game_runtime_error");
+  assert.equal(r1.attributed_mod_id, "");
+  assert.equal(r1.cluster_key, "fault:InvalidOperationException:CombatManager.ExecuteAction");
+
+  // 2. Clock margin (within 2s before run.started_at) is NOT demoted as beforeCurrentRun
+  const withinMargin = payload(4);
+  withinMargin.run.started_at = "2026-12-13T08:54:43.764Z";
+  withinMargin.run.runtime_faults = [
+    {
+      exception_type: "System.InvalidOperationException",
+      message: "In-run unattributed fault",
+      stack: ["at MegaCrit.Sts2.Core.Combat.CombatManager.ExecuteAction()"],
+      last_at: "2026-12-13T08:55:00.000Z",
+      session: "current",
+      count: 1,
+    },
+    {
+      exception_type: "System.NullReferenceException",
+      message: "Startup fault within 2s margin",
+      harmony_owners: ["Adnermo.STS2_Things"],
+      stack: ["at MegaCrit.Sts2.Core.Runs.RunManager.StartRun_Patch1()"],
+      last_at: "2026-12-13T08:54:42.500Z",
+      session: "current",
+      count: 1,
+    },
+  ];
+  const r2 = analyzeReport(withinMargin);
+  assert.equal(r2.attributed_mod_id, "STS2_Things");
+  assert.equal(r2.cluster_key, "things:NullReferenceException:RunManager.StartRun");
+
+  // 3. Deduplicated fault that started before run.started_at but recurred during the run stays in-run (uses last_at)
+  const recurred = payload(4);
+  recurred.run.started_at = "2026-12-13T08:54:43.764Z";
+  recurred.run.runtime_faults = [
+    {
+      exception_type: "System.NullReferenceException",
+      message: "Started earlier but recurred in current run",
+      harmony_owners: ["Adnermo.STS2_Things"],
+      stack: ["at MegaCrit.Sts2.Core.Combat.CombatManager.PlayCard_Patch1()"],
+      first_at: "2026-12-13T08:45:00.000Z",
+      last_at: "2026-12-13T08:59:10.000Z",
+      session: "current",
+      count: 2,
+    },
+    {
+      exception_type: "System.ObjectDisposedException",
+      message: "Only occurred before current run (first_at fallback)",
+      stack: ["at CardArtEditor.PortraitPatch.RestoreDefaultState(NCard c)"],
+      first_at: "2026-12-13T08:45:55.968Z",
+      session: "current",
+      count: 1,
+    },
+  ];
+  const r3 = analyzeReport(recurred);
+  assert.equal(r3.attributed_mod_id, "STS2_Things");
+  assert.equal(r3.cluster_key, "things:NullReferenceException:CombatManager.PlayCard");
+});
+
 test("Bearer ADMIN_API_TOKEN bypasses browser CSRF origin while Cookie enforces sameOrigin", async () => {
   const r = await intake(payload(4));
   const id = (await r.json()).report_id;

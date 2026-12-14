@@ -44,7 +44,7 @@ public sealed class ThingsWaterSponge : ThingsSpineMonster
     public override float HpBarSizeReduction => 130f;
     private int AttackDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 14, 12);
     private int SprayDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 20, 16);
-    private int SprayHealing => TryGetCreature() is { } c ? Math.Max(1, (int)Math.Ceiling(c.MaxHp * .10m)) : Math.Max(1, (int)Math.Ceiling(MaxInitialHp * .10m));
+    public int SprayHealing => TryGetCreature() is { } c ? Math.Max(1, (int)Math.Ceiling(c.MaxHp * .10m)) : Math.Max(1, (int)Math.Ceiling(MaxInitialHp * .10m));
     private int SoakBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 7);
     private int SoakWaterGain => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 2, 1);
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_attack_light";

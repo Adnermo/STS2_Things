@@ -157,9 +157,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
                 ],
                 PicassoImaginationForm.PicassoFormId => HoverTipFactory.FromAffliction<ThingsDeconstructed>(),
                 InkWashImaginationForm.InkWashFormId => HoverTipFactory.FromAffliction<ThingsBlankSpace>(),
-                AeroImaginationForm.AeroFormId => Owner?.HasPower<ThingsPurityPower>() == true
-                    ? [HoverTipFactory.FromPower<ThingsPurityPower>(), HoverTipFactory.FromPower<VigorPower>()]
-                    : [HoverTipFactory.FromPower<ThingsPurityPower>()],
+                AeroImaginationForm.AeroFormId => [HoverTipFactory.FromPower<ThingsPurityPower>()],
                 MaximalistImaginationForm.MaximalistFormId =>
                 [
                     HoverTipFactory.FromPower<ThingsMaximalismPower>(),
@@ -192,9 +190,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
                 CollageImaginationForm.CollageFormId => $"{Id.Entry}.collageDescription",
                 PicassoImaginationForm.PicassoFormId => $"{Id.Entry}.picassoDescription",
                 InkWashImaginationForm.InkWashFormId => $"{Id.Entry}.inkwashDescription",
-                AeroImaginationForm.AeroFormId => Owner?.HasPower<ThingsPurityPower>() == true
-                    ? $"{Id.Entry}.aeroRevisitDescription"
-                    : $"{Id.Entry}.aeroDescription",
+                AeroImaginationForm.AeroFormId => $"{Id.Entry}.aeroDescription",
                 MaximalistImaginationForm.MaximalistFormId => $"{Id.Entry}.maximalistDescription",
                 AsciiImaginationForm.AsciiFormId => $"{Id.Entry}.asciiDescription",
                 RealismImaginationForm.RealismFormId => $"{Id.Entry}.realismDescription",

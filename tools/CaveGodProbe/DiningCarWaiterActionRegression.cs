@@ -464,8 +464,12 @@ public partial class CaveGodProbeNode
                 int cartHpBeforeBento = cart.Creature.CurrentHp;
                 Assert(playerHpBeforeBento <= player.Creature.MaxHp - 5, "Player is missing at least 5 HP before Conductor's Bento");
                 Assert(waiterHpBeforeBento <= waiter.Creature.MaxHp - 20, "Waiter is missing at least 20 HP before Conductor's Bento");
+                LocManager.Initialize();
                 await CardPileCmd.AddToCombatAndPreview<ThingsConductorsBento>(player.Creature, PileType.Hand, 1, null);
                 ThingsConductorsBento bento = PileType.Hand.GetPile(player).Cards.OfType<ThingsConductorsBento>().Single();
+                string bento1pDesc = bento.GetDescriptionForPile(PileType.Hand);
+                Assert(bento1pDesc.Contains("20", StringComparison.Ordinal) && !bento1pDesc.Contains("{WaiterHeal}", StringComparison.Ordinal),
+                    $"1P ThingsConductorsBento resolves live WaiterHeal=20: {bento1pDesc}");
                 await PlayDishCardAsync(bento);
                 Assert(player.Creature.CurrentHp == playerHpBeforeBento + 5,
                     $"ThingsConductorsBento healed player for +5 HP ({playerHpBeforeBento} -> {player.Creature.CurrentHp})");
@@ -659,6 +663,12 @@ public partial class CaveGodProbeNode
                 Assert(manners.BillPending && manners.DisplayAmount == 0
                     && waiter.NextMove?.Id == ThingsDiningCarWaiter.PresentTheBillMoveId,
                     "4P Coop 7th dish snapped Waiter immediately to PRESENT_THE_BILL_MOVE!");
+
+                await CardPileCmd.AddToCombatAndPreview<ThingsConductorsBento>(state.Players[0].Creature, PileType.Hand, 1, null);
+                ThingsConductorsBento bento4p = PileType.Hand.GetPile(state.Players[0]).Cards.OfType<ThingsConductorsBento>().Last();
+                string bento4pDesc = bento4p.GetDescriptionForPile(PileType.Hand);
+                Assert(bento4pDesc.Contains("50", StringComparison.Ordinal) && !bento4pDesc.Contains("{WaiterHeal}", StringComparison.Ordinal),
+                    $"4P ThingsConductorsBento resolves live WaiterHeal=50: {bento4pDesc}");
             }
             finally
             {

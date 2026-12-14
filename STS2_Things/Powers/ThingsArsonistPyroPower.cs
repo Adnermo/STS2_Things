@@ -7,7 +7,6 @@ using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.Cards;
 using STS2_Things.Afflictions;
 using STS2_Things.Core.Models;
 using STS2_Things.Monsters;
@@ -15,8 +14,9 @@ using STS2_Things.Monsters;
 namespace STS2_Things.Powers;
 
 /// <summary>
-/// Innate trait on 纵火者 (Arsonist): 【纵火引燃】 (Pyromania).
-/// Communicates the 3-tick Aflame hand-ignition rule and Burn discard-pile pressure.
+/// Telegraph buff on 纵火者 (Arsonist): 【纵火狂】 (Pyromania).
+/// Applied before each Ignite Hand turn (at combat start for Turn 1 and at the end of Turn 4's Flame Burst)
+/// and removed once Ignite Hand executes.
 /// </summary>
 public sealed class ThingsArsonistPyroPower : ThingsPowerModel
 {
@@ -33,9 +33,7 @@ public sealed class ThingsArsonistPyroPower : ThingsPowerModel
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         HoverTipFactory.FromAffliction<ThingsAflame>(ThingsArsonist.EmberTickCount)
-            .Append(HoverTipFactory.FromPower<ThingsArsonistEmberPower>())
             .Append(HoverTipFactory.FromKeyword(CardKeyword.Exhaust))
-            .Append(HoverTipFactory.FromCard<Burn>())
             .DistinctBy(static tip => tip.Id);
 
     protected override string SmartDescriptionLocKey

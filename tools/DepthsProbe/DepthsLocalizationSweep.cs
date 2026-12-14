@@ -279,8 +279,10 @@ public partial class DepthsProbeNode
                     $"Borrowed Shadow power must expose Poison hover tip ({lang}).");
                 Assert(ModelDb.Power<ThingsBorrowedShadowPower>().HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("DOOM", StringComparison.OrdinalIgnoreCase)),
                     $"Borrowed Shadow power must expose Doom hover tip ({lang}).");
-                Assert(!ModelDb.Power<ThingsAbyssalSurgePower>().HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("INK_BLACKOUT", StringComparison.OrdinalIgnoreCase)),
-                    $"Abyssal Surge must not expose stale Ink Blackout hover tip ({lang}).");
+                Assert(!ModelDb.Power<ThingsAbyssalSurgePower>().IsVisible,
+                    $"Abyssal Surge must remain hidden from combat HUD ({lang}).");
+                Assert(!ModelDb.Power<ThingsAbyssalTideLockPower>().HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("ABYSSAL_SURGE", StringComparison.OrdinalIgnoreCase)),
+                    $"Tide Lock must not link hidden Abyssal Surge hover tip ({lang}).");
                 foreach (string extraKey in new[]
                 {
                     "THINGS_INK_BLACKOUT_POWER.activeDescription",

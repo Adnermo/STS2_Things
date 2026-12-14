@@ -49,27 +49,32 @@ public abstract class ThingsCardModel(
                 return _cachedPortraitPath;
             }
 
-            string atlasPath = base.PortraitPath;
-            if (_resolvedPortraitPaths.TryGetValue(atlasPath, out string? cached))
+            string fallbackPath = ImageHelper.GetImagePath(
+                $"packed/card_portraits/{Pool.Title.ToLowerInvariant()}/{Id.Entry.ToLowerInvariant()}.png");
+            if (_resolvedPortraitPaths.TryGetValue(fallbackPath, out string? cached))
             {
                 _cachedPortraitPath = cached;
                 return cached;
             }
 
+            // Check standalone packed PNG before base.PortraitPath (.tres): AtlasResourceLoader._Exists
+            // returns true whenever the fallback PNG exists, which would otherwise route card preloads
+            // through AtlasResourceLoader._Load -> LoadFallback and emit Missing sprite warnings.
+            if (ResourceLoader.Exists(fallbackPath))
+            {
+                _resolvedPortraitPaths[fallbackPath] = fallbackPath;
+                _cachedPortraitPath = fallbackPath;
+                return fallbackPath;
+            }
+
+            string atlasPath = base.PortraitPath;
             if (ResourceLoader.Exists(atlasPath))
             {
-                _resolvedPortraitPaths[atlasPath] = atlasPath;
+                _resolvedPortraitPaths[fallbackPath] = atlasPath;
                 _cachedPortraitPath = atlasPath;
                 return atlasPath;
             }
 
-            string fallbackPath = ImageHelper.GetImagePath(
-                $"packed/card_portraits/{Pool.Title.ToLowerInvariant()}/{Id.Entry.ToLowerInvariant()}.png");
-            if (ResourceLoader.Exists(fallbackPath))
-            {
-                _resolvedPortraitPaths[atlasPath] = fallbackPath;
-                _cachedPortraitPath = fallbackPath;
-            }
             return fallbackPath;
         }
     }

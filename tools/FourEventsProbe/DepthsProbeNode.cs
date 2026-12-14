@@ -270,10 +270,10 @@ public partial class DepthsProbeNode : Node
             var cb = BeginEventForPlayer<ThingsCrackedBrazier>(p, run);
             AssertTextClean(cb.Title.GetFormattedText(), $"CB Title ({lang})");
             AssertTextClean(cb.Description!.GetFormattedText(), $"CB Init ({lang})");
-            foreach (string opt in new[] { "TEMPER", "TEMPER_LOW_HP", "TEMPER_NO_CARD", "BURN_CARD", "BURN_NO_CARD", "WARM_HANDS" })
+            foreach (string opt in new[] { "TEMPER", "TEMPER_LOW_HP", "TEMPER_NO_CARD", "BURN_CARD", "BURN_NO_CARD", "LEAVE" })
                 AssertTextClean(FormatEventLoc(cb, $"THINGS_CRACKED_BRAZIER.pages.INITIAL.options.{opt}.description"), $"CB opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(cb, "THINGS_CRACKED_BRAZIER.pages.INITIAL.options.WARM_HANDS.title"), $"CB opt WARM_HANDS title ({lang})");
-            foreach (string page in new[] { "TEMPER.description", "TEMPER.loss", "BURN_CARD.description", "BURN_RARE.description", "WARM_HANDS.description", "ABORTED.description" })
+            AssertTextClean(FormatEventLoc(cb, "THINGS_CRACKED_BRAZIER.pages.INITIAL.options.LEAVE.title"), $"CB opt LEAVE title ({lang})");
+            foreach (string page in new[] { "TEMPER.description", "TEMPER.loss", "BURN_CARD.description", "BURN_RARE.description", "LEAVE.description", "ABORTED.description" })
                 AssertTextClean(FormatEventLoc(cb, $"THINGS_CRACKED_BRAZIER.pages.{page}"), $"CB page {page} ({lang})");
 
             var sw = BeginEventForPlayer<ThingsSiltWinch>(p, run);
@@ -295,10 +295,10 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyChronometerRigAsync()
     {
-        // Option 1: Gear (Imbued on Skill for 75 Gold) + cancel before spending Gold
+        // Option 1: Gear (Imbued on Skill for 150 Gold) + cancel before spending Gold
         RunState run1 = SetupTestRun("cr-gear");
         Player p1 = run1.Players[0];
-        p1.Gold = 100;
+        p1.Gold = 200;
         CardModel defend = p1.Deck.Cards.First(c => c is DefendIronclad);
         CardModel strike = p1.Deck.Cards.First(c => c is StrikeIronclad);
         var ev1 = BeginEventForPlayer<ThingsChronometerRig>(p1, run1);
@@ -307,15 +307,15 @@ public partial class DepthsProbeNode : Node
         var cancel = new ProbeCardSelector(-1);
         using (ProbeRuntimeApi.UseSelector(cancel))
             await ev1.CurrentOptions[0].Chosen();
-        Assert(!ev1.IsFinished && p1.Gold == 100 && !cancel.LastOffered.Contains(strike) && cancel.LastOffered.Contains(defend),
-            "Imbued only offers Skills and canceling preserves 100 Gold");
+        Assert(!ev1.IsFinished && p1.Gold == 200 && !cancel.LastOffered.Contains(strike) && cancel.LastOffered.Contains(defend),
+            "Imbued only offers Skills and canceling preserves 200 Gold");
 
         var pickDefend = new ProbeCardSelector(targetPredicate: c => c == defend);
         using (ProbeRuntimeApi.UseSelector(pickDefend))
             await ev1.CurrentOptions[0].Chosen();
-        Assert(ev1.IsFinished && ThingsChronometerRig.GearGoldCost == 75
-               && p1.Gold == 100 - ThingsChronometerRig.GearGoldCost && defend.Enchantment is Imbued,
-            "Gear deducts 75 Gold and enchants Defend with Imbued");
+        Assert(ev1.IsFinished && ThingsChronometerRig.GearGoldCost == 150
+               && p1.Gold == 200 - ThingsChronometerRig.GearGoldCost && defend.Enchantment is Imbued,
+            "Gear deducts 150 Gold and enchants Defend with Imbued");
 
         // Option 2: Pin (PerfectFit for 7 Max HP) + cancel before Max HP loss
         RunState run2 = SetupTestRun("cr-pin");
@@ -366,7 +366,7 @@ public partial class DepthsProbeNode : Node
         pLocks.Gold = ThingsChronometerRig.GearGoldCost - 1;
         pLocks.Creature.SetMaxHpInternal(ThingsChronometerRig.PinMaxHpLoss);
         Assert(!ModelDb.Event<ThingsChronometerRig>().IsAllowed(runLocks),
-            "ChronometerRig IsAllowed false when Gold < 75 and Max HP <= 7");
+            "ChronometerRig IsAllowed false when Gold < 150 and Max HP <= 7");
         var evLocks = BeginEventForPlayer<ThingsChronometerRig>(pLocks, runLocks);
         Assert(evLocks.CurrentOptions[0].IsLocked && evLocks.CurrentOptions[1].IsLocked
                && !evLocks.CurrentOptions[2].IsLocked && evLocks.CurrentOptions[2].TextKey.Contains("OIL_POTION", StringComparison.Ordinal),
@@ -477,7 +477,9 @@ public partial class DepthsProbeNode : Node
         int maxHpBefore = p1.Creature.MaxHp;
 
         var ev1 = BeginEventForPlayer<ThingsCrackedBrazier>(p1, run1);
-        Assert(ev1.CurrentOptions[0].WillKillPlayer != null, "Temper advertises Max HP loss");
+        Assert(ev1.CurrentOptions.Count == 2 && !ev1.CurrentOptions[0].IsLocked && !ev1.CurrentOptions[1].IsLocked
+               && ev1.CurrentOptions[0].WillKillPlayer != null,
+            "CrackedBrazier shows 2 initial options [TEMPER, BURN_CARD] with Max HP warning on TEMPER");
         CardHoverTip? burnTip = ev1.CurrentOptions[0].HoverTips.OfType<CardHoverTip>().FirstOrDefault(tip => tip.Card is Burn);
         Assert(burnTip != null && burnTip.Card.Type == CardType.Status && burnTip.Card.Keywords.Contains(CardKeyword.Eternal) && !burnTip.Card.IsRemovable,
             "Temper option hover tips preview Burn status card with Eternal keyword attached");
@@ -589,17 +591,35 @@ public partial class DepthsProbeNode : Node
                && p3.Relics[^1].Rarity == RelicRarity.Common,
             $"Burning Rare card grants 1 bonus Common Relic + 1 Disperse Burn (hp={p3.Creature.CurrentHp}, expected={hp3 + maxHpGain3}, relic={p3.Relics[^1].Id.Entry})");
 
-        // Option 3: Warm Hands (+10 HP heal)
-        RunState run4 = SetupTestRun("cb-warm");
-        Player p4 = run4.Players[0];
-        p4.Creature.SetCurrentHpInternal(40);
-        var ev4 = BeginEventForPlayer<ThingsCrackedBrazier>(p4, run4);
-        Assert(!ev4.CurrentOptions[2].IsLocked && ev4.CurrentOptions[2].TextKey.Contains("WARM_HANDS", StringComparison.Ordinal),
-            "CrackedBrazier option 3 is WARM_HANDS");
-        await ev4.CurrentOptions[2].Chosen();
-        Assert(ev4.IsFinished && ThingsCrackedBrazier.WarmHeal == 10
-               && p4.Creature.CurrentHp == 40 + ThingsCrackedBrazier.WarmHeal,
-            "WARM_HANDS heals 10 HP");
+        // Single-locked check: low Max HP locks TEMPER while BURN_CARD remains unlocked -> 2 options, NO LEAVE fallback
+        RunState runSingleLock = SetupTestRun("cb-single-lock");
+        Player pSingleLock = runSingleLock.Players[0];
+        pSingleLock.Creature.SetMaxHpInternal(ThingsCrackedBrazier.TemperMaxHpLoss);
+        var evSingleLock = BeginEventForPlayer<ThingsCrackedBrazier>(pSingleLock, runSingleLock);
+        Assert(evSingleLock.CurrentOptions.Count == 2
+               && evSingleLock.CurrentOptions[0].IsLocked && evSingleLock.CurrentOptions[0].TextKey.EndsWith(".TEMPER_LOW_HP", StringComparison.Ordinal)
+               && !evSingleLock.CurrentOptions[1].IsLocked,
+            "CrackedBrazier keeps 2 options without LEAVE when only TEMPER is locked");
+
+        // All-locked zero-softlock fallback: low Max HP + no removable cards locks BOTH options and appends LEAVE as 3rd option
+        RunState runAllLocked = SetupTestRun("cb-all-locked");
+        Player pAllLocked = runAllLocked.Players[0];
+        foreach (CardModel c in pAllLocked.Deck.Cards.ToList())
+            await CardPileCmd.RemoveFromDeck(c);
+        CardModel eternalBurn = runAllLocked.CreateCard<Burn>(pAllLocked);
+        eternalBurn.AddKeyword(CardKeyword.Eternal);
+        await CardPileCmd.Add(eternalBurn, PileType.Deck);
+        pAllLocked.Creature.SetMaxHpInternal(ThingsCrackedBrazier.TemperMaxHpLoss);
+        Assert(!ModelDb.Event<ThingsCrackedBrazier>().IsAllowed(runAllLocked),
+            "CrackedBrazier IsAllowed false when Max HP <= 8 and no removable cards exist");
+        var evAllLocked = BeginEventForPlayer<ThingsCrackedBrazier>(pAllLocked, runAllLocked);
+        Assert(evAllLocked.CurrentOptions.Count == 3
+               && evAllLocked.CurrentOptions[0].IsLocked && evAllLocked.CurrentOptions[0].TextKey.EndsWith(".TEMPER_LOW_HP", StringComparison.Ordinal)
+               && evAllLocked.CurrentOptions[1].IsLocked && evAllLocked.CurrentOptions[1].TextKey.EndsWith(".BURN_NO_CARD", StringComparison.Ordinal)
+               && !evAllLocked.CurrentOptions[2].IsLocked && evAllLocked.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "All-locked CrackedBrazier appends zero-softlock LEAVE fallback as 3rd option");
+        await evAllLocked.CurrentOptions[2].Chosen();
+        Assert(evAllLocked.IsFinished, "CrackedBrazier all-locked LEAVE fallback finishes cleanly");
     }
 
     private async Task VerifySiltWinchAsync()
@@ -742,7 +762,7 @@ public partial class DepthsProbeNode : Node
         [
             ("chronometer_rig", (p, r) => BeginEventForPlayer<ThingsChronometerRig>(p, r), 3),
             ("silvered_gallery", (p, r) => BeginEventForPlayer<ThingsSilveredGallery>(p, r), 3),
-            ("cracked_brazier", (p, r) => BeginEventForPlayer<ThingsCrackedBrazier>(p, r), 3),
+            ("cracked_brazier", (p, r) => BeginEventForPlayer<ThingsCrackedBrazier>(p, r), 2),
             ("silt_winch", (p, r) => BeginEventForPlayer<ThingsSiltWinch>(p, r), 2),
         ];
 
@@ -753,7 +773,7 @@ public partial class DepthsProbeNode : Node
             LocManager.Initialize();
             RunState run = SetupTestRun($"render4-{key}-{lang}");
             Player p = run.Players[0];
-            p.Gold = 120;
+            p.Gold = 200;
             CardModel previewRare = run.CreateCard<Feed>(p);
             CardCmd.Upgrade(previewRare);
             await CardPileCmd.Add(previewRare, PileType.Deck);

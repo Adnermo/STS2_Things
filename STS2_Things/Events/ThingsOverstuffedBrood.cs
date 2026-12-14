@@ -24,7 +24,6 @@ namespace STS2_Things.Events;
 /// Hive (Act 2) high-risk greed event ("过饱育婴室 / Overstuffed Brood").
 /// - Reach for the Core: gain 1 random Rare Relic + 1 Decay curse.
 /// - Incubate a Card: choose 1 deck card to add 2 full-fidelity clones, lose 10 Max HP.
-/// - Slip Out: leave cleanly with no damage.
 /// </summary>
 public sealed class ThingsOverstuffedBrood : ThingsEventModel
 {
@@ -53,7 +52,7 @@ public sealed class ThingsOverstuffedBrood : ThingsEventModel
         runState.Players.Any(player => !player.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "REACH_CORE", "CLONE_SAC", "SLASH_FLEE");
+        DepthsEventDefaults.DescribeOptions(this, "REACH_CORE", "CLONE_SAC");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState).Concat(ThingsSfx.OverstuffedBroodAssetPaths).Distinct();
@@ -76,12 +75,7 @@ public sealed class ThingsOverstuffedBrood : ThingsEventModel
                 .ThatDecreasesMaxHp(CloneMaxHpLoss)
             : new EventOption(this, null, InitialOptionKey("CLONE_LOCKED"));
 
-        EventOption fleeOption = new(
-            this,
-            SlashFleeAsync,
-            InitialOptionKey("SLASH_FLEE"));
-
-        return [reachOption, cloneOption, fleeOption];
+        return [reachOption, cloneOption];
     }
 
     private bool BeginSettlement()
@@ -163,15 +157,6 @@ public sealed class ThingsOverstuffedBrood : ThingsEventModel
 
         CardCmd.PreviewCardPileAdd(addedResults, 1.4f, CardPreviewStyle.EventLayout);
         Finish("CLONE.description");
-    }
-
-    private Task SlashFleeAsync()
-    {
-        if (!BeginSettlement())
-            return Task.CompletedTask;
-
-        Finish("FLEE.description");
-        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)
