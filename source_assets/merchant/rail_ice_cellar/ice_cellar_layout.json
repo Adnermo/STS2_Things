@@ -1,0 +1,174 @@
+{
+  "carriage_room": {
+    "canvas_size": [
+      2560,
+      1200
+    ],
+    "core_1080_rect_in_canvas": [
+      320,
+      48,
+      1920,
+      1080
+    ],
+    "core_median_luma": 32.47,
+    "wall_sconces_screen": [
+      [
+        513.7,
+        298.5
+      ],
+      [
+        806.8,
+        298.6
+      ],
+      [
+        1110.8,
+        298.7
+      ],
+      [
+        1404.2,
+        298.7
+      ]
+    ],
+    "trunk_lantern_screen": [
+      1628.3,
+      520.5
+    ],
+    "floor_pit_center_screen": [
+      1243.8,
+      779.5
+    ],
+    "windows_screen": [
+      [
+        306,
+        248,
+        150,
+        191
+      ],
+      [
+        593,
+        248,
+        152,
+        190
+      ],
+      [
+        883,
+        248,
+        152,
+        190
+      ],
+      [
+        1174,
+        248,
+        151,
+        190
+      ],
+      [
+        1463,
+        249,
+        149,
+        188
+      ]
+    ],
+    "cutout_window_panes": 10,
+    "cutout_glass_pixels": 132903,
+    "window_backdrop_rect_screen": [
+      280,
+      232,
+      1360,
+      224
+    ]
+  },
+  "window_vistas": {
+    "window_vista_far.png": {
+      "size": [
+        3840,
+        480
+      ],
+      "open_sky_pct": 26.1,
+      "wrap_seam_diff": 0.0068,
+      "green_leaks": 0
+    },
+    "window_vista_near.png": {
+      "size": [
+        3072,
+        480
+      ],
+      "open_sky_pct": 73.7,
+      "wrap_seam_diff": 0.0004,
+      "green_leaks": 0
+    }
+  },
+  "shop_pit_tray": {
+    "size": [
+      1920,
+      1075
+    ],
+    "fitted_bbox": [
+      7,
+      4,
+      1913,
+      1071
+    ],
+    "center_ice_bed_luma": 73.46,
+    "green_leaks": 0
+  },
+  "frozen_veils": {
+    "ice_veil_card_01.png": {
+      "size": [
+        344,
+        462
+      ],
+      "center_alpha_median": 0.094,
+      "max_alpha": 0.957,
+      "green_leaks": 0
+    },
+    "ice_veil_card_02.png": {
+      "size": [
+        344,
+        462
+      ],
+      "center_alpha_median": 0.071,
+      "max_alpha": 0.956,
+      "green_leaks": 0
+    },
+    "ice_veil_card_03.png": {
+      "size": [
+        344,
+        462
+      ],
+      "center_alpha_median": 0.106,
+      "max_alpha": 0.957,
+      "green_leaks": 0
+    },
+    "ice_veil_item_01.png": {
+      "size": [
+        210,
+        210
+      ],
+      "center_alpha_median": 0.019,
+      "max_alpha": 0.95,
+      "green_leaks": 0
+    },
+    "ice_veil_item_02.png": {
+      "size": [
+        210,
+        210
+      ],
+      "center_alpha_median": 0.0,
+      "max_alpha": 0.95,
+      "green_leaks": 0
+    },
+    "ice_veil_card_back.png": {
+      "size": [
+        344,
+        462
+      ]
+    },
+    "ice_veil_item_back.png": {
+      "size": [
+        210,
+        210
+      ]
+    }
+  }
+}

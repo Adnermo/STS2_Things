@@ -82,7 +82,8 @@ internal static class BugFixRegressions
         VerifyThingsAssetCacheIconProtection();
         VerifyDirectPngRelicAndEventPreloads();
         VerifyPotionFilterCompatAndMerchantSlotGuard();
-        GD.Print("BUGFIX_REGRESSIONS_PASS groups=24");
+        VerifyJourneyTrainAllEncountersAndCorridorRoomGenScope();
+        GD.Print("BUGFIX_REGRESSIONS_PASS groups=25");
     }
 
     public static void RunHeadlessCoreRegressions()
@@ -95,7 +96,8 @@ internal static class BugFixRegressions
         VerifyThingsAssetCacheIconProtection();
         VerifyDirectPngRelicAndEventPreloads();
         VerifyPotionFilterCompatAndMerchantSlotGuard();
-        GD.Print("BUGFIX_HEADLESS_CORE_PASS groups=8");
+        VerifyJourneyTrainAllEncountersAndCorridorRoomGenScope();
+        GD.Print("BUGFIX_HEADLESS_CORE_PASS groups=9");
     }
 
     public static async Task RunAsync(
@@ -1649,6 +1651,73 @@ internal static class BugFixRegressions
         {
             missingDepthField.SetValue(null, savedMissingDepth);
         }
+
+        // 4) AssetLoadingSessionCheckLoadingStatusTokenDrainPatch + ThreadedScenePreloadGuardPatch main-thread atlas prewarm
+        // Regression (dd17747a / missing enemy intents):
+        // When a WorkerThreadPool task short-circuits with 7L (Error.FileNotFound), Godot 4.5.1 leaves a failed
+        // LoadToken pinned in thread_load_tasks because vanilla AssetLoadingSession.CheckLoadingStatus never calls
+        // LoadThreadedGet on ThreadLoadStatus.Failed. Our Priority.First Prefix drains the failed token so main-thread
+        // ResourceLoader.Load genuinely recovers the real AtlasTexture / fallback texture without poisoning _failedAssets.
+        Type drainPatchType = FindModType(asm, "AssetLoadingSessionCheckLoadingStatusTokenDrainPatch");
+        MethodInfo checkLoadingStatus = AccessTools.Method(typeof(AssetLoadingSession), "CheckLoadingStatus")
+            ?? throw new InvalidOperationException("Missing AssetLoadingSession.CheckLoadingStatus.");
+        Patches? checkPatches = Harmony.GetPatchInfo(checkLoadingStatus);
+        Patch? drainPrefix = checkPatches?.Prefixes.FirstOrDefault(p => p.PatchMethod.DeclaringType == drainPatchType);
+        Require(drainPrefix != null && drainPrefix.priority == Priority.First,
+            "AssetLoadingSessionCheckLoadingStatusTokenDrainPatch Priority.First Prefix must be patched on AssetLoadingSession.CheckLoadingStatus.");
+        Require(drainPrefix!.PatchMethod.GetParameters().All(p => !p.IsOut),
+            "AssetLoadingSessionCheckLoadingStatusTokenDrainPatch Prefix must have zero out parameters (ARM64 safe).");
+
+        FieldInfo loadingQueueField = AccessTools.Field(typeof(AssetLoadingSession), "_loading")
+            ?? throw new InvalidOperationException("Missing AssetLoadingSession._loading field.");
+        FieldInfo failedAssetsField = AccessTools.Field(typeof(AssetCache), "_failedAssets")
+            ?? throw new InvalidOperationException("Missing AssetCache._failedAssets field.");
+
+        var atlasLoader = new AtlasResourceLoader();
+        ResourceLoader.AddResourceFormatLoader(atlasLoader, atFront: true);
+        try
+        {
+            // 4a) Main-thread AssetLoadingSession ctor prewarms unloaded atlases (e.g. intent_atlas) before worker tasks run.
+            if (Godot.FileAccess.FileExists("res://images/atlases/intent_atlas.tpsheet"))
+            {
+                const string intentSpritePath = "res://images/atlases/intent_atlas.sprites/defend/intent_defend_00.tres";
+                AtlasManager.Clear();
+                Require(!AtlasManager.IsAtlasLoaded("intent_atlas"),
+                    "Precondition failed: intent_atlas should start unloaded after AtlasManager.Clear().");
+
+                var prewarmCache = new System.Collections.Concurrent.ConcurrentDictionary<string, Resource>(StringComparer.Ordinal);
+                var prewarmAssetCache = new AssetCache();
+                var session = new AssetLoadingSession("ProbeAtlasPrewarm", [intentSpritePath], prewarmCache, prewarmAssetCache);
+                Require(AtlasManager.IsAtlasLoaded("intent_atlas"),
+                    "ThreadedScenePreloadGuardPatch must prewarm unloaded intent_atlas on the main thread during AssetLoadingSession construction.");
+
+                // 4b) Running CheckLoadingStatus with our Priority.First Prefix on an unstarted/drained queue item
+                // cleanly falls back to main-thread sync load and populates the Texture2D without poisoning _failedAssets.
+                var loadingQueue = (Queue<string>)loadingQueueField.GetValue(session)!;
+                loadingQueue.Clear();
+                loadingQueue.Enqueue(intentSpritePath);
+                checkLoadingStatus.Invoke(session, null);
+
+                Require(prewarmCache.TryGetValue(intentSpritePath, out Resource? recovered)
+                        && recovered is Texture2D recoveredTex
+                        && GodotObject.IsInstanceValid(recoveredTex),
+                    $"AssetLoadingSession.CheckLoadingStatus failed to recover Texture2D for {intentSpritePath}.");
+                var failedSet = (HashSet<string>)failedAssetsField.GetValue(prewarmAssetCache)!;
+                Require(!failedSet.Contains(intentSpritePath),
+                    $"Recovered asset {intentSpritePath} must not be poisoned in AssetCache._failedAssets.");
+                ResourceLoader.ThreadLoadStatus postStatus = ResourceLoader.LoadThreadedGetStatus(intentSpritePath);
+                Require(postStatus == ResourceLoader.ThreadLoadStatus.InvalidResource,
+                    $"CheckLoadingStatus should leave no leaked user_load_tokens for {intentSpritePath}, got {postStatus}.");
+            }
+        }
+        finally
+        {
+            ResourceLoader.RemoveResourceFormatLoader(atlasLoader);
+            AtlasManager.Clear();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
     }
 
     private static void VerifyThingsCardDirectPngPortraits()
@@ -2443,6 +2512,95 @@ internal static class BugFixRegressions
         {
             unfilledSlotB.Free();
             unfilledSlotA.Free();
+        }
+    }
+
+    private static void VerifyJourneyTrainAllEncountersAndCorridorRoomGenScope()
+    {
+        // Regression (2026-12-15 / Journey railway combat "Missing event source for combat"):
+        // ThingsJourney.AllEncounters, ModelDb.AllEncounters, and UnlockState.all must expose
+        // enabled Train Regular/Elite encounters during normal runtime so third-party mods
+        // indexing act encounters do not misclassify railway combats as event-only combats,
+        // while ActModel.GenerateRooms isolates Corridor RoomSet via IsJourneyCorridorRoomGenScope.
+        MethodInfo? generateRoomsMethod = typeof(ActModel)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(m =>
+                m.Name == nameof(ActModel.GenerateRooms) &&
+                m.GetParameters() is { Length: >= 3 } ps &&
+                ps[0].ParameterType == typeof(Rng));
+        Require(generateRoomsMethod != null, "Could not locate ActModel.GenerateRooms.");
+        Patches? patchInfo = Harmony.GetPatchInfo(generateRoomsMethod!);
+        Require(patchInfo != null &&
+                patchInfo.Prefixes.Any(p => p.PatchMethod.DeclaringType?.Name == "JourneyCorridorRoomGenerationScopePatch") &&
+                patchInfo.Finalizers.Any(p => p.PatchMethod.DeclaringType?.Name == "JourneyCorridorRoomGenerationScopePatch"),
+            "JourneyCorridorRoomGenerationScopePatch Prefix/Finalizer was not installed on ActModel.GenerateRooms.");
+
+        Type catalogType = typeof(STS2_ThingsInit).Assembly
+            .GetType("STS2_Things.Hooks.MonsterEncounterCatalog", throwOnError: true)!;
+        PropertyInfo isCorridorGenProp = catalogType.GetProperty(
+            "IsJourneyCorridorRoomGenScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        MethodInfo enterUnfiltered = catalogType.GetMethod(
+            "EnterUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        MethodInfo exitUnfiltered = catalogType.GetMethod(
+            "ExitUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        FieldInfo actRoomsField = typeof(ActModel).GetField("_rooms", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        bool prevSignalman = ThingsModConfig.GetBool(ThingsModConfig.EncounterFoghornSignalmanEnabled);
+        ThingsModConfig.SetValue(ThingsModConfig.EncounterFoghornSignalmanEnabled, true);
+        try
+        {
+            var journey = (ThingsJourney)ModelDb.Act<ThingsJourney>().ToMutable();
+            EncounterModel[] runtimeAll = journey.AllEncounters.ToArray();
+            EncounterModel[] trainPool = ThingsJourney.AllTrainRegularEncounters
+                .Concat(ThingsJourney.AllTrainEliteEncounters)
+                .ToArray();
+            Require(trainPool.Length == 7, $"Expected 7 Journey Train Regular/Elite encounters, got {trainPool.Length}.");
+
+            foreach (EncounterModel trainEnc in trainPool)
+            {
+                Require(runtimeAll.Any(e => e.Id == trainEnc.Id),
+                    $"ThingsJourney.AllEncounters missing Train encounter {trainEnc.Id} during normal runtime.");
+                Require(ModelDb.AllEncounters.Any(e => e.Id == trainEnc.Id),
+                    $"ModelDb.AllEncounters missing Train encounter {trainEnc.Id} during normal runtime.");
+                Require(UnlockState.all.HasSeenEncounter(trainEnc),
+                    $"UnlockState.all missing Train encounter {trainEnc.Id}.");
+            }
+
+            journey.GenerateRooms(new Rng(88421UL), UnlockState.all);
+            Require(!(bool)isCorridorGenProp.GetValue(null)!,
+                "IsJourneyCorridorRoomGenScope remained true after ThingsJourney.GenerateRooms.");
+            var rooms = (RoomSet)actRoomsField.GetValue(journey)!;
+            Require(rooms.normalEncounters.Count > 0 &&
+                    rooms.normalEncounters.All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                "ThingsJourney.GenerateRooms leaked a Train-exclusive encounter into Corridor normalEncounters.");
+            Require(rooms.eliteEncounters.Count > 0 &&
+                    rooms.eliteEncounters.All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                "ThingsJourney.GenerateRooms leaked a Train-exclusive encounter into Corridor eliteEncounters.");
+
+            // Corridor room generation must never pollute the normal runtime cache.
+            Require(journey.AllEncounters.Any(e => e.Id == ModelDb.Encounter<ThingsFoghornSignalmanEncounter>().Id) &&
+                    journey.AllEncounters.Any(e => e.Id == ModelDb.Encounter<ThingsCoalbellyFurnaceEncounter>().Id),
+                "ThingsJourney.AllEncounters lost Train encounters after GenerateRooms().");
+
+            // Disabling a Train encounter removes it from filtered runtime pool while keeping UnfilteredCatalogScope intact.
+            ModelId signalmanId = ModelDb.Encounter<ThingsFoghornSignalmanEncounter>().Id;
+            ThingsModConfig.SetValue(ThingsModConfig.EncounterFoghornSignalmanEnabled, false);
+            Require(journey.AllEncounters.All(e => e.Id != signalmanId),
+                "Disabling Signalman did not hide it from filtered ThingsJourney.AllEncounters.");
+            enterUnfiltered.Invoke(null, null);
+            try
+            {
+                Require(journey.AllEncounters.Any(e => e.Id == signalmanId),
+                    "UnfilteredCatalogScope hid disabled Signalman.");
+            }
+            finally
+            {
+                exitUnfiltered.Invoke(null, null);
+            }
+        }
+        finally
+        {
+            ThingsModConfig.SetValue(ThingsModConfig.EncounterFoghornSignalmanEnabled, prevSignalman);
         }
     }
 

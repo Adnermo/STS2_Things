@@ -3401,6 +3401,7 @@ def main() -> int:
         "things_gravetide_slug_boss_encounter",
         "things_origin_fogmog_boss_encounter",
         "things_scale_beetle_boss_encounter",
+        "things_snapping_jaxtree_boss_encounter",
         "things_the_legacy_boss_encounter",
         "things_bowlbug_progenitor_boss_encounter",
     }

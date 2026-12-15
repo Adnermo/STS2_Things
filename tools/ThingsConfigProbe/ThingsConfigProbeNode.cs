@@ -1053,6 +1053,68 @@ public partial class ThingsConfigProbeNode : Node
             Assert(postboxShares.Any(s => s.ActScopeKey == "journey_train"),
                 "Expected sunken_postbox EstimateEventSharesByAct to tag its journey scope as 'journey_train'.");
 
+            // 7. Journey AllEncounters / ModelDb.AllEncounters / UnlockState.all expose enabled Train
+            // encounters during normal runtime (preventing third-party mods from misclassifying
+            // railway combats as orphaned event combats), while ActModel.GenerateRooms isolates Corridor RoomSet.
+            ResetAll();
+            Type catalogType = typeof(STS2_ThingsInit).Assembly
+                .GetType("STS2_Things.Hooks.MonsterEncounterCatalog", throwOnError: true)!;
+            PropertyInfo isCorridorGenProp = catalogType.GetProperty(
+                "IsJourneyCorridorRoomGenScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+            MethodInfo enterUnfiltered = catalogType.GetMethod(
+                "EnterUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+            MethodInfo exitUnfiltered = catalogType.GetMethod(
+                "ExitUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+            FieldInfo actRoomsField = typeof(ActModel).GetField("_rooms", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            var journeyPoolCheck = (STS2_Things.Acts.ThingsJourney)ModelDb.Act<STS2_Things.Acts.ThingsJourney>().ToMutable();
+            EncounterModel[] runtimeJourney = journeyPoolCheck.AllEncounters.ToArray();
+            foreach (EncounterModel trainEnc in STS2_Things.Acts.ThingsJourney.AllTrainRegularEncounters
+                .Concat(STS2_Things.Acts.ThingsJourney.AllTrainEliteEncounters))
+            {
+                Assert(runtimeJourney.Any(e => e.Id == trainEnc.Id),
+                    $"ThingsJourney.AllEncounters missing Train encounter {trainEnc.Id} during normal runtime.");
+                Assert(ModelDb.AllEncounters.Any(e => e.Id == trainEnc.Id),
+                    $"ModelDb.AllEncounters missing Train encounter {trainEnc.Id} during normal runtime.");
+                Assert(UnlockState.all.HasSeenEncounter(trainEnc),
+                    $"UnlockState.all missing Train encounter {trainEnc.Id}.");
+            }
+
+            journeyPoolCheck.GenerateRooms(new Rng(88421UL), UnlockState.all);
+            Assert(!(bool)isCorridorGenProp.GetValue(null)!,
+                "IsJourneyCorridorRoomGenScope leaked true after ThingsJourney.GenerateRooms.");
+            var generatedRooms = (MegaCrit.Sts2.Core.Rooms.RoomSet)actRoomsField.GetValue(journeyPoolCheck)!;
+            Assert(generatedRooms.normalEncounters.Count > 0 &&
+                   generatedRooms.normalEncounters.All(e => !STS2_Things.Acts.ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                "ThingsJourney.GenerateRooms leaked a Train-exclusive encounter into Corridor normalEncounters.");
+            Assert(generatedRooms.eliteEncounters.Count > 0 &&
+                   generatedRooms.eliteEncounters.All(e => !STS2_Things.Acts.ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                "ThingsJourney.GenerateRooms leaked a Train-exclusive encounter into Corridor eliteEncounters.");
+
+            // Post-GenerateRooms runtime queries must keep Train encounters visible (corridor cache stays isolated)
+            Assert(journeyPoolCheck.AllEncounters.Any(e => e.Id == ModelDb.Encounter<ThingsFoghornSignalmanEncounter>().Id) &&
+                   journeyPoolCheck.AllEncounters.Any(e => e.Id == ModelDb.Encounter<ThingsCoalbellyFurnaceEncounter>().Id),
+                "ThingsJourney.AllEncounters lost Train encounters after GenerateRooms().");
+
+            // Disabling a Train encounter hides it from filtered AllEncounters while UnfilteredCatalogScope keeps it
+            ModelId signalmanId = ModelDb.Encounter<ThingsFoghornSignalmanEncounter>().Id;
+            ThingsModConfig.SetValue(ThingsModConfig.EncounterFoghornSignalmanEnabled, false);
+            Assert(journeyPoolCheck.AllEncounters.All(e => e.Id != signalmanId),
+                "Disabling Signalman did not omit it from filtered ThingsJourney.AllEncounters.");
+            enterUnfiltered.Invoke(null, null);
+            try
+            {
+                Assert(journeyPoolCheck.AllEncounters.Any(e => e.Id == signalmanId),
+                    "UnfilteredCatalogScope hid disabled Signalman.");
+            }
+            finally
+            {
+                exitUnfiltered.Invoke(null, null);
+            }
+            ResetAll();
+            Assert(journeyPoolCheck.AllEncounters.Any(e => e.Id == signalmanId),
+                "ResetAll did not restore Signalman to ThingsJourney.AllEncounters.");
+
             GD.Print("Guaranteed Journey, Act/Feature toggles & train encounter weights: PASS");
         }
         finally

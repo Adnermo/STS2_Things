@@ -1481,6 +1481,9 @@ public partial class CaveGodProbeNode
         Type catalogType = ImplementationAssembly.GetType("STS2_Things.Hooks.MonsterEncounterCatalog", throwOnError: true)!;
         MethodInfo enterUnfiltered = catalogType.GetMethod("EnterUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
         MethodInfo exitUnfiltered = catalogType.GetMethod("ExitUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        MethodInfo enterCorridorGen = catalogType.GetMethod("EnterJourneyCorridorRoomGenScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        MethodInfo exitCorridorGen = catalogType.GetMethod("ExitJourneyCorridorRoomGenScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        PropertyInfo isCorridorGenProp = catalogType.GetProperty("IsJourneyCorridorRoomGenScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
         FieldInfo actRoomsField = typeof(ActModel).GetField("_rooms", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         // 5a. Simulate STS2-RitsuLib's DynamicActContentPatcher eagerly calling ToArray() inside startup UnfilteredCatalogScope
@@ -1494,8 +1497,10 @@ public partial class CaveGodProbeNode
             ritsuSimHarmony.Patch(AccessTools.Method(typeof(ThingsJourney), nameof(ThingsJourney.GenerateAllEncounters)), postfix: eagerPostfix);
             ritsuSimHarmony.Patch(AccessTools.Method(typeof(ThingsDepths), nameof(ThingsDepths.GenerateAllEncounters)), postfix: eagerPostfix);
 
-            // Verify Journey: startup unfiltered materialization still catalogs all Train encounters,
-            // while subsequent normal GenerateRooms produces ZERO Train-exclusive non-boss encounters.
+            // Verify Journey:
+            // - Unfiltered catalog & normal runtime AllEncounters/ModelDb.AllEncounters both expose enabled Train encounters
+            //   (preventing third-party mods from treating railway combats as orphaned event combats);
+            // - Corridor room-generation scope & GenerateRooms() still produce ZERO Train-exclusive non-boss encounters.
             for (int s = 0; s < 5; s++)
             {
                 var journey = (ThingsJourney)ModelDb.Act<ThingsJourney>().ToMutable();
@@ -1515,12 +1520,32 @@ public partial class CaveGodProbeNode
                 Assert(unfilteredCatalog.Any(ThingsJourney.IsTrainExclusiveNonBossEncounter),
                     $"[{s}] Unfiltered catalog must include Train-exclusive encounters for Bestiary/Progress");
 
-                EncounterModel[] liveFiltered = journey.AllEncounters.ToArray();
-                Assert(liveFiltered.All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
-                    $"[{s}] Journey.AllEncounters leaked Train-exclusive encounter after startup unfiltered ToArray(): " +
-                    string.Join(", ", liveFiltered.Where(ThingsJourney.IsTrainExclusiveNonBossEncounter).Select(e => e.Id.Entry)));
+                EncounterModel[] liveRuntime = journey.AllEncounters.ToArray();
+                Assert(ThingsJourney.AllTrainRegularEncounters.All(te => liveRuntime.Any(e => e.Id == te.Id)),
+                    $"[{s}] Journey.AllEncounters must expose all enabled Train Regular encounters at runtime");
+                Assert(ThingsJourney.AllTrainEliteEncounters.All(te => liveRuntime.Any(e => e.Id == te.Id)),
+                    $"[{s}] Journey.AllEncounters must expose all enabled Train Elite encounters at runtime");
+                Assert(ThingsJourney.AllTrainRegularEncounters.All(te => ModelDb.AllEncounters.Any(e => e.Id == te.Id)) &&
+                       ThingsJourney.AllTrainEliteEncounters.All(te => ModelDb.AllEncounters.Any(e => e.Id == te.Id)),
+                    $"[{s}] ModelDb.AllEncounters must expose all enabled Journey Train encounters at runtime");
+
+                enterCorridorGen.Invoke(null, null);
+                EncounterModel[] corridorScoped;
+                try
+                {
+                    corridorScoped = journey.AllEncounters.ToArray();
+                }
+                finally
+                {
+                    exitCorridorGen.Invoke(null, null);
+                }
+                Assert(corridorScoped.All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                    $"[{s}] Journey.AllEncounters leaked Train-exclusive encounter inside CorridorRoomGenScope: " +
+                    string.Join(", ", corridorScoped.Where(ThingsJourney.IsTrainExclusiveNonBossEncounter).Select(e => e.Id.Entry)));
 
                 journey.GenerateRooms(new Rng((ulong)(9001 + s * 37)), UnlockState.all, isMultiplayer: s % 2 == 1);
+                Assert(!(bool)isCorridorGenProp.GetValue(null)!,
+                    $"[{s}] IsJourneyCorridorRoomGenScope leaked true after GenerateRooms()");
                 var rooms = (RoomSet)actRoomsField.GetValue(journey)!;
                 Assert(rooms.normalEncounters.Count > 0 && rooms.normalEncounters.All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
                     $"[{s}] Journey GenerateRooms leaked Train-exclusive encounter into normalEncounters: " +
@@ -1528,6 +1553,43 @@ public partial class CaveGodProbeNode
                 Assert(rooms.eliteEncounters.Count > 0 && rooms.eliteEncounters.All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
                     $"[{s}] Journey GenerateRooms leaked Train-exclusive encounter into eliteEncounters: " +
                     string.Join(", ", rooms.eliteEncounters.Where(ThingsJourney.IsTrainExclusiveNonBossEncounter).Select(e => e.Id.Entry)));
+
+                // Post-GenerateRooms runtime queries must still expose Train encounters (separate corridor cache)
+                EncounterModel[] postGenRuntime = journey.AllEncounters.ToArray();
+                Assert(ThingsJourney.AllTrainRegularEncounters.All(te => postGenRuntime.Any(e => e.Id == te.Id)) &&
+                       ThingsJourney.AllTrainEliteEncounters.All(te => postGenRuntime.Any(e => e.Id == te.Id)),
+                    $"[{s}] Journey.AllEncounters lost Train encounters after GenerateRooms()");
+            }
+
+            // Verify Train encounter config toggle is reflected dynamically in Journey.AllEncounters
+            // while remaining visible under UnfilteredCatalogScope.
+            {
+                var signalmanId = ModelDb.Encounter<ThingsFoghornSignalmanEncounter>().Id;
+                var toggledJourney = (ThingsJourney)ModelDb.Act<ThingsJourney>().ToMutable();
+                ClearActEncounterCaches(toggledJourney);
+                object? prevSignalman = ThingsModConfig.GetValue(ThingsModConfig.EncounterFoghornSignalmanEnabled);
+                try
+                {
+                    ThingsModConfig.SetValue(ThingsModConfig.EncounterFoghornSignalmanEnabled, false);
+                    Assert(toggledJourney.AllEncounters.All(e => e.Id != signalmanId),
+                        "Disabling Signalman should omit it from filtered Journey.AllEncounters");
+                    enterUnfiltered.Invoke(null, null);
+                    try
+                    {
+                        Assert(toggledJourney.AllEncounters.Any(e => e.Id == signalmanId),
+                            "Disabled Signalman must still appear in UnfilteredCatalogScope");
+                    }
+                    finally
+                    {
+                        exitUnfiltered.Invoke(null, null);
+                    }
+                }
+                finally
+                {
+                    ThingsModConfig.SetValue(ThingsModConfig.EncounterFoghornSignalmanEnabled, prevSignalman);
+                }
+                Assert(toggledJourney.AllEncounters.Any(e => e.Id == signalmanId),
+                    "Re-enabling Signalman should restore it to Journey.AllEncounters");
             }
 
             // Verify DrawEncounter empty-bag refill fallback stays strictly Corridor-only even when all Corridor Regulars are disabled

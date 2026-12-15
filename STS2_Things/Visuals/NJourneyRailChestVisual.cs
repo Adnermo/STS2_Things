@@ -13,32 +13,34 @@ namespace STS2_Things.Visuals;
 /// hitbox, hotkey, gold coins, singleplayer relic, and multiplayer shared relic voting
 /// stay 100% untouched. Zero run-RNG usage; zero per-frame allocations inside <c>_Draw</c>.
 /// </summary>
-public partial class NJourneyRailChestVisual : Node2D
+public partial class NJourneyRailChestVisual : Node2D, IJourneyTreasureChestVisual
 {
     public const string NodeName = "JourneyRailChestVisual";
     public const string AssetDir = "res://images/rooms/journey_rail_treasure/";
     public const string ShaderPath = "res://shaders/vfx/journey_rail_chest.gdshader";
 
-    // Texture-space landmarks matching tools/JourneyTreasureBuilder/build_rail_chest_assets.py (1218x804)
+    // Texture-space landmarks matching tools/JourneyTreasureBuilder/build_rail_chest_assets.py (v2 perspective-unified, 1218x804)
     private const float TrunkScale = 0.94f;
-    private const float PoolScale = 1.00f;
+    private const float PoolScale = TrunkScale; // exact 1:1 co-registration with 3D floor-plane homography
 
     // NTreasureButton (%Chest) on 1920x1080 sits at screen (602, 367)..(1402, 867).
     // Screen center (960, 540) == local (358, 173).
     // GoldExplosion (937, 512) == local (335, 145); GoldExplosionCollider y=842 == local y=475.
-    private static readonly Vector2 BaseAnchorLocal = new(358f, 416f);
-    private static readonly Vector2 PoolCenterLocal = new(360f, 380f);
+    private static readonly Vector2 BaseAnchorLocal = new(358f, 412f);
+    private static readonly Vector2 TexCenterBottom = new(567.0f, 676.9f);
+    // Exact co-registered pool center (576.0, 648.8 in 1218x804 coords) mapped onto local frame:
+    private static readonly Vector2 PoolCenterLocal = BaseAnchorLocal + (new Vector2(576.0f, 648.8f) - TexCenterBottom) * TrunkScale;
 
-    private static readonly Vector2 TexCenterBottom = new(567.0f, 684.4f);
-    private static readonly Vector2 TexPfl = new(135.8f, 439.5f);
+    private static readonly Vector2 TexPfl = new(135.8f, 435.0f);
     private static readonly Vector2 TexPfr = new(798.0f, 503.2f);
-    private static readonly Vector2 TexPrr = new(997.5f, 411.8f);
-    private static readonly Vector2 TexPrl = new(300.8f, 363.8f);
-    private static readonly Vector2 TexHingeMid = new(649.1f, 387.8f);
-    private static readonly Vector2 TexHandle = new(907.5f, 580.5f);
-    private static readonly Vector2 TexLeftStrapTopLeft = new(237.0f, 471.0f);
-    private static readonly Vector2 TexRightStrapTopLeft = new(604.5f, 504.0f);
-    private static readonly Vector2 TexKeyholeCenter = new(454.0f, 510.0f);
+    private static readonly Vector2 TexPrr = new(997.5f, 448.2f);
+    private static readonly Vector2 TexPrl = new(394.9f, 400.9f);
+    private static readonly Vector2 TexHingeMid = new(696.2f, 424.6f);
+    private const float HingeAngleRad = 0.07834f; // exact rear hinge axis slope P_RL -> P_RR
+    private static readonly Vector2 TexHandle = new(909.0f, 598.1f);
+    private static readonly Vector2 TexLeftStrapTopLeft = new(230.2f, 465.0f);
+    private static readonly Vector2 TexRightStrapTopLeft = new(595.5f, 501.0f);
+    private static readonly Vector2 TexKeyholeCenter = new(443.5f, 503.9f);
 
     // Hanging luggage tag pivot (top inner apex of twine loop in 145x300 sprite)
     private static readonly Vector2 TagPivotPx = new(76.5f, 16.0f);
@@ -123,6 +125,8 @@ public partial class NJourneyRailChestVisual : Node2D
         public bool SettlesOnFloor;
         public Vector2 FloorPos;
         public float FloorRot;
+        public Vector2 FloorAxisX; // unit floor tangent along rail (VP_L)
+        public Vector2 FloorAxisZ; // foreshortened floor tangent along slabs (VP_R)
         public float SettleTime;
     }
 
@@ -174,10 +178,12 @@ public partial class NJourneyRailChestVisual : Node2D
     private Sprite2D? _poolSprite;
     private Sprite2D? _strokeSprite;
     private Sprite2D? _closedSprite;
+    private Node2D? _lidOpenHingePivot;
     private Sprite2D? _lidOpenSprite;
     private Sprite2D? _cavitySprite;
     private Sprite2D? _shineSprite;
     private Sprite2D? _baseSprite;
+    private Node2D? _lidClosedHingePivot;
     private Sprite2D? _lidClosedSprite;
     private Sprite2D? _strapLeftSprite;
     private Sprite2D? _strapRightSprite;
@@ -640,20 +646,28 @@ public partial class NJourneyRailChestVisual : Node2D
         };
         _bodyPivot.AddChild(_closedSprite);
 
-        // 3c. Flipped-open quilted burgundy velvet barrel lid (pivoted strictly on rear hinge line)
+        // 3c. Flipped-open quilted burgundy velvet barrel lid anchored strictly on the sloped rear hinge axis P_RL -> P_RR
+        _lidOpenHingePivot = new Node2D
+        {
+            Name = "TrunkLidOpenHingePivot",
+            Position = TexHingeMid + unifiedOffset,
+            Rotation = HingeAngleRad,
+            Visible = false,
+        };
+        _bodyPivot.AddChild(_lidOpenHingePivot);
+
         _lidOpenSprite = new Sprite2D
         {
             Name = "TrunkLidOpen",
             Texture = _texLidOpen,
             Centered = false,
-            Position = TexHingeMid + unifiedOffset,
+            Rotation = -HingeAngleRad,
             Offset = -TexHingeMid,
             Material = _brassMat,
-            Visible = false,
         };
-        _bodyPivot.AddChild(_lidOpenSprite);
+        _lidOpenHingePivot.AddChild(_lidOpenSprite);
 
-        // 3d. Recessed dark antique-brass & burgundy velvet interior trough
+        // 3d. Recessed dark antique-brass & burgundy velvet interior trough (2 distinct 3D interior walls)
         _cavitySprite = new Sprite2D
         {
             Name = "TrunkInteriorCavity",
@@ -671,8 +685,8 @@ public partial class NJourneyRailChestVisual : Node2D
             Name = "ChestShine",
             Texture = _texShine,
             Centered = false,
-            // Pivot bottom edge centered right inside the open chest mouth
-            Position = new Vector2(548f, 466f) + unifiedOffset,
+            // Pivot bottom edge centered right inside the exact 3D box opening
+            Position = new Vector2(582f, 470f) + unifiedOffset,
             Offset = new Vector2(-520f, -622f),
             Material = shineMat,
             Modulate = new Color(1f, 0.94f, 0.78f, 0f),
@@ -725,18 +739,26 @@ public partial class NJourneyRailChestVisual : Node2D
         };
         _bodyPivot.AddChild(_strapRightSprite);
 
-        // 3i. Closed exterior barrel lid (used during 0° -> 45° unlatch tilt-up before FlipMid handoff)
+        // 3i. Closed exterior barrel lid anchored on the EXACT same sloped rear hinge axis P_RL -> P_RR
+        _lidClosedHingePivot = new Node2D
+        {
+            Name = "TrunkLidClosedHingePivot",
+            Position = TexHingeMid + unifiedOffset,
+            Rotation = HingeAngleRad,
+            Visible = false,
+        };
+        _bodyPivot.AddChild(_lidClosedHingePivot);
+
         _lidClosedSprite = new Sprite2D
         {
             Name = "TrunkLidClosed",
             Texture = _texLidClosed,
             Centered = false,
-            Position = TexHingeMid + unifiedOffset,
+            Rotation = -HingeAngleRad,
             Offset = -TexHingeMid,
             Material = _brassMat,
-            Visible = false,
         };
-        _bodyPivot.AddChild(_lidClosedSprite);
+        _lidClosedHingePivot.AddChild(_lidClosedSprite);
 
         // 3j. Golden brass-seam peek glow & keyhole flash (hover & anticipation / crack phase)
         _seamGlowLayer = new DrawProxyNode(DrawSeamGlow)
@@ -893,14 +915,28 @@ public partial class NJourneyRailChestVisual : Node2D
             }
         }
 
-        // Fluttering punched railway tickets & stamps (3 hero tickets settle permanently on platform planks!)
+        // Fluttering punched railway tickets & stamps (3 hero tickets settle flat onto the 3D stone platform plane!)
+        // Exact floor-plane positions & perspective tangent vectors exported by build_rail_chest_assets.py:
         Vector2[] floorSpots =
         [
-            new(112f, 456f), // left stone slab (ochre wheel ticket)
-            new(516f, 514f), // front-right slab (coral moon stamp)
-            new(248f, 492f), // front-left slab (sea-teal wave ticket)
+            TexToLocal(new Vector2(180f, 668f)), // front-left stone slab (ochre wheel ticket)
+            TexToLocal(new Vector2(545f, 732f)), // front-right stone slab (coral moon stamp)
+            TexToLocal(new Vector2(330f, 700f)), // front-center stone slab (sea-teal wave ticket)
         ];
-        float[] floorRots = [-0.26f, 0.21f, 0.14f];
+        // Floor X axis along rail (toward VP_L), Floor Z axis perpendicular along slabs (toward VP_R, foreshortened)
+        Vector2[] floorAxisX =
+        [
+            new(0.980f, 0.199f),
+            new(0.981f, 0.197f),
+            new(0.980f, 0.201f),
+        ];
+        Vector2[] floorAxisZ =
+        [
+            new(-0.485f, 0.165f),
+            new(-0.455f, 0.210f),
+            new(-0.470f, 0.185f),
+        ];
+        float[] floorRots = [-0.28f, 0.24f, 0.14f];
 
         for (int i = 0; i < TicketCount; i++)
         {
@@ -924,10 +960,12 @@ public partial class NJourneyRailChestVisual : Node2D
                 TumblePhase = NextFloat(ref s) * Mathf.Tau,
                 BaseRot = Mathf.Lerp(-0.7f, 0.7f, NextFloat(ref s)),
                 RotSpeed = Mathf.Lerp(-3.4f, 3.4f, NextFloat(ref s)),
-                Scale = settles ? Mathf.Lerp(0.30f, 0.35f, NextFloat(ref s)) : Mathf.Lerp(0.24f, 0.34f, NextFloat(ref s)),
+                Scale = settles ? Mathf.Lerp(0.30f, 0.34f, NextFloat(ref s)) : Mathf.Lerp(0.24f, 0.34f, NextFloat(ref s)),
                 SettlesOnFloor = settles,
                 FloorPos = settles ? floorSpots[i] : Vector2.Zero,
                 FloorRot = settles ? floorRots[i] : 0f,
+                FloorAxisX = settles ? floorAxisX[i] : Vector2.Right,
+                FloorAxisZ = settles ? floorAxisZ[i] : new Vector2(0f, 0.5f),
                 SettleTime = settles ? (1.18f + i * 0.14f) : 1.38f,
             };
         }
@@ -936,9 +974,9 @@ public partial class NJourneyRailChestVisual : Node2D
     private void ApplyVisualState(bool forceRedrawLayers = true, float stepDt = 0f)
     {
         if (_bodyPivot == null || _poolSprite == null || _strokeSprite == null || _closedSprite == null
-            || _lidOpenSprite == null || _cavitySprite == null || _shineSprite == null
-            || _baseSprite == null || _lidClosedSprite == null || _strapLeftSprite == null
-            || _strapRightSprite == null || _tagSprite == null || _tagShadowSprite == null)
+            || _lidOpenHingePivot == null || _lidOpenSprite == null || _cavitySprite == null || _shineSprite == null
+            || _baseSprite == null || _lidClosedHingePivot == null || _lidClosedSprite == null
+            || _strapLeftSprite == null || _strapRightSprite == null || _tagSprite == null || _tagShadowSprite == null)
         {
             return;
         }
@@ -972,8 +1010,8 @@ public partial class NJourneyRailChestVisual : Node2D
             _closedSprite.Visible = true;
             _baseSprite.Visible = false;
             _cavitySprite.Visible = false;
-            _lidClosedSprite.Visible = false;
-            _lidOpenSprite.Visible = false;
+            _lidClosedHingePivot.Visible = false;
+            _lidOpenHingePivot.Visible = false;
             _strapLeftSprite.Visible = false;
             _strapRightSprite.Visible = false;
             _shineSprite.Visible = false;
@@ -990,7 +1028,6 @@ public partial class NJourneyRailChestVisual : Node2D
                 float sq = Mathf.Sin(p * Mathf.Pi * 0.5f);
                 sx = Mathf.Lerp(1f, 1.046f, sq);
                 sy = Mathf.Lerp(1f, 0.922f, sq);
-                // Tiny pre-release tension jitter on final 40% of squash
                 if (p > 0.55f)
                     rumbleX += Mathf.Sin(t * 140f) * 2.2f * ((p - 0.55f) / 0.45f);
                 hitFlash = Mathf.Pow(p, 2.2f) * 0.22f;
@@ -998,23 +1035,21 @@ public partial class NJourneyRailChestVisual : Node2D
                 _closedSprite.Visible = true;
                 _baseSprite.Visible = false;
                 _cavitySprite.Visible = false;
-                _lidClosedSprite.Visible = false;
-                _lidOpenSprite.Visible = false;
+                _lidClosedHingePivot.Visible = false;
+                _lidOpenHingePivot.Visible = false;
                 _strapLeftSprite.Visible = false;
                 _strapRightSprite.Visible = false;
                 _shineSprite.Visible = false;
             }
             else if (t < FlipMid)
             {
-                // Beat 2 + Beat 3a: straps release, crack opens, exterior barrel lid tilts edge-on into hinge!
-                float p = (t - SquashEnd) / (FlipMid - SquashEnd); // 0 -> 1
-                // Spring back from squash into upward stretch recoil
+                // Beat 2 + Beat 3a: straps release, crack opens, exterior lid pivots strictly along sloped hinge axis!
+                float p = (t - SquashEnd) / (FlipMid - SquashEnd);
                 float recoil = MathF.Min(1f, p * 1.45f);
                 float recEase = 1f - MathF.Pow(1f - recoil, 3f);
                 sx = Mathf.Lerp(1.046f, 0.974f, recEase);
                 sy = Mathf.Lerp(0.922f, 1.032f, recEase);
 
-                // Smooth acceleration from slight crack (0.11..0.21) into rapid snap (0.21..0.275)
                 float crackPhase = p < 0.60f
                     ? (p / 0.60f) * 0.24f
                     : 0.24f + MathF.Pow((p - 0.60f) / 0.40f, 1.6f) * 0.76f;
@@ -1026,13 +1061,12 @@ public partial class NJourneyRailChestVisual : Node2D
                 _strapLeftSprite.Visible = true;
                 _strapRightSprite.Visible = true;
 
-                _lidClosedSprite.Visible = true;
-                _lidClosedSprite.Scale = new Vector2(1f, Mathf.Lerp(1.0f, 0.14f, crackPhase));
-                _lidClosedSprite.Rotation = Mathf.Lerp(0f, -0.055f, crackPhase);
-                _lidClosedSprite.Skew = Mathf.Lerp(0f, -0.08f, crackPhase);
-                _lidOpenSprite.Visible = false;
+                // Scaling strictly perpendicular to sloped hinge axis P_RL->P_RR keeps both hinge pins 0.00px locked!
+                _lidClosedHingePivot.Visible = true;
+                _lidClosedHingePivot.Scale = new Vector2(1f, Mathf.Lerp(1.0f, 0.14f, crackPhase));
+                _lidClosedHingePivot.Rotation = HingeAngleRad + Mathf.Lerp(0f, -0.025f, crackPhase);
+                _lidOpenHingePivot.Visible = false;
 
-                // Bright rising light peeking out right as crack widens
                 float shineP = MathF.Max(0f, (p - 0.20f) / 0.80f);
                 _shineSprite.Visible = shineP > 0.01f;
                 _shineSprite.Scale = new Vector2(Mathf.Lerp(0.76f, 0.95f, shineP), Mathf.Lerp(0.18f, 0.72f, shineP));
@@ -1042,28 +1076,26 @@ public partial class NJourneyRailChestVisual : Node2D
             }
             else
             {
-                // Beat 3b + Beat 4: quilted burgundy velvet lid swings up, overshoots, bounces on heavy hinges, settles!
+                // Beat 3b + Beat 4: 3D-projected barrel lid unfolds strictly off sloped rear hinge axis, bounces, settles!
                 float post = t - FlipMid;
-                float unfoldDur = LidPeak - FlipMid; // 0.115s snappy reveal
+                float unfoldDur = LidPeak - FlipMid;
                 float lidScaleY;
-                float lidRot;
+                float lidRotDelta;
                 if (post < unfoldDur)
                 {
                     float u = post / unfoldDur;
                     float ue = 1f - MathF.Pow(1f - u, 2.4f);
-                    lidScaleY = Mathf.Lerp(0.18f, 1.135f, ue);
-                    lidRot = Mathf.Lerp(0.05f, -0.022f, ue);
+                    lidScaleY = Mathf.Lerp(0.16f, 1.125f, ue);
+                    lidRotDelta = Mathf.Lerp(0.03f, -0.016f, ue);
                 }
                 else
                 {
-                    // True damped hinge bounce (1.135 -> 0.935 -> 1.028 -> 0.992 -> 1.000)
                     float bt = post - unfoldDur;
                     float env = MathF.Exp(-bt * 6.8f);
-                    lidScaleY = 1.0f + 0.135f * env * MathF.Cos(bt * 24.5f);
-                    lidRot = -0.022f * env * MathF.Cos(bt * 24.5f);
+                    lidScaleY = 1.0f + 0.125f * env * MathF.Cos(bt * 24.5f);
+                    lidRotDelta = -0.016f * env * MathF.Cos(bt * 24.5f);
                 }
 
-                // Body stretch recoil settles + subtle micro-thump when lid hits rear hinge stop at post ~= 0.16s
                 float bodyEnv = MathF.Exp(-post * 8.2f);
                 float hingeThump = MathF.Exp(-MathF.Pow((post - 0.17f) / 0.065f, 2f)) * 0.018f;
                 sx = 1.0f - 0.026f * bodyEnv * MathF.Cos(post * 18f) + hingeThump;
@@ -1075,10 +1107,10 @@ public partial class NJourneyRailChestVisual : Node2D
                 _cavitySprite.Visible = true;
                 _strapLeftSprite.Visible = true;
                 _strapRightSprite.Visible = true;
-                _lidClosedSprite.Visible = false;
-                _lidOpenSprite.Visible = true;
-                _lidOpenSprite.Scale = new Vector2(1f, lidScaleY);
-                _lidOpenSprite.Rotation = lidRot;
+                _lidClosedHingePivot.Visible = false;
+                _lidOpenHingePivot.Visible = true;
+                _lidOpenHingePivot.Scale = new Vector2(1f, lidScaleY);
+                _lidOpenHingePivot.Rotation = HingeAngleRad + lidRotDelta;
 
                 // Golden shine peaks brightly right after unfold, then eases into calm warm lantern breath
                 // (mirrors vanilla `shine_fade` animation during relic picking!)
@@ -1196,26 +1228,29 @@ public partial class NJourneyRailChestVisual : Node2D
         float dimEase = 0.5f - 0.5f * Mathf.Cos(_dimBlend * Mathf.Pi);
         float alphaMul = Mathf.Lerp(1.0f, 0.52f, dimEase);
 
-        // Soft Gaussian-feathered grounded contact shadow directly under the steamer trunk base
+        // Soft Gaussian-feathered grounded contact shadow aligned along trunk's exact floor footprint angle (+9.5 deg)
         float squashWiden = (_isOpened && _openTime < SquashEnd)
             ? 1f + 0.055f * Mathf.Sin((_openTime / SquashEnd) * Mathf.Pi * 0.5f)
             : 1f;
         Vector2 shadowCenter = new(346f, 404f);
-        DrawSoftEllipse(canvas, shadowCenter, 465f * squashWiden, 118f, new Color(0f, 0f, 0f, 0.72f * alphaMul));
-        DrawSoftEllipse(canvas, shadowCenter + new Vector2(10f, 10f), 365f * squashWiden, 68f, new Color(0f, 0f, 0f, 0.62f * alphaMul));
+        canvas.DrawSetTransform(shadowCenter, 0.155f, Vector2.One);
+        DrawSoftEllipse(canvas, Vector2.Zero, 465f * squashWiden, 108f, new Color(0f, 0f, 0f, 0.74f * alphaMul));
+        DrawSoftEllipse(canvas, new Vector2(8f, 8f), 365f * squashWiden, 62f, new Color(0f, 0f, 0f, 0.64f * alphaMul));
 
-        // Feather-soft warm golden lantern spill cast onto foreground station stone slabs when trunk opens
+        // Feather-soft warm golden lantern spill cast along the stone platform plane in front of the trunk
         if (_isOpened && _openTime > SquashEnd)
         {
             float p = Mathf.Clamp((_openTime - SquashEnd) / 0.25f, 0f, 1f);
             float calm = Mathf.Lerp(0.32f, 0.14f, Mathf.Clamp((_openTime - 0.45f) / 0.85f, 0f, 1f));
+            canvas.DrawSetTransform(new Vector2(342f, 456f), 0.165f, Vector2.One);
             DrawSoftEllipse(
                 canvas,
-                new Vector2(340f, 456f),
-                520f,
-                148f,
+                Vector2.Zero,
+                510f,
+                134f,
                 new Color(1.0f, 0.78f, 0.36f, p * calm * alphaMul));
         }
+        canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
 
         // Ultra-subtle coastal night mist wisps drifting over foreground gravel ballast & rail
         for (int i = 0; i < MistCount; i++)
@@ -1430,16 +1465,16 @@ public partial class NJourneyRailChestVisual : Node2D
 
             if (tk.SettlesOnFloor && age >= tk.SettleTime)
             {
-                // Resting gently on the weathered stone platform slabs after opening!
-                pos = tk.FloorPos;
-                rot = tk.FloorRot;
-                sx = tk.Scale * 0.92f;
-                sy = tk.Scale * 0.52f; // foreshortened flat on station stone perspective plane!
+                // Resting flat on the exact 3D stone platform ground plane (affine tangent basis aligned to VP_L & VP_R!)
+                float c = Mathf.Cos(tk.FloorRot);
+                float sn = Mathf.Sin(tk.FloorRot);
+                Vector2 basisX = (tk.FloorAxisX * c + tk.FloorAxisZ * sn) * tk.Scale;
+                Vector2 basisY = (-tk.FloorAxisX * sn * 0.48f + tk.FloorAxisZ * c) * tk.Scale;
                 alpha = settledAlpha * 0.92f;
-                // Subtle soft contact shadow right under settled ticket
-                canvas.DrawSetTransform(pos + new Vector2(3f, 4f), rot, new Vector2(sx * 1.04f, sy * 1.04f));
-                canvas.DrawTexture(tex, -tex.GetSize() * 0.5f, new Color(0f, 0f, 0f, alpha * 0.42f));
-                canvas.DrawSetTransform(pos, rot, new Vector2(sx, sy));
+                // Soft contact shadow directly under the flat ground-plane ticket
+                canvas.DrawSetTransformMatrix(new Transform2D(basisX * 1.04f, basisY * 1.04f, tk.FloorPos + new Vector2(3f, 4f)));
+                canvas.DrawTexture(tex, -tex.GetSize() * 0.5f, new Color(0f, 0f, 0f, alpha * 0.44f));
+                canvas.DrawSetTransformMatrix(new Transform2D(basisX, basisY, tk.FloorPos));
                 canvas.DrawTexture(tex, -tex.GetSize() * 0.5f, new Color(0.82f, 0.80f, 0.77f, alpha));
                 continue;
             }
@@ -1450,7 +1485,7 @@ public partial class NJourneyRailChestVisual : Node2D
             float u = age / tk.SettleTime;
             if (tk.SettlesOnFloor)
             {
-                // Smooth ballistic rise transitioning gracefully into sinusoidal leaf-flutter landing on exact FloorPos
+                // Smooth ballistic rise transitioning gracefully into sinusoidal leaf-flutter & exact 3D floor basis!
                 float launchArc = MathF.Sin(u * Mathf.Pi);
                 Vector2 direct = tk.StartPos.Lerp(tk.FloorPos, 1f - MathF.Pow(1f - u, 1.35f));
                 float apexLift = (260f + i * 32f) * MathF.Pow(launchArc, 0.92f);
@@ -1458,10 +1493,32 @@ public partial class NJourneyRailChestVisual : Node2D
                 pos = direct + new Vector2(flutterX, -apexLift);
                 rot = Mathf.Lerp(tk.BaseRot + tk.RotSpeed * age * 0.65f, tk.FloorRot, MathF.Pow(u, 2.4f));
                 float tumble = Mathf.Cos(age * tk.TumbleSpeed + tk.TumblePhase);
-                float flipX = Mathf.Lerp(Mathf.Sign(tumble == 0f ? 1f : tumble) * Mathf.Max(0.24f, Mathf.Abs(tumble)), 0.92f, MathF.Pow(u, 2.2f));
-                sx = tk.Scale * flipX;
-                sy = tk.Scale * Mathf.Lerp(1.0f, 0.52f, MathF.Pow(u, 2.6f));
+                float flipX = Mathf.Lerp(Mathf.Sign(tumble == 0f ? 1f : tumble) * Mathf.Max(0.24f, Mathf.Abs(tumble)), 1.0f, MathF.Pow(u, 2.2f));
                 alpha = Mathf.Clamp(u / 0.08f, 0f, 1f) * Mathf.Lerp(1.0f, settledAlpha * 0.92f, MathF.Pow(u, 1.8f));
+
+                if (alpha > 0.01f)
+                {
+                    float landT = MathF.Pow(Mathf.Clamp((u - 0.58f) / 0.42f, 0f, 1f), 1.6f);
+                    float cAir = Mathf.Cos(rot);
+                    float sAir = Mathf.Sin(rot);
+                    Vector2 airX = new Vector2(cAir, sAir) * (tk.Scale * flipX);
+                    Vector2 airY = new Vector2(-sAir, cAir) * tk.Scale;
+
+                    float cFlr = Mathf.Cos(tk.FloorRot);
+                    float sFlr = Mathf.Sin(tk.FloorRot);
+                    Vector2 flrX = (tk.FloorAxisX * cFlr + tk.FloorAxisZ * sFlr) * tk.Scale;
+                    Vector2 flrY = (-tk.FloorAxisX * sFlr * 0.48f + tk.FloorAxisZ * cFlr) * tk.Scale;
+
+                    Vector2 bx = airX.Lerp(flrX, landT);
+                    Vector2 by = airY.Lerp(flrY, landT);
+                    canvas.DrawSetTransformMatrix(new Transform2D(bx, by, pos));
+                    canvas.DrawTexture(tex, -tex.GetSize() * 0.5f, new Color(
+                        Mathf.Lerp(0.96f, 0.82f, landT),
+                        Mathf.Lerp(0.93f, 0.80f, landT),
+                        Mathf.Lerp(0.87f, 0.77f, landT),
+                        alpha));
+                }
+                continue;
             }
             else
             {

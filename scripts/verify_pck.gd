@@ -20,6 +20,7 @@ func _initialize() -> void:
 		"things_gravetide_slug_boss_encounter",
 		"things_origin_fogmog_boss_encounter",
 		"things_scale_beetle_boss_encounter",
+		"things_snapping_jaxtree_boss_encounter",
 		"things_the_legacy_boss_encounter",
 		"things_bowlbug_progenitor_boss_encounter",
 		"things_cave_god_boss_encounter",
@@ -211,6 +212,7 @@ func _initialize() -> void:
 	_verify_wav_loop("res://music/depths/depths_a2_combat.wav", 4000000)
 	_verify_wav_loop("res://music/depths/depths_a2_explore.wav", 1000000)
 	_verify_wav_loop("res://music/journey/journey_rest_site_theme.wav", 9000000)
+	_verify_wav_loop("res://sfx/journey/ice_cellar_ambience.wav", 400000)
 	for region in ["overgrowth", "underdocks", "hive", "things_depths", "glory", "things_journey"]:
 		for state in ["locked", "unlocked"]:
 			_verify_texture(
@@ -307,6 +309,16 @@ func _initialize() -> void:
 		"res://sfx/journey/rail_chest_hover-02.wav",
 		"res://sfx/journey/rail_chest_open-01.wav",
 		"res://sfx/journey/rail_chest_open-02.wav",
+		"res://sfx/journey/corridor_chest_hover-01.wav",
+		"res://sfx/journey/corridor_chest_hover-02.wav",
+		"res://sfx/journey/corridor_chest_open-01.wav",
+		"res://sfx/journey/corridor_chest_open-02.wav",
+		"res://sfx/journey/ice_cellar_rug_open-01.wav",
+		"res://sfx/journey/ice_cellar_rug_open-02.wav",
+		"res://sfx/journey/ice_cellar_rug_close-01.wav",
+		"res://sfx/journey/ice_cellar_rug_close-02.wav",
+		"res://sfx/journey/ice_cellar_ice_break-01.wav",
+		"res://sfx/journey/ice_cellar_ice_break-02.wav",
 		"res://sfx/monsters/train_turret_aim-01.wav",
 		"res://sfx/monsters/train_turret_aim-02.wav",
 		"res://sfx/origin_fogmog/origin_fogmog_attack-01.wav",
@@ -354,6 +366,41 @@ func _initialize() -> void:
 	var rail_chest_shader := ResourceLoader.load("res://shaders/vfx/journey_rail_chest.gdshader")
 	if not (rail_chest_shader is Shader):
 		_fail("Missing or invalid res://shaders/vfx/journey_rail_chest.gdshader")
+	_verify_texture("res://images/rooms/journey_corridor_treasure/corridor_floor_pool.png", Vector2i(1320, 520))
+	_verify_texture("res://images/rooms/journey_corridor_treasure/coffer_closed.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_corridor_treasure/coffer_stroke.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_corridor_treasure/coffer_base.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_corridor_treasure/coffer_interior_cavity.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_corridor_treasure/coffer_lid_closed.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_corridor_treasure/coffer_lid_open.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_corridor_treasure/coffer_shine.png", Vector2i(1040, 680))
+	_verify_texture("res://images/rooms/journey_corridor_treasure/astrolabe_dial.png", Vector2i(220, 220))
+	_verify_texture("res://images/rooms/journey_corridor_treasure/prop_amber_prism.png", Vector2i(180, 220))
+	_verify_texture("res://images/rooms/journey_corridor_treasure/prop_sapphire_pane.png", Vector2i(170, 220))
+	_verify_texture("res://images/rooms/journey_corridor_treasure/prop_gallery_bookmark.png", Vector2i(140, 280))
+	var corridor_chest_shader := ResourceLoader.load("res://shaders/vfx/journey_corridor_chest.gdshader")
+	if not (corridor_chest_shader is Shader):
+		_fail("Missing or invalid res://shaders/vfx/journey_corridor_chest.gdshader")
+	_verify_texture("res://images/rooms/journey_rail_ice_cellar/ice_cellar_carriage_bg.png", Vector2i(2560, 1200))
+	_verify_texture("res://images/rooms/journey_rail_ice_cellar/window_vista_far.png", Vector2i(3840, 480))
+	_verify_texture("res://images/rooms/journey_rail_ice_cellar/window_vista_near.png", Vector2i(3072, 480))
+	_verify_texture("res://images/rooms/journey_rail_ice_cellar/ice_cellar_rug.png", Vector2i(1920, 1075))
+	_verify_texture("res://images/rooms/journey_rail_ice_cellar/ice_veil_card_01.png", Vector2i(344, 462))
+	_verify_texture("res://images/rooms/journey_rail_ice_cellar/ice_veil_card_02.png", Vector2i(344, 462))
+	_verify_texture("res://images/rooms/journey_rail_ice_cellar/ice_veil_card_03.png", Vector2i(344, 462))
+	_verify_texture("res://images/rooms/journey_rail_ice_cellar/ice_veil_item_01.png", Vector2i(210, 210))
+	_verify_texture("res://images/rooms/journey_rail_ice_cellar/ice_veil_item_02.png", Vector2i(210, 210))
+	_verify_texture("res://images/rooms/journey_rail_ice_cellar/ice_veil_card_back.png", Vector2i(344, 462))
+	_verify_texture("res://images/rooms/journey_rail_ice_cellar/ice_veil_item_back.png", Vector2i(210, 210))
+	var ice_bg_shader := ResourceLoader.load("res://shaders/vfx/journey_rail_ice_cellar_bg.gdshader")
+	if not (ice_bg_shader is Shader):
+		_fail("Missing or invalid res://shaders/vfx/journey_rail_ice_cellar_bg.gdshader")
+	var ice_window_snow_shader := ResourceLoader.load("res://shaders/vfx/journey_rail_ice_cellar_window_snow.gdshader")
+	if not (ice_window_snow_shader is Shader):
+		_fail("Missing or invalid res://shaders/vfx/journey_rail_ice_cellar_window_snow.gdshader")
+	var ice_rug_shader := ResourceLoader.load("res://shaders/vfx/journey_rail_ice_cellar_rug.gdshader")
+	if not (ice_rug_shader is Shader):
+		_fail("Missing or invalid res://shaders/vfx/journey_rail_ice_cellar_rug.gdshader")
 	_verify_texture(
 		"res://images/rooms/journey_train/journey_train_parallel_turret_base.png",
 		Vector2i(512, 288),

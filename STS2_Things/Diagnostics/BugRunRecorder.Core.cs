@@ -229,12 +229,14 @@ internal static class BugRunRecorder
         }
     }
 
+    private const int MaxRecentChecksums = 32;
+
     private static void OnChecksumGenerated(NetChecksumData data, string context, NetFullCombatState fullState)
     {
         lock (ChecksumGate)
         {
             RecentChecksums.Add(new TrackedLocalChecksum(data.id, data.checksum, context ?? string.Empty, fullState));
-            while (RecentChecksums.Count > 24)
+            while (RecentChecksums.Count > MaxRecentChecksums)
             {
                 RecentChecksums.RemoveAt(0);
             }
@@ -247,24 +249,24 @@ internal static class BugRunRecorder
     {
         try
         {
-            TrackedLocalChecksum? latestLocal;
+            TrackedLocalChecksum? matchedLocal;
             lock (ChecksumGate)
             {
-                latestLocal = RecentChecksums.Count > 0 ? RecentChecksums[^1] : null;
+                matchedLocal = FindMatchingLocalChecksumLocked(remoteState);
             }
 
             var run = RunManager.Instance.DebugOnlyGetState();
-            NetFullCombatState? localState = latestLocal?.State
+            NetFullCombatState? localState = matchedLocal?.State
                 ?? (run is not null ? NetFullCombatState.FromRun(run, null) : null);
             if (localState is null) return;
 
-            uint? localHash = latestLocal?.Checksum ?? _checksumTracker?.GenerateChecksum(localState);
+            uint? localHash = matchedLocal?.Checksum ?? _checksumTracker?.GenerateChecksum(localState);
             uint? remoteHash = _checksumTracker?.GenerateChecksum(remoteState);
             RecordStateDivergence(
                 localState,
                 remoteState,
-                latestLocal?.Id,
-                latestLocal?.Context,
+                matchedLocal?.Id,
+                matchedLocal?.Context,
                 localHash,
                 remoteHash);
         }
@@ -272,6 +274,61 @@ internal static class BugRunRecorder
         {
             // Divergence observation must never crash multiplayer disconnect cleanup.
         }
+    }
+
+    private static TrackedLocalChecksum? FindMatchingLocalChecksumLocked(NetFullCombatState remoteState)
+    {
+        if (RecentChecksums.Count == 0)
+            return null;
+
+        // Pass 1: action-bound checksums match by (lastExecutedActionId, lastExecutedHookId)
+        // so delayed StateDivergenceMessage round-trips diff against the exact diverged action
+        // instead of a later action that already ran on the Host.
+        if (remoteState.lastExecutedActionId.HasValue)
+        {
+            for (int i = RecentChecksums.Count - 1; i >= 0; i--)
+            {
+                TrackedLocalChecksum candidate = RecentChecksums[i];
+                if (candidate.State.lastExecutedActionId == remoteState.lastExecutedActionId
+                    && candidate.State.lastExecutedHookId == remoteState.lastExecutedHookId)
+                {
+                    return candidate;
+                }
+            }
+        }
+        else
+        {
+            // Pass 2: turn/phase-boundary checksums (no action ID) match by hook ID and per-player (turnNumber, phase).
+            for (int i = RecentChecksums.Count - 1; i >= 0; i--)
+            {
+                TrackedLocalChecksum candidate = RecentChecksums[i];
+                if (!candidate.State.lastExecutedActionId.HasValue
+                    && candidate.State.lastExecutedHookId == remoteState.lastExecutedHookId
+                    && HasMatchingPlayerTurnAndPhase(candidate.State, remoteState))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return RecentChecksums[^1];
+    }
+
+    private static bool HasMatchingPlayerTurnAndPhase(NetFullCombatState local, NetFullCombatState remote)
+    {
+        if (local.Players.Count != remote.Players.Count)
+            return false;
+
+        for (int i = 0; i < local.Players.Count; i++)
+        {
+            if (local.Players[i].turnNumber != remote.Players[i].turnNumber
+                || local.Players[i].phase != remote.Players[i].phase)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     internal static JsonObject RecordStateDivergence(

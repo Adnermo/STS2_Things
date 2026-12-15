@@ -314,8 +314,10 @@ internal static class AtlasFallbackReentrancyGuardPatch
 /// (e.g. Godot's <c>WorkerThreadPool::_wait_collaboratively()</c> executing queued <c>.tres</c> preloads on
 /// the same thread stack while a nested <c>ResourceLoader.Load&lt;Texture2D&gt;()</c> is in flight).
 /// When re-entered, serves already-loaded atlas sprites in O(1) without touching <see cref="ResourceLoader"/>;
-/// otherwise returns <c>7L</c> (<see cref="Error.FileNotFound"/>) so <see cref="AssetLoadingSession"/>
-/// cleanly retries on the main thread without spawning fallback/missing-texture recursion or false warnings.
+/// otherwise returns <c>7L</c> (<see cref="Error.FileNotFound"/>) so
+/// <see cref="AssetLoadingSessionCheckLoadingStatusTokenDrainPatch"/> + <see cref="AssetLoadingSession"/>
+/// cleanly drain the failed threaded load token and retry on the main thread without spawning
+/// fallback/missing-texture recursion or false warnings.
 /// </summary>
 [HarmonyPatch(
     typeof(AtlasResourceLoader),
@@ -369,6 +371,51 @@ internal static class AtlasResourceLoaderLoadReentrancyGuardPatch
     {
         if (__state && _loadDepth > 0)
             _loadDepth--;
+    }
+}
+
+/// <summary>
+/// Drains zombie <see cref="ResourceLoader.ThreadLoadStatus.Failed"/> tokens from Godot 4.5.1's
+/// <c>ResourceLoader</c> before vanilla <see cref="AssetLoadingSession.CheckLoadingStatus"/> runs
+/// its synchronous main-thread fallback.
+/// </summary>
+/// <remarks>
+/// Vanilla <c>AssetLoadingSession.CheckLoadingStatus()</c> never calls <c>ResourceLoader.LoadThreadedGet(path)</c>
+/// when status is <c>Failed</c>, leaving Godot's failed <c>LoadToken</c> pinned in <c>thread_load_tasks</c>.
+/// Subsequent <c>ResourceLoader.Load(path, CacheMode.Reuse)</c> calls then replay the cached failure forever
+/// without invoking <see cref="AtlasResourceLoader._Load"/> and poison <c>AssetCache._failedAssets</c>
+/// (e.g. permanently breaking <c>intent_atlas</c> enemy intent icons or mod fallback sprites after worker-thread
+/// work-stealing). Draining failed tokens via <c>LoadThreadedGet</c> clears <c>thread_load_tasks</c> so vanilla's
+/// <c>InvalidResource</c> branch genuinely retries synchronously on the main thread.
+/// </remarks>
+[HarmonyPatch(typeof(AssetLoadingSession), "CheckLoadingStatus")]
+internal static class AssetLoadingSessionCheckLoadingStatusTokenDrainPatch
+{
+    private const int MaxDrainIterations = 16;
+
+    private static readonly FieldInfo? LoadingQueueField =
+        AccessTools.Field(typeof(AssetLoadingSession), "_loading");
+
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
+    private static void Prefix(AssetLoadingSession __instance)
+    {
+        if (LoadingQueueField?.GetValue(__instance) is not Queue<string> loading || loading.Count == 0)
+            return;
+
+        foreach (string path in loading)
+        {
+            if (string.IsNullOrEmpty(path))
+                continue;
+
+            int attempts = 0;
+            while (attempts < MaxDrainIterations
+                && ResourceLoader.LoadThreadedGetStatus(path) == ResourceLoader.ThreadLoadStatus.Failed)
+            {
+                _ = ResourceLoader.LoadThreadedGet(path);
+                attempts++;
+            }
+        }
     }
 }
 

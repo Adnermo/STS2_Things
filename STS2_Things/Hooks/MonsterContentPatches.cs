@@ -109,6 +109,8 @@ internal static class MonsterEncounterCatalog
         private readonly EncounterModel[] _thirdParty;
         private int _filteredConfigVersion = -1;
         private EncounterModel[]? _filteredResult;
+        private int _corridorFilteredConfigVersion = -1;
+        private EncounterModel[]? _corridorFilteredResult;
         private EncounterModel[]? _unfilteredResult;
 
         public LiveCustomActEncounterEnumerable(
@@ -129,6 +131,17 @@ internal static class MonsterEncounterCatalog
                 return _unfilteredResult ??= Build(unfiltered: true);
 
             int configVersion = ThingsModConfig.Version;
+            if (IsJourneyCorridorRoomGenScope && _act is ThingsJourney)
+            {
+                if (_corridorFilteredResult != null && _corridorFilteredConfigVersion == configVersion)
+                    return _corridorFilteredResult;
+
+                EncounterModel[] builtCorridor = Build(unfiltered: false);
+                _corridorFilteredConfigVersion = configVersion;
+                _corridorFilteredResult = builtCorridor;
+                return builtCorridor;
+            }
+
             if (_filteredResult != null && _filteredConfigVersion == configVersion)
                 return _filteredResult;
 
@@ -187,6 +200,9 @@ internal static class MonsterEncounterCatalog
     [ThreadStatic]
     private static int _unfilteredCatalogDepth;
 
+    [ThreadStatic]
+    private static int _journeyCorridorRoomGenDepth;
+
     private static readonly EncounterSlotCache OvergrowthEncounterCache = new();
     private static readonly EncounterSlotCache UnderdocksEncounterCache = new();
     private static readonly EncounterSlotCache HiveEncounterCache = new();
@@ -213,6 +229,17 @@ internal static class MonsterEncounterCatalog
         _unfilteredCatalogDepth--;
         if (_unfilteredCatalogDepth < 0)
             _unfilteredCatalogDepth = 0;
+    }
+
+    internal static bool IsJourneyCorridorRoomGenScope => _journeyCorridorRoomGenDepth > 0;
+
+    internal static void EnterJourneyCorridorRoomGenScope() => _journeyCorridorRoomGenDepth++;
+
+    internal static void ExitJourneyCorridorRoomGenScope()
+    {
+        _journeyCorridorRoomGenDepth--;
+        if (_journeyCorridorRoomGenDepth < 0)
+            _journeyCorridorRoomGenDepth = 0;
     }
 
     public static IEnumerable<EncounterModel> AddOvergrowthEncounters(IEnumerable<EncounterModel> source)
@@ -636,5 +663,49 @@ internal static class UnfilteredEncounterCatalogScopePatches
         {
             MonsterEncounterCatalog.ExitUnfilteredCatalogScope();
         }
+    }
+}
+
+/// <summary>
+/// Excludes Journey Train-exclusive non-boss encounters from <see cref="ThingsJourney.AllEncounters"/>
+/// strictly for the duration of <see cref="ActModel.GenerateRooms"/> so Corridor <see cref="RoomSet"/> lists
+/// never roll railway-only enemies, while keeping all enabled Journey encounters visible in
+/// <see cref="ActModel.AllEncounters"/> and <see cref="ModelDb.AllEncounters"/> during normal runtime.
+/// </summary>
+[HarmonyPatch]
+internal static class JourneyCorridorRoomGenerationScopePatch
+{
+    private static MethodBase TargetMethod()
+    {
+#if STS2_V113_1
+        return AccessTools.Method(typeof(ActModel), nameof(ActModel.GenerateRooms),
+            [typeof(MegaCrit.Sts2.Core.Random.Rng), typeof(MegaCrit.Sts2.Core.Unlocks.UnlockState), typeof(bool), typeof(bool)]);
+#else
+        return AccessTools.Method(typeof(ActModel), nameof(ActModel.GenerateRooms),
+            [typeof(MegaCrit.Sts2.Core.Random.Rng), typeof(MegaCrit.Sts2.Core.Unlocks.UnlockState), typeof(bool)]);
+#endif
+    }
+
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
+    private static void Prefix(ActModel __instance, out bool __state)
+    {
+        if (__instance is ThingsJourney)
+        {
+            MonsterEncounterCatalog.EnterJourneyCorridorRoomGenScope();
+            __state = true;
+        }
+        else
+        {
+            __state = false;
+        }
+    }
+
+    [HarmonyFinalizer]
+    [HarmonyPriority(Priority.Last)]
+    private static void Finalizer(bool __state)
+    {
+        if (__state)
+            MonsterEncounterCatalog.ExitJourneyCorridorRoomGenScope();
     }
 }

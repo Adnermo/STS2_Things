@@ -1,0 +1,25 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://images/backgrounds/snapping_jaxtree/snapping_jaxtree_stage.png" id="1_stage"]
+
+[node name="SnappingJaxtreeStage" type="Control"]
+mouse_filter = 2
+
+[node name="OpaqueFallback" type="ColorRect" parent="."]
+offset_left = -1536.0
+offset_top = -720.0
+offset_right = 1536.0
+offset_bottom = 720.0
+mouse_filter = 2
+color = Color(0.0627451, 0.0862745, 0.0745098, 1)
+
+[node name="StageArt" type="TextureRect" parent="."]
+offset_left = -1536.0
+offset_top = -720.0
+offset_right = 1536.0
+offset_bottom = 720.0
+mouse_filter = 2
+texture = ExtResource("1_stage")
+expand_mode = 1
+stretch_mode = 6
+metadata/asset_contract = "res://images/backgrounds/snapping_jaxtree/snapping_jaxtree_stage.png"

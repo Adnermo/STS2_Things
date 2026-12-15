@@ -217,8 +217,8 @@ public partial class CaveGodProbeNode
                 "Suite 0: ThingsJourney.GetEnabledTrainRegularEncounters() contains Signalman");
             Assert(ThingsJourney.IsTrainExclusiveNonBossEncounter(enc),
                 "Suite 0: Signalman is marked Train-exclusive non-boss encounter");
-            Assert(!journey.GenerateAllEncounters().Any(e => e.Id == enc.Id),
-                "Suite 0: Normal Corridor GenerateAllEncounters() does NOT leak Signalman");
+            Assert(journey.GenerateAllEncounters().Any(e => e.Id == enc.Id),
+                "Suite 0: Runtime ThingsJourney.GenerateAllEncounters() includes enabled Signalman for Act/ModelDb lookup");
             Assert(!glory.GenerateAllEncounters().Any(e => e.Id == enc.Id),
                 "Suite 0: Vanilla Glory encounter pool is untouched");
 

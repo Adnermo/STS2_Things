@@ -1,0 +1,138 @@
+[gd_scene load_steps=11 format=3]
+
+[sub_resource type="CanvasItemMaterial" id="Additive"]
+blend_mode = 1
+
+[sub_resource type="Gradient" id="WashGrad"]
+offsets = PackedFloat32Array(0, 0.45, 1)
+colors = PackedColorArray(1, 1, 1, 0.9, 1, 1, 1, 0.35, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="LightWashTex"]
+gradient = SubResource("WashGrad")
+width = 256
+height = 256
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[sub_resource type="Gradient" id="MistBlobGrad"]
+offsets = PackedFloat32Array(0, 0.5, 1)
+colors = PackedColorArray(1, 1, 1, 0.75, 1, 1, 1, 0.28, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="MistBlobTex"]
+gradient = SubResource("MistBlobGrad")
+width = 256
+height = 128
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[sub_resource type="Gradient" id="SporeGrad"]
+offsets = PackedFloat32Array(0, 0.3, 0.75, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0.65, 1, 1, 1, 0.16, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="SporeDotTex"]
+gradient = SubResource("SporeGrad")
+width = 64
+height = 64
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[sub_resource type="Gradient" id="FogFade"]
+offsets = PackedFloat32Array(0, 0.24, 0.8, 1)
+colors = PackedColorArray(0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0)
+
+[sub_resource type="Gradient" id="MoteFade"]
+offsets = PackedFloat32Array(0, 0.28, 0.72, 1)
+colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0.68, 1, 1, 1, 0.68, 1, 1, 1, 0)
+
+[node name="SnappingJaxtreeAtmosphere" type="Control"]
+mouse_filter = 2
+
+[node name="GladeMistGlow" type="Sprite2D" parent="."]
+material = SubResource("Additive")
+modulate = Color(0.24, 0.42, 0.34, 0.14)
+position = Vector2(140, -145)
+scale = Vector2(5.4, 3.2)
+texture = SubResource("LightWashTex")
+
+[node name="GladeMistLeft" type="CPUParticles2D" parent="."]
+material = SubResource("Additive")
+position = Vector2(-1320, 45)
+amount = 4
+lifetime = 92.0
+preprocess = 72.0
+local_coords = true
+texture = SubResource("MistBlobTex")
+emission_shape = 3
+emission_rect_extents = Vector2(20, 85)
+direction = Vector2(1, 0)
+spread = 2.5
+gravity = Vector2(0.18, 0)
+initial_velocity_min = 9.0
+initial_velocity_max = 13.0
+scale_amount_min = 2.2
+scale_amount_max = 3.2
+color = Color(0.24, 0.38, 0.32, 0.1)
+color_ramp = SubResource("FogFade")
+
+[node name="GladeMistRight" type="CPUParticles2D" parent="."]
+material = SubResource("Additive")
+position = Vector2(1280, 65)
+amount = 3
+lifetime = 102.0
+preprocess = 76.0
+local_coords = true
+texture = SubResource("MistBlobTex")
+emission_shape = 3
+emission_rect_extents = Vector2(20, 75)
+direction = Vector2(-1, 0)
+spread = 2.5
+gravity = Vector2(-0.16, 0)
+initial_velocity_min = 8.0
+initial_velocity_max = 12.0
+scale_amount_min = 2.0
+scale_amount_max = 3.0
+color = Color(0.22, 0.36, 0.32, 0.1)
+color_ramp = SubResource("FogFade")
+
+[node name="JaxAmberSpores" type="CPUParticles2D" parent="."]
+material = SubResource("Additive")
+position = Vector2(380, -35)
+amount = 14
+lifetime = 18.0
+preprocess = 12.0
+local_coords = true
+texture = SubResource("SporeDotTex")
+emission_shape = 3
+emission_rect_extents = Vector2(680, 260)
+direction = Vector2(-0.15, -1)
+spread = 55.0
+gravity = Vector2(0, -0.3)
+initial_velocity_min = 1.8
+initial_velocity_max = 4.5
+scale_amount_min = 0.14
+scale_amount_max = 0.28
+color = Color(0.88, 0.52, 0.34, 0.28)
+color_ramp = SubResource("MoteFade")
+
+[node name="SanctuarySageDust" type="CPUParticles2D" parent="."]
+material = SubResource("Additive")
+position = Vector2(-180, -65)
+amount = 10
+lifetime = 22.0
+preprocess = 14.0
+local_coords = true
+texture = SubResource("SporeDotTex")
+emission_shape = 3
+emission_rect_extents = Vector2(820, 280)
+direction = Vector2(0.1, -1)
+spread = 60.0
+gravity = Vector2(0, -0.25)
+initial_velocity_min = 1.2
+initial_velocity_max = 3.2
+scale_amount_min = 0.11
+scale_amount_max = 0.22
+color = Color(0.44, 0.74, 0.58, 0.2)
+color_ramp = SubResource("MoteFade")

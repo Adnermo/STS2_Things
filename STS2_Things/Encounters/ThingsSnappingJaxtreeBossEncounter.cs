@@ -19,7 +19,7 @@ public sealed class ThingsSnappingJaxtreeBossEncounter : ModBossEncounter
 
     public override bool HasScene => true;
 
-    protected override bool HasCustomBackground => false;
+    protected override bool HasCustomBackground => true;
 
     public override float GetCameraScaling() => 0.88f;
 

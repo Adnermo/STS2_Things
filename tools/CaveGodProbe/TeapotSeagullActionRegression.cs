@@ -248,9 +248,11 @@ public partial class CaveGodProbeNode
                 "Suite 0: ThingsJourney.AllTrainRegularEncounters contains ThingsTeapotCrabSeagullEncounter");
             Assert(ThingsJourney.GetEnabledTrainRegularEncounters().Contains(canonicalEnc),
                 "Suite 0: ThingsJourney.GetEnabledTrainRegularEncounters() contains ThingsTeapotCrabSeagullEncounter");
-            List<EncounterModel> corridorEncounters = canonicalJourney.GenerateAllEncounters().ToList();
-            Assert(!corridorEncounters.Any(e => e.Id == canonicalEnc.Id),
-                "Suite 0: Normal Corridor GenerateAllEncounters() does NOT leak ThingsTeapotCrabSeagullEncounter");
+            List<EncounterModel> journeyEncounters = canonicalJourney.GenerateAllEncounters().ToList();
+            Assert(journeyEncounters.Any(e => e.Id == canonicalEnc.Id),
+                "Suite 0: Runtime ThingsJourney.GenerateAllEncounters() includes enabled ThingsTeapotCrabSeagullEncounter for Act/ModelDb lookup");
+            Assert(ThingsJourney.IsTrainExclusiveNonBossEncounter(canonicalEnc),
+                "Suite 0: ThingsTeapotCrabSeagullEncounter is marked Train-exclusive non-boss (excluded during Corridor GenerateRooms)");
             Assert(!ModelDb.Act<Glory>().AllEncounters.Any(e => e.Id == canonicalEnc.Id),
                 "Suite 0: Vanilla Glory encounter pool is untouched by ThingsTeapotCrabSeagullEncounter");
 

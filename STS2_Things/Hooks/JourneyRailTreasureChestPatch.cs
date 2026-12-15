@@ -12,14 +12,22 @@ using STS2_Things.Visuals;
 
 namespace STS2_Things.Hooks;
 
+public enum JourneyTreasureChestTheme
+{
+    None = 0,
+    Railway = 1,
+    Corridor = 2,
+}
+
 /// <summary>
-/// Pure-presentation routing & lifecycle helpers for Act 3 Journey Coastal Railway Line's
-/// exclusive treasure chest: 《海风黄铜行李箱》 (<see cref="NJourneyRailChestVisual"/>).
+/// Pure-presentation dual-route routing &amp; lifecycle helpers for Act 3 <see cref="ThingsJourney"/>
+/// exclusive treasure chests:
 /// <list type="bullet">
-///   <item>Applies strictly to Act 3 <see cref="ThingsJourney"/> nodes where
-///     <see cref="JourneyRailwayPlan.IsRailStation"/> is true and <c>coord.row &gt;= plan.StartRow</c>
-///     (covers both mid-act Treasure stations and Railway <c>?</c> rooms rolling <c>TreasureRoom</c>).</item>
-///   <item>Corridor nodes and all non-Journey acts remain 100% untouched on vanilla chests.</item>
+///   <item>Coastal Railway Line (<see cref="JourneyRailwayPlan.IsRailStation"/> with <c>coord.row &gt;= plan.StartRow</c>)
+///     mounts 《海风黄铜行李箱》 (<see cref="NJourneyRailChestVisual"/>).</item>
+///   <item>Corridor Line (all other Act 3 <see cref="ThingsJourney"/> nodes, including early pre-split rows and
+///     fallback when no railway plan is present) mounts 《馆藏星盘画匣》 (<see cref="NJourneyCorridorChestVisual"/>).</item>
+///   <item>All non-Journey acts (and standalone calls with no active run state) remain 100% untouched on vanilla chests.</item>
 ///   <item>Zero reward, relic, gold, RNG, save, or multiplayer synchronization changes.</item>
 /// </list>
 /// </summary>
@@ -29,32 +37,67 @@ public static class JourneyRailTreasureChestPatch
     internal static string? SuppressedChestOpenSfx;
 
     /// <summary>
-    /// Pure route-selection rule mirroring <see cref="JourneyCorridorRestSitePatch.ShouldUseCorridorRestSite(bool, int, int)"/>:
-    /// only Journey Railway stations at or past <paramref name="railStartRow"/> mount the coastal steamer trunk.
+    /// Pure dual-route selection rule mirroring <see cref="JourneyCorridorRestSitePatch.ShouldUseCorridorRestSite(bool, int, int)"/>:
+    /// non-Journey acts return <see cref="JourneyTreasureChestTheme.None"/>;
+    /// Journey Railway stations at or past <paramref name="railStartRow"/> return <see cref="JourneyTreasureChestTheme.Railway"/>;
+    /// all other Journey nodes return <see cref="JourneyTreasureChestTheme.Corridor"/>.
     /// </summary>
-    public static bool ShouldUseRailTreasureChest(bool isJourneyAct, bool isRailStation, int coordRow, int railStartRow) =>
-        isJourneyAct && isRailStation && coordRow >= railStartRow;
+    public static JourneyTreasureChestTheme ResolveChestTheme(bool isJourneyAct, bool isRailStation, int coordRow, int railStartRow)
+    {
+        if (!isJourneyAct)
+            return JourneyTreasureChestTheme.None;
+
+        return (isRailStation && coordRow >= railStartRow)
+            ? JourneyTreasureChestTheme.Railway
+            : JourneyTreasureChestTheme.Corridor;
+    }
 
     /// <summary>
-    /// Resolves whether the given run state is currently inside a Journey Railway Line treasure room.
-    /// Returns <see langword="false"/> when no active run, map, or coordinate exists so standalone callers
-    /// safely fall back to the vanilla chest.
+    /// Resolves which Journey route chest theme should mount for the given run state.
+    /// Returns <see cref="JourneyTreasureChestTheme.None"/> when no active run, map, or coordinate exists
+    /// so standalone callers safely keep the vanilla chest.
     /// </summary>
-    public static bool ShouldUseRailTreasureChest(IRunState? state, ActModel? actOverride = null)
+    public static JourneyTreasureChestTheme ResolveChestTheme(IRunState? state, ActModel? actOverride = null)
     {
         if (state == null || state.CurrentMapCoord is not { } coord || state.Map == null)
-            return false;
+            return JourneyTreasureChestTheme.None;
 
         ActModel? act = actOverride ?? state.Act;
         if (act is not ThingsJourney)
-            return false;
+            return JourneyTreasureChestTheme.None;
 
         JourneyRailwayPlan? plan = JourneyRailwayPlan.Resolve(state, state.Map);
         if (plan == null)
-            return false;
+            return JourneyTreasureChestTheme.Corridor;
 
-        return ShouldUseRailTreasureChest(true, plan.IsRailStation(coord), coord.row, plan.StartRow);
+        return ResolveChestTheme(true, plan.IsRailStation(coord), coord.row, plan.StartRow);
     }
+
+    /// <summary>
+    /// Pure route-selection rule: only Journey Railway stations at or past <paramref name="railStartRow"/>
+    /// mount the coastal steamer trunk.
+    /// </summary>
+    public static bool ShouldUseRailTreasureChest(bool isJourneyAct, bool isRailStation, int coordRow, int railStartRow) =>
+        ResolveChestTheme(isJourneyAct, isRailStation, coordRow, railStartRow) == JourneyTreasureChestTheme.Railway;
+
+    /// <summary>
+    /// Resolves whether the given run state is currently inside a Journey Railway Line treasure room.
+    /// </summary>
+    public static bool ShouldUseRailTreasureChest(IRunState? state, ActModel? actOverride = null) =>
+        ResolveChestTheme(state, actOverride) == JourneyTreasureChestTheme.Railway;
+
+    /// <summary>
+    /// Pure route-selection rule: Journey Corridor nodes (and pre-split rows below <paramref name="railStartRow"/>)
+    /// mount the square reliquary astrolabe coffer.
+    /// </summary>
+    public static bool ShouldUseCorridorTreasureChest(bool isJourneyAct, bool isRailStation, int coordRow, int railStartRow) =>
+        ResolveChestTheme(isJourneyAct, isRailStation, coordRow, railStartRow) == JourneyTreasureChestTheme.Corridor;
+
+    /// <summary>
+    /// Resolves whether the given run state is currently inside a Journey Corridor Line treasure room.
+    /// </summary>
+    public static bool ShouldUseCorridorTreasureChest(IRunState? state, ActModel? actOverride = null) =>
+        ResolveChestTheme(state, actOverride) == JourneyTreasureChestTheme.Corridor;
 
     public static ulong ComputeVisualHash(IRunState? state)
     {
@@ -70,6 +113,29 @@ public static class JourneyRailTreasureChestPatch
         if (button == null || !GodotObject.IsInstanceValid(button))
             return null;
         return button.GetNodeOrNull<NJourneyRailChestVisual>(NJourneyRailChestVisual.NodeName);
+    }
+
+    public static NJourneyCorridorChestVisual? GetCorridorVisual(NTreasureButton? button)
+    {
+        if (button == null || !GodotObject.IsInstanceValid(button))
+            return null;
+        return button.GetNodeOrNull<NJourneyCorridorChestVisual>(NJourneyCorridorChestVisual.NodeName);
+    }
+
+    public static IJourneyTreasureChestVisual? GetAnyVisual(NTreasureButton? button)
+    {
+        if (button == null || !GodotObject.IsInstanceValid(button))
+            return null;
+
+        NJourneyRailChestVisual? rail = button.GetNodeOrNull<NJourneyRailChestVisual>(NJourneyRailChestVisual.NodeName);
+        if (rail != null && GodotObject.IsInstanceValid(rail))
+            return rail;
+
+        NJourneyCorridorChestVisual? corridor = button.GetNodeOrNull<NJourneyCorridorChestVisual>(NJourneyCorridorChestVisual.NodeName);
+        if (corridor != null && GodotObject.IsInstanceValid(corridor))
+            return corridor;
+
+        return null;
     }
 
     internal static IRunState? TryGetActiveRunState(Node? node)
@@ -108,11 +174,14 @@ internal static class JourneyRailChestSetupPatch
     {
         IRunState? state = JourneyRailTreasureChestPatch.TryGetActiveRunState(__instance);
         Node2D? vanillaVisual = __instance.GetNodeOrNull<Node2D>("%ChestVisual");
-        NJourneyRailChestVisual? existing = JourneyRailTreasureChestPatch.GetVisual(__instance);
+        NJourneyRailChestVisual? existingRail = JourneyRailTreasureChestPatch.GetVisual(__instance);
+        NJourneyCorridorChestVisual? existingCorridor = JourneyRailTreasureChestPatch.GetCorridorVisual(__instance);
 
-        if (!JourneyRailTreasureChestPatch.ShouldUseRailTreasureChest(state, act))
+        JourneyTreasureChestTheme theme = JourneyRailTreasureChestPatch.ResolveChestTheme(state, act);
+        if (theme == JourneyTreasureChestTheme.None)
         {
-            existing?.QueueFree();
+            existingRail?.QueueFree();
+            existingCorridor?.QueueFree();
             if (vanillaVisual != null && GodotObject.IsInstanceValid(vanillaVisual))
                 vanillaVisual.Visible = true;
             return;
@@ -121,20 +190,43 @@ internal static class JourneyRailChestSetupPatch
         if (vanillaVisual != null && GodotObject.IsInstanceValid(vanillaVisual))
             vanillaVisual.Visible = false;
 
-        if (existing == null)
+        int insertIdx = vanillaVisual != null ? vanillaVisual.GetIndex() + 1 : 0;
+        IJourneyTreasureChestVisual activeVisual;
+
+        if (theme == JourneyTreasureChestTheme.Railway)
         {
-            existing = new NJourneyRailChestVisual();
-            // Insert right behind HotkeyIcon so controller prompt remains clearly readable above the trunk
-            int insertIdx = vanillaVisual != null ? vanillaVisual.GetIndex() + 1 : 0;
-            __instance.AddChild(existing);
-            __instance.MoveChild(existing, insertIdx);
+            existingCorridor?.QueueFree();
+            if (existingRail == null)
+            {
+                existingRail = new NJourneyRailChestVisual();
+                // Insert right behind HotkeyIcon so controller prompt remains clearly readable above the trunk
+                __instance.AddChild(existingRail);
+                __instance.MoveChild(existingRail, insertIdx);
+            }
+            else
+            {
+                existingRail.ResetToClosed();
+            }
+            activeVisual = existingRail;
         }
         else
         {
-            existing.ResetToClosed();
+            existingRail?.QueueFree();
+            if (existingCorridor == null)
+            {
+                existingCorridor = new NJourneyCorridorChestVisual();
+                // Insert right behind HotkeyIcon so controller prompt remains clearly readable above the coffer
+                __instance.AddChild(existingCorridor);
+                __instance.MoveChild(existingCorridor, insertIdx);
+            }
+            else
+            {
+                existingCorridor.ResetToClosed();
+            }
+            activeVisual = existingCorridor;
         }
 
-        existing.ConfigureDeterminism(
+        activeVisual.ConfigureDeterminism(
             JourneyRailTreasureChestPatch.ComputeVisualHash(state),
             state?.ActFloor ?? 7,
             enableSfx: true);
@@ -147,7 +239,7 @@ internal static class JourneyRailChestHoverPatch
     [HarmonyPostfix]
     private static void Postfix(NTreasureButton __instance, bool showOutline)
     {
-        JourneyRailTreasureChestPatch.GetVisual(__instance)?.SetHovered(showOutline);
+        JourneyRailTreasureChestPatch.GetAnyVisual(__instance)?.SetHovered(showOutline);
     }
 }
 
@@ -157,7 +249,7 @@ internal static class JourneyRailChestAnimOutPatch
     [HarmonyPostfix]
     private static void Postfix(NTreasureButton __instance)
     {
-        NJourneyRailChestVisual? visual = JourneyRailTreasureChestPatch.GetVisual(__instance);
+        IJourneyTreasureChestVisual? visual = JourneyRailTreasureChestPatch.GetAnyVisual(__instance);
         if (visual == null)
             return;
 
@@ -175,7 +267,7 @@ internal static class JourneyRailChestAnimInPatch
     [HarmonyPostfix]
     private static void Postfix(NTreasureButton __instance)
     {
-        JourneyRailTreasureChestPatch.GetVisual(__instance)?.SetDimmed(false);
+        JourneyRailTreasureChestPatch.GetAnyVisual(__instance)?.SetDimmed(false);
     }
 }
 
@@ -187,13 +279,13 @@ internal static class JourneyRailChestReleasePatch
     {
         __state = false;
         NTreasureButton? button = __instance.GetNodeOrNull<NTreasureButton>("%Chest");
-        NJourneyRailChestVisual? visual = JourneyRailTreasureChestPatch.GetVisual(button);
+        IJourneyTreasureChestVisual? visual = JourneyRailTreasureChestPatch.GetAnyVisual(button);
         if (visual == null)
             return;
 
         visual.PlayOpenSequence(playSfx: true);
         // OpenChest() runs synchronously through SfxCmd.Play(_runState.Act.ChestOpenSfx) before its first await.
-        // Suppress only that single Glory metallic-vault groan so our bespoke steamer-trunk latch/steam/chime plays cleanly.
+        // Suppress only that single Glory metallic-vault groan so our bespoke Railway/Corridor open SFX plays cleanly.
         IRunState? state = AccessTools.FieldRefAccess<NTreasureRoom, IRunState?>(__instance, "_runState");
         JourneyRailTreasureChestPatch.SuppressedChestOpenSfx = state?.Act?.ChestOpenSfx;
         __state = JourneyRailTreasureChestPatch.SuppressedChestOpenSfx != null;

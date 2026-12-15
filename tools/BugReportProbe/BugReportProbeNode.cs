@@ -288,6 +288,99 @@ public partial class BugReportProbeNode : Node
                     && (desyncObj["field_diffs"] as JsonArray)?.Count > 0,
                     "multiplayer state divergence recorded with field diffs");
 
+                // Delayed StateDiverged alignment regression (4c3a87a4):
+                // Match remoteState against RecentChecksums by (lastExecutedActionId, lastExecutedHookId)
+                // or turn/phase boundary instead of blindly diffing against RecentChecksums[^1].
+                MethodInfo onChecksumGenerated = Recorder.GetMethod("OnChecksumGenerated", BindingFlags.NonPublic | BindingFlags.Static)!;
+                MethodInfo handleNativeDiverged = Recorder.GetMethod("HandleNativeStateDiverged", BindingFlags.NonPublic | BindingFlags.Static)!;
+                FieldInfo recentChecksumsField = Recorder.GetField("RecentChecksums", BindingFlags.NonPublic | BindingFlags.Static)!;
+                var recentList = (System.Collections.IList)recentChecksumsField.GetValue(null)!;
+                recentList.Clear();
+
+                // Case 1: action-bound match (action 32 CARD.OPTIMISM already followed locally by action 33 CARD.BRACE)
+                var localAction32 = NetFullCombatState.FromRun(second.Run, null);
+                localAction32.lastExecutedActionId = 32u;
+                localAction32.lastExecutedHookId = null;
+
+                second.Player.Creature.SetCurrentHpInternal(55);
+                var localAction33 = NetFullCombatState.FromRun(second.Run, null);
+                localAction33.lastExecutedActionId = 33u;
+                localAction33.lastExecutedHookId = null;
+
+                second.Player.Creature.SetCurrentHpInternal(63);
+                var remoteAction32 = NetFullCombatState.FromRun(second.Run, null);
+                remoteAction32.lastExecutedActionId = 32u;
+                remoteAction32.lastExecutedHookId = null;
+                second.Player.Creature.SetCurrentHpInternal(70);
+
+                onChecksumGenerated.Invoke(null, [new NetChecksumData { id = 27u, checksum = 0xF3D126DCu }, "finished action execution PlayCardAction card: CARD.OPTIMISM", localAction32]);
+                onChecksumGenerated.Invoke(null, [new NetChecksumData { id = 28u, checksum = 0xAA001122u }, "finished action execution PlayCardAction card: CARD.BRACE", localAction33]);
+                handleNativeDiverged.Invoke(null, [remoteAction32]);
+
+                var alignedDesync = Current()["desync"]?.AsObject();
+                var alignedDiffs = alignedDesync?["field_diffs"]?.AsArray();
+                Check(alignedDesync?["state_id"]?.GetValue<uint>() == 27u
+                    && alignedDesync["context"]?.GetValue<string>()?.Contains("CARD.OPTIMISM", StringComparison.Ordinal) == true
+                    && alignedDesync["context"]?.GetValue<string>()?.Contains("CARD.BRACE", StringComparison.Ordinal) != true,
+                    "delayed HandleNativeStateDiverged aligns to matching lastExecutedActionId (state_id=27 CARD.OPTIMISM, not latest state_id=28 CARD.BRACE)");
+                Check(alignedDiffs != null
+                    && alignedDiffs.Count > 0
+                    && !alignedDiffs.ToJsonString().Contains("Last executed action ID", StringComparison.Ordinal),
+                    "aligned action-bound divergence diff contains real state diff without spurious Last executed action ID mismatch");
+
+                // Case 2: turn/phase-boundary match (lastExecutedActionId == null)
+                recentList.Clear();
+                var localTurn1 = NetFullCombatState.FromRun(second.Run, null);
+                localTurn1.lastExecutedActionId = null;
+                localTurn1.lastExecutedHookId = null;
+                if (localTurn1.Players.Count > 0)
+                {
+                    var p0 = localTurn1.Players[0];
+                    p0.turnNumber = 1;
+                    p0.phase = PlayerTurnPhase.Play;
+                    localTurn1.Players[0] = p0;
+                }
+
+                var localTurn2 = NetFullCombatState.FromRun(second.Run, null);
+                localTurn2.lastExecutedActionId = null;
+                localTurn2.lastExecutedHookId = null;
+                if (localTurn2.Players.Count > 0)
+                {
+                    var p0 = localTurn2.Players[0];
+                    p0.turnNumber = 2;
+                    p0.phase = PlayerTurnPhase.Play;
+                    localTurn2.Players[0] = p0;
+                }
+
+                var remoteTurn1 = NetFullCombatState.FromRun(second.Run, null);
+                remoteTurn1.lastExecutedActionId = null;
+                remoteTurn1.lastExecutedHookId = null;
+                if (remoteTurn1.Players.Count > 0)
+                {
+                    var p0 = remoteTurn1.Players[0];
+                    p0.turnNumber = 1;
+                    p0.phase = PlayerTurnPhase.Play;
+                    p0.gold += 17;
+                    remoteTurn1.Players[0] = p0;
+                }
+
+                onChecksumGenerated.Invoke(null, [new NetChecksumData { id = 10u, checksum = 0x10101010u }, "Turn 1 boundary", localTurn1]);
+                onChecksumGenerated.Invoke(null, [new NetChecksumData { id = 11u, checksum = 0x20202020u }, "Turn 2 boundary", localTurn2]);
+                handleNativeDiverged.Invoke(null, [remoteTurn1]);
+                var turnAlignedDesync = Current()["desync"]?.AsObject();
+                Check(turnAlignedDesync?["state_id"]?.GetValue<uint>() == 10u
+                    && turnAlignedDesync["context"]?.GetValue<string>() == "Turn 1 boundary",
+                    "delayed HandleNativeStateDiverged aligns turn-boundary checksums by (turnNumber, phase)");
+
+                // Case 3: fallback to latest checksum when aged out of ring buffer
+                var remoteEvicted = NetFullCombatState.FromRun(second.Run, null);
+                remoteEvicted.lastExecutedActionId = 999u;
+                handleNativeDiverged.Invoke(null, [remoteEvicted]);
+                var fallbackDesync = Current()["desync"]?.AsObject();
+                Check(fallbackDesync?["state_id"]?.GetValue<uint>() == 11u,
+                    "HandleNativeStateDiverged falls back to latest local checksum when remote action is not in ring buffer");
+                recentList.Clear();
+
                 // Awaited CaptureSnapshotAsync (FlushPendingAsync + assemblies MVID + harmony_patches + Schema v4 validation)
                 var snapshotTask = (Task<JsonObject>)Recorder.GetMethod("CaptureSnapshotAsync", BindingFlags.NonPublic | BindingFlags.Static)!
                     .Invoke(null, [1500])!;

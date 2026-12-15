@@ -761,8 +761,10 @@ public partial class CaveGodProbeNode
                   trainElites.Any(e => e.Id == coalbellyEnc.Id) &&
                   trainElites.Any(e => e.Id == encounter.Id),
                 $"Suite 0: ThingsJourney.AllTrainEliteEncounters count == 3 containing BrakeFiend, CoalbellyFurnace & CorsairGalleon (got {trainElites.Count})");
-            Check(!journeyAct.GenerateAllEncounters().Any(e => e.Id == encounter.Id),
-                "Suite 0: Normal Corridor GenerateAllEncounters() does NOT leak ThingsCorsairGalleonEncounter");
+            Check(journeyAct.GenerateAllEncounters().Any(e => e.Id == encounter.Id),
+                "Suite 0: Runtime ThingsJourney.GenerateAllEncounters() includes enabled ThingsCorsairGalleonEncounter for Act/ModelDb lookup");
+            Check(ThingsJourney.IsTrainExclusiveNonBossEncounter(encounter),
+                "Suite 0: ThingsCorsairGalleonEncounter is marked Train-exclusive non-boss (excluded during Corridor GenerateRooms)");
             Check(!ModelDb.Act<Glory>().AllEncounters.Any(e => e.Id == encounter.Id),
                 "Suite 0: Vanilla Glory act pool untouched by ThingsCorsairGalleonEncounter");
 

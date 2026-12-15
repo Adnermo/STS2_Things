@@ -58,6 +58,12 @@ public static class ThingsSfx
     public const string TrainTurretAim = "res://sfx/monsters/train_turret_aim";
     public const string RailChestHover = "res://sfx/journey/rail_chest_hover";
     public const string RailChestOpen = "res://sfx/journey/rail_chest_open";
+    public const string CorridorChestHover = "res://sfx/journey/corridor_chest_hover";
+    public const string CorridorChestOpen = "res://sfx/journey/corridor_chest_open";
+    public const string IceCellarRugOpen = "res://sfx/journey/ice_cellar_rug_open";
+    public const string IceCellarRugClose = "res://sfx/journey/ice_cellar_rug_close";
+    public const string IceCellarIceBreak = "res://sfx/journey/ice_cellar_ice_break";
+    public const string IceCellarAmbience = "res://sfx/journey/ice_cellar_ambience.wav";
 
     public static void Play(string resPath, float volumeDb = 6f, bool allowCombatEnding = false)
     {
@@ -218,5 +224,24 @@ public static class ThingsSfx
         "res://sfx/journey/rail_chest_hover-02.wav",
         "res://sfx/journey/rail_chest_open-01.wav",
         "res://sfx/journey/rail_chest_open-02.wav",
+    ];
+
+    public static readonly string[] JourneyCorridorChestAssetPaths =
+    [
+        "res://sfx/journey/corridor_chest_hover-01.wav",
+        "res://sfx/journey/corridor_chest_hover-02.wav",
+        "res://sfx/journey/corridor_chest_open-01.wav",
+        "res://sfx/journey/corridor_chest_open-02.wav",
+    ];
+
+    public static readonly string[] JourneyRailIceCellarSfxAssetPaths =
+    [
+        "res://sfx/journey/ice_cellar_rug_open-01.wav",
+        "res://sfx/journey/ice_cellar_rug_open-02.wav",
+        "res://sfx/journey/ice_cellar_rug_close-01.wav",
+        "res://sfx/journey/ice_cellar_rug_close-02.wav",
+        "res://sfx/journey/ice_cellar_ice_break-01.wav",
+        "res://sfx/journey/ice_cellar_ice_break-02.wav",
+        IceCellarAmbience,
     ];
 }

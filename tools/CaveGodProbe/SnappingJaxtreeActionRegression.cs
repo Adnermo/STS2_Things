@@ -249,21 +249,44 @@ public partial class CaveGodProbeNode
             Assert(ThingsSettingsCatalog.Bosses.Any(b => b.Id == "snapping_jaxtree"),
                 "Suite 0: ThingsSettingsCatalog.Bosses registers snapping_jaxtree");
 
-            // Required textures, scenes & Spine skeleton resource
+            // Required textures, scenes, custom background & Spine skeleton resource
             foreach (string resPath in new[]
             {
                 "res://images/map/snapping_jaxtree_boss_icon.png",
                 "res://images/map/snapping_jaxtree_boss_icon_outline.png",
                 "res://images/ui/run_history/things_snapping_jaxtree_boss_encounter.png",
                 "res://images/ui/run_history/things_snapping_jaxtree_boss_encounter_outline.png",
+                "res://images/backgrounds/snapping_jaxtree/snapping_jaxtree_stage.png",
+                "res://images/backgrounds/snapping_jaxtree/snapping_jaxtree_fg.png",
                 "res://images/powers/things_ripe_jaxfruit_power.png",
                 "res://scenes/creature_visuals/snapping_jaxtree.tscn",
                 "res://scenes/encounters/things_snapping_jaxtree_boss_encounter.tscn",
+                "res://scenes/backgrounds/things_snapping_jaxtree_boss_encounter/things_snapping_jaxtree_boss_encounter_background.tscn",
+                "res://scenes/backgrounds/things_snapping_jaxtree_boss_encounter/layers/things_snapping_jaxtree_boss_encounter_bg_00_a.tscn",
+                "res://scenes/backgrounds/things_snapping_jaxtree_boss_encounter/layers/things_snapping_jaxtree_boss_encounter_bg_01_a.tscn",
+                "res://scenes/backgrounds/things_snapping_jaxtree_boss_encounter/layers/things_snapping_jaxtree_boss_encounter_fg_a.tscn",
                 "res://STS2_Things/animations/monsters/snapping_jaxtree/snapping_jaxtree_skel_data.tres",
             })
             {
                 Assert(ResourceLoader.Exists(resPath), $"Suite 0: Resource exists -> {resPath}");
             }
+            var bgAssets = new BackgroundAssets("things_snapping_jaxtree_boss_encounter", new MegaCrit.Sts2.Core.Random.Rng(1u));
+            Assert(bgAssets.BackgroundScenePath == "res://scenes/backgrounds/things_snapping_jaxtree_boss_encounter/things_snapping_jaxtree_boss_encounter_background.tscn"
+                && bgAssets.BgLayers.Count == 2
+                && bgAssets.FgLayer == "res://scenes/backgrounds/things_snapping_jaxtree_boss_encounter/layers/things_snapping_jaxtree_boss_encounter_fg_a.tscn",
+                $"Suite 0: BackgroundAssets('things_snapping_jaxtree_boss_encounter') resolves 2 bg layers + fg (bg={bgAssets.BgLayers.Count}, fg={bgAssets.FgLayer})");
+            foreach (string layerScenePath in bgAssets.BgLayers.Concat([bgAssets.FgLayer!]))
+            {
+                var layerNode = GD.Load<PackedScene>(layerScenePath)!.Instantiate<Control>();
+                Assert(layerNode != null, $"Suite 0: Layer scene instantiates cleanly -> {layerScenePath}");
+                layerNode!.Free();
+            }
+            string bgSceneText = Godot.FileAccess.GetFileAsString(bgAssets.BackgroundScenePath);
+            Assert(bgSceneText.Contains("NThingsCombatBackground.cs")
+                && bgSceneText.Contains("\"Layer_00\"")
+                && bgSceneText.Contains("\"Layer_01\"")
+                && bgSceneText.Contains("\"Foreground\""),
+                "Suite 0: Background root scene declares NThingsCombatBackground + Layer_00/Layer_01/Foreground");
 
             // Localization across BOTH zhs & eng
             foreach (string lang in new[] { "zhs", "eng" })
@@ -585,6 +608,220 @@ public partial class CaveGodProbeNode
         }
 #endif
 
+        string? captureDir = System.Environment.GetEnvironmentVariable("THINGS_JAXTREE_BG_CAPTURE_DIR");
+        if (!string.IsNullOrWhiteSpace(captureDir))
+        {
+            await CaptureJaxtreeBackgroundShowcaseAsync(captureDir);
+        }
+
         GD.Print($"ThingsSnappingJaxtree action regression: PASS ({checks.Count} checks)");
+    }
+
+    private async Task CaptureJaxtreeBackgroundShowcaseAsync(string outDir)
+    {
+        Directory.CreateDirectory(outDir);
+        string animDir = Path.Combine(outDir, "anim");
+        Directory.CreateDirectory(animDir);
+
+        var enc = ModelDb.Encounter<ThingsSnappingJaxtreeBossEncounter>();
+        var overgrowth = ModelDb.Act<Overgrowth>();
+        var harmony = new Harmony("Things.JaxtreeBgCapture");
+        ActionRoom = null;
+        harmony.Patch(AccessTools.PropertyGetter(typeof(MegaCrit.Sts2.Core.Nodes.Rooms.NCombatRoom), nameof(MegaCrit.Sts2.Core.Nodes.Rooms.NCombatRoom.Instance)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionRoomGetter)));
+        if (AccessTools.Method(typeof(MegaCrit.Sts2.Core.Nodes.Rooms.NCombatRoom), "UpdateCreatureNavigation") is { } updNav)
+            harmony.Patch(updNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TrailerSkipUi)));
+        if (AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)) is { } updInt)
+            harmony.Patch(updInt, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TrailerSkipUi)));
+
+        try
+        {
+            await RenderJaxtreeBgSnapshotAsync(enc, overgrowth, new Vector2I(1920, 1080), 1, Path.Combine(outDir, "godot_1p_16x9.png"), null);
+            await RenderJaxtreeBgSnapshotAsync(enc, overgrowth, new Vector2I(1920, 1080), 4, Path.Combine(outDir, "godot_4p_16x9.png"), animDir);
+            await RenderJaxtreeBgSnapshotAsync(enc, overgrowth, new Vector2I(2560, 1080), 4, Path.Combine(outDir, "godot_4p_21x9.png"), null);
+            await RenderJaxtreeBgSnapshotAsync(enc, overgrowth, new Vector2I(1440, 1080), 1, Path.Combine(outDir, "godot_1p_4x3.png"), null);
+            GD.Print($"ThingsSnappingJaxtree live background captures saved -> {outDir}");
+        }
+        finally
+        {
+            ActionRoom = null;
+            harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
+    private async Task RenderJaxtreeBgSnapshotAsync(
+        EncounterModel enc,
+        ActModel act,
+        Vector2I size,
+        int playerCount,
+        string pngOut,
+        string? animDir)
+    {
+        Player[] roster =
+        [
+            Player.CreateForNewRun<Ironclad>(UnlockState.all, 1UL),
+            Player.CreateForNewRun<Silent>(UnlockState.all, 2UL),
+            Player.CreateForNewRun<Defect>(UnlockState.all, 3UL),
+            Player.CreateForNewRun<Regent>(UnlockState.all, 4UL),
+        ];
+        List<Player> players = roster.Take(playerCount).ToList();
+        var run = ProbeRuntimeApi.CreateForNewRun(
+            players, ActModel.GetDefaultList().Select(a => a.ToMutable()).ToList(), [], GameMode.Standard, 0, $"jax-bg-{playerCount}");
+        typeof(RunManager).GetProperty("State", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(RunManager.Instance, run);
+        typeof(RunManager).GetProperty("AscensionManager")!.SetValue(RunManager.Instance, ProbeRuntimeApi.Ascension(0));
+
+        var mutableEnc = (EncounterModel)enc.ToMutable();
+        mutableEnc.GenerateMonstersWithSlots(run);
+        var combatRoomModel = new CombatRoom(mutableEnc, run);
+        run.PushRoom(combatRoomModel);
+        foreach (Player p in players)
+        {
+            p.ResetCombatState();
+            combatRoomModel.CombatState.AddPlayer(p);
+        }
+
+        var viewport = new SubViewport
+        {
+            Size = size,
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+        try
+        {
+            var room = new CaveGodProbeRoom();
+            viewport.AddChild(room);
+
+            float camScale = enc.GetCameraScaling();
+            Vector2 camOff = enc.GetCameraOffset();
+            var sceneContainer = new Control
+            {
+                Name = "CombatSceneContainer",
+                Position = camOff,
+                Size = size,
+                PivotOffset = new Vector2(size.X * 0.5f, size.Y * 0.5f),
+                Scale = Vector2.One * camScale,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            room.AddChild(sceneContainer);
+
+            var bgContainer = new Control
+            {
+                Name = "BgContainer",
+                Position = new Vector2(size.X * 0.5f + 23f, size.Y * 0.5f),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            sceneContainer.AddChild(bgContainer);
+
+            var bgAssets = new BackgroundAssets("things_snapping_jaxtree_boss_encounter", new MegaCrit.Sts2.Core.Random.Rng(1u));
+            var bg = new STS2_Things.Visuals.NThingsCombatBackground { MouseFilter = Control.MouseFilterEnum.Ignore };
+            for (int li = 0; li < bgAssets.BgLayers.Count; li++)
+            {
+                var layerHost = new Control { Name = $"Layer_{li:D2}", MouseFilter = Control.MouseFilterEnum.Ignore };
+                bg.AddChild(layerHost);
+                var layerScene = GD.Load<PackedScene>(bgAssets.BgLayers[li])!.Instantiate<Control>();
+                layerScene.Visible = true;
+                layerHost.AddChild(layerScene);
+            }
+            var fgHost = new Control { Name = "Foreground", MouseFilter = Control.MouseFilterEnum.Ignore };
+            bg.AddChild(fgHost);
+            if (!string.IsNullOrEmpty(bgAssets.FgLayer))
+            {
+                var fgScene = GD.Load<PackedScene>(bgAssets.FgLayer)!.Instantiate<Control>();
+                fgScene.Visible = true;
+                fgHost.AddChild(fgScene);
+            }
+            bgContainer.AddChild(bg);
+            typeof(MegaCrit.Sts2.Core.Nodes.Rooms.NCombatRoom).GetProperty(nameof(MegaCrit.Sts2.Core.Nodes.Rooms.NCombatRoom.Background))!.SetValue(room, bg);
+
+            var allyContainer = new Control
+            {
+                Name = "AllyContainer",
+                Position = new Vector2(size.X * 0.5f, size.Y * 0.5f),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            var enemyContainer = new Control
+            {
+                Name = "EnemyContainer",
+                Position = new Vector2(size.X * 0.5f, size.Y * 0.5f),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            sceneContainer.AddChild(allyContainer);
+            sceneContainer.AddChild(enemyContainer);
+
+            Control slotsScene = mutableEnc.CreateScene()!;
+            slotsScene.Position -= new Vector2(960f, 540f);
+            enemyContainer.AddChild(slotsScene);
+
+            Vector2[] heroOffsets = playerCount == 1
+                ? [new Vector2(-545f, 200f)]
+                : [new Vector2(-390f, 200f), new Vector2(-700f, 200f), new Vector2(-548f, 80f), new Vector2(-858f, 80f)];
+
+            var spines = new List<Node2D>();
+            long manualMode = ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual");
+            for (int hi = 0; hi < players.Count; hi++)
+            {
+                string visPath = $"res://scenes/creature_visuals/{players[hi].Character.Id.Entry.ToLowerInvariant()}.tscn";
+                if (GD.Load<PackedScene>(visPath)?.Instantiate<Node2D>() is { } hVis)
+                {
+                    hVis.Position = heroOffsets[Math.Min(hi, heroOffsets.Length - 1)];
+                    if (playerCount > 1 && hi >= 2)
+                        hVis.Modulate = new Color(0.5f, 0.5f, 0.5f);
+                    allyContainer.AddChild(hVis);
+                    if ((hVis.GetNodeOrNull<Node2D>("%Visuals") ?? hVis.GetNodeOrNull<Node2D>("Visuals")) is { } hSp && hSp.HasMethod("set_update_mode"))
+                    {
+                        hSp.Call("set_update_mode", manualMode);
+                        SetSpineClipSafe(hSp, "idle_loop", true, hi * 0.37f);
+                        hSp.Call("update_skeleton", 0f);
+                        spines.Add(hSp);
+                    }
+                }
+            }
+
+            MonsterModel boss = ModelDb.Monster<ThingsSnappingJaxtree>().ToMutable();
+            Node2D bossVis = boss.CreateVisuals();
+            bossVis.Position = slotsScene.GetNode<Marker2D>("jaxtree").Position - new Vector2(960f, 540f);
+            enemyContainer.AddChild(bossVis);
+
+            for (int w = 0; w < 4; w++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            if ((bossVis.GetNodeOrNull<Node2D>("%Visuals") ?? bossVis.GetNodeOrNull<Node2D>("Visuals")) is { } bSp && bSp.HasMethod("set_update_mode"))
+            {
+                bSp.Call("set_update_mode", manualMode);
+                SetSpineClipSafe(bSp, "idle_loop", true, 0.4f);
+                bSp.Call("update_skeleton", 0f);
+                spines.Add(bSp);
+            }
+
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            RenderingServer.ForceDraw(false);
+            using (Image snap = viewport.GetTexture().GetImage())
+            {
+                Assert(snap.SavePng(pngOut) == Error.Ok, $"Capture SavePng failed: {pngOut}");
+            }
+
+            if (!string.IsNullOrEmpty(animDir))
+            {
+                const float dt = 1f / 12f;
+                for (int f = 0; f < 24; f++)
+                {
+                    foreach (Node2D sp in spines)
+                        sp.Call("update_skeleton", dt);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+                    using Image frame = viewport.GetTexture().GetImage();
+                    string fp = Path.Combine(animDir, $"f_{f:D3}.png");
+                    Assert(frame.SavePng(fp) == Error.Ok, $"Anim SavePng failed: {fp}");
+                }
+            }
+        }
+        finally
+        {
+            if (viewport.GetParent() == this)
+                RemoveChild(viewport);
+            viewport.QueueFree();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
     }
 }

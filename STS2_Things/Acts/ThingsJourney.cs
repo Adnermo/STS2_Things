@@ -437,35 +437,54 @@ public sealed class ThingsJourney : ActModel
         }
     }
 
+    private static IEnumerable<EncounterModel> YieldTrainBucket(IReadOnlyList<EncounterModel> bucket, bool unfiltered)
+    {
+        if (bucket.Count == 0)
+            yield break;
+
+        for (int i = 0; i < bucket.Count; i++)
+        {
+            EncounterModel encounter = bucket[i];
+            if (unfiltered || EncounterSelectionPolicy.IsAvailable(encounter))
+                yield return encounter;
+        }
+    }
+
     /// <summary>
     /// Yields Journey's encounter catalog:
     /// - Under <see cref="MonsterEncounterCatalog.IsUnfilteredCatalogScope"/> (Bestiary, Progress, Run History):
-    ///   yields ALL 22 Journey encounters including Train-exclusive regular/elite encounters so every enemy is cataloged.
-    /// - During normal gameplay <see cref="ActModel.GenerateRooms"/> (<c>!IsUnfilteredCatalogScope</c>):
-    ///   excludes Train-exclusive weak/regular/elite encounters so Corridor <see cref="RoomSet"/> rooms never roll
-    ///   Train-exclusive encounters (which are drawn strictly by <c>JourneyEncounterRouter</c> on railway nodes),
+    ///   yields ALL 22 Journey encounters including disabled and Train-exclusive regular/elite encounters.
+    /// - During <see cref="ActModel.GenerateRooms"/> (<see cref="MonsterEncounterCatalog.IsJourneyCorridorRoomGenScope"/>):
+    ///   excludes Train-exclusive weak/regular/elite encounters so Corridor <see cref="RoomSet"/> lists never roll
+    ///   railway-only enemies (which are drawn strictly by <c>JourneyEncounterRouter</c> on railway nodes),
     ///   while keeping both Corridor and Rail bosses available in <see cref="ActModel.AllBossEncounters"/>.
+    /// - During all other runtime queries (<see cref="ActModel.AllEncounters"/>, <see cref="ModelDb.AllEncounters"/>,
+    ///   <see cref="UnlockState.all"/>, and third-party mods): yields all enabled Journey encounters including
+    ///   Train-exclusive regular/elite encounters so railway combats are recognized as valid Journey act encounters
+    ///   rather than orphaned event combats.
     /// </summary>
     public override IEnumerable<EncounterModel> GenerateAllEncounters() => GenerateOwnEncountersLive();
 
     /// <summary>
     /// Live unpatched generator invoked directly by <see cref="ThingsJourneyEncounterPoolPatch"/>'s deferred
-    /// wrapper so <see cref="MonsterEncounterCatalog.IsUnfilteredCatalogScope"/> and <see cref="ThingsModConfig"/>
+    /// wrapper so <see cref="MonsterEncounterCatalog.IsUnfilteredCatalogScope"/>,
+    /// <see cref="MonsterEncounterCatalog.IsJourneyCorridorRoomGenScope"/>, and <see cref="ThingsModConfig"/>
     /// are re-evaluated dynamically even when third-party act-content patchers eagerly materialize
     /// <see cref="GenerateAllEncounters"/> at startup.
     /// </summary>
     internal IEnumerable<EncounterModel> GenerateOwnEncountersLive()
     {
         bool unfiltered = MonsterEncounterCatalog.IsUnfilteredCatalogScope;
+        bool includeTrainEncounters = unfiltered || !MonsterEncounterCatalog.IsJourneyCorridorRoomGenScope;
 
         // Corridor Weak encounters (3)
         foreach (EncounterModel encounter in YieldBucket(AllCorridorWeakEncounters, unfiltered))
             yield return encounter;
 
-        // Train Weak encounters (0 currently; cataloged when unfiltered)
-        if (unfiltered)
+        // Train Weak encounters (0 currently)
+        if (includeTrainEncounters)
         {
-            foreach (EncounterModel encounter in AllTrainWeakEncounters)
+            foreach (EncounterModel encounter in YieldTrainBucket(AllTrainWeakEncounters, unfiltered))
                 yield return encounter;
         }
 
@@ -473,11 +492,11 @@ public sealed class ThingsJourney : ActModel
         foreach (EncounterModel encounter in YieldBucket(AllCorridorRegularEncounters, unfiltered))
             yield return encounter;
 
-        // Train-exclusive Regular encounters (4): included ONLY in unfiltered catalog scopes so
-        // Corridor RoomSet.normalEncounters never accidentally rolls railway-only enemies.
-        if (unfiltered)
+        // Train-exclusive Regular encounters (4): exposed during normal runtime & unfiltered catalog
+        // scopes, and excluded only during ActModel.GenerateRooms corridor RoomSet generation.
+        if (includeTrainEncounters)
         {
-            foreach (EncounterModel encounter in AllTrainRegularEncounters)
+            foreach (EncounterModel encounter in YieldTrainBucket(AllTrainRegularEncounters, unfiltered))
                 yield return encounter;
         }
 
@@ -485,10 +504,10 @@ public sealed class ThingsJourney : ActModel
         foreach (EncounterModel encounter in YieldBucket(AllCorridorEliteEncounters, unfiltered))
             yield return encounter;
 
-        // Train Elite encounters (3; cataloged when unfiltered)
-        if (unfiltered)
+        // Train Elite encounters (3): same runtime visibility & corridor-generation isolation as Train Regulars.
+        if (includeTrainEncounters)
         {
-            foreach (EncounterModel encounter in AllTrainEliteEncounters)
+            foreach (EncounterModel encounter in YieldTrainBucket(AllTrainEliteEncounters, unfiltered))
                 yield return encounter;
         }
 

@@ -130,14 +130,52 @@ internal static class ThreadedScenePreloadGuardPatch
             return;
         }
 
+        bool onMainThread = OS.GetThreadCallerId() == OS.GetMainThreadId();
+        HashSet<string>? atlasesToPrewarm = null;
+
         int count = toLoad.Count;
         for (int i = 0; i < count; i++)
         {
             string path = toLoad.Dequeue();
             if (ShouldSerializeScene(path))
+            {
                 vfxScenes.Enqueue(path);
+            }
             else
+            {
                 toLoad.Enqueue(path);
+                if (onMainThread
+                    && !string.IsNullOrEmpty(path)
+                    && path.Contains(".sprites/", StringComparison.Ordinal))
+                {
+                    (string? atlasName, _) = AtlasResourceLoader.ParsePath(path);
+                    if (!string.IsNullOrEmpty(atlasName) && !AtlasManager.IsAtlasLoaded(atlasName))
+                    {
+                        atlasesToPrewarm ??= new HashSet<string>(StringComparer.Ordinal);
+                        atlasesToPrewarm.Add(atlasName);
+                    }
+                }
+            }
+        }
+
+        if (atlasesToPrewarm != null)
+        {
+            foreach (string atlasName in atlasesToPrewarm)
+            {
+                if (AtlasManager.IsAtlasLoaded(atlasName))
+                    continue;
+                string tpSheetPath = $"res://images/atlases/{atlasName}.tpsheet";
+                if (!Godot.FileAccess.FileExists(tpSheetPath))
+                    continue;
+                try
+                {
+                    AtlasManager.LoadAtlas(atlasName);
+                }
+                catch (Exception)
+                {
+                    // Best-effort prewarm; normal loader path still runs if a tpsheet fails to parse.
+                }
+            }
         }
     }
 }
