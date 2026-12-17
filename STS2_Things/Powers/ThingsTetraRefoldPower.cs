@@ -1,5 +1,8 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
@@ -7,8 +10,11 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using STS2_Things.Core.Models;
 using STS2_Things.Monsters;
+using STS2_Things.Platform;
 
 namespace STS2_Things.Powers;
 
@@ -79,6 +85,44 @@ public sealed class ThingsTetraRefoldPower : ThingsPowerModel
         base.Flash();
     }
 
+    /// <summary>
+    /// Refold is strictly an enemy-side phase transition for <see cref="ThingsTetraConstruct"/> in Tetra form.
+    /// If another mod steals or copies this power onto a player or unrelated creature, it must remain inert
+    /// so it can never block combat from ending or suppress normal death handling.
+    /// </summary>
+    private bool CanRefoldOwner() =>
+        IsMutable
+        && Owner is { Side: CombatSide.Enemy, Monster: ThingsTetraConstruct construct }
+        && (!construct.IsHexaForm || _isReviving)
+        && Owner.CombatState?.Enemies.Contains(Owner) == true;
+
+    public override Task AfterRemoved(Creature oldOwner)
+    {
+        bool wasReviving = _isReviving;
+        _isReviving = false;
+
+        if (wasReviving
+            && oldOwner.IsDead
+            && oldOwner.Side == CombatSide.Enemy
+            && oldOwner.Monster is ThingsTetraConstruct { IsHexaForm: false }
+            && oldOwner.CombatState is { } combatState
+            && combatState.ContainsCreature(oldOwner))
+        {
+            NCreature? node = Sts2VersionSeam.GetCreatureNode(oldOwner);
+            if (node != null && GodotObject.IsInstanceValid(node))
+            {
+                node.StartDeathAnim(shouldRemove: true);
+                NCombatRoom.Instance?.RemoveCreatureNode(node);
+            }
+
+            CombatManager.Instance.RemoveCreature(oldOwner);
+            if (combatState.ContainsCreature(oldOwner))
+                combatState.RemoveCreature(oldOwner);
+        }
+
+        return Task.CompletedTask;
+    }
+
     protected override async Task OnCreatureDeathAsync(
         PlayerChoiceContext choiceContext,
         Creature creature,
@@ -86,7 +130,7 @@ public sealed class ThingsTetraRefoldPower : ThingsPowerModel
         bool wasRemovalPrevented,
         float deathAnimLength)
     {
-        if (wasRemovalPrevented || creature != Owner)
+        if (wasRemovalPrevented || creature != Owner || !CanRefoldOwner())
             return;
         if (creature.Monster is not ThingsTetraConstruct construct || construct.IsHexaForm)
             return;
@@ -98,21 +142,21 @@ public sealed class ThingsTetraRefoldPower : ThingsPowerModel
 
     public override bool ShouldAllowHitting(Creature creature)
     {
-        if (creature != Owner)
+        if (creature != Owner || !CanRefoldOwner())
             return true;
         return !_isReviving;
     }
 
-    public override bool ShouldStopCombatFromEnding() => true;
+    public override bool ShouldStopCombatFromEnding() => CanRefoldOwner();
 
     public override bool ShouldCreatureBeRemovedFromCombatAfterDeath(Creature creature)
     {
         if (creature != Owner)
             return true;
-        return false;
+        return !CanRefoldOwner();
     }
 
-    public override bool ShouldPowerBeRemovedAfterOwnerDeath() => false;
+    public override bool ShouldPowerBeRemovedAfterOwnerDeath() => !CanRefoldOwner();
 
-    public override bool ShouldOwnerDeathTriggerFatal() => false;
+    public override bool ShouldOwnerDeathTriggerFatal() => !CanRefoldOwner();
 }

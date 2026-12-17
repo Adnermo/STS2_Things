@@ -2550,13 +2550,16 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
 
     private static ShaderMaterial? ResolveWhaleMaterialUncached(MegaSprite spineBody)
     {
+        if (spineBody.BoundObject is not GodotObject spineBound || !GodotObject.IsInstanceValid(spineBound))
+            return null;
+
         if (spineBody.GetNormalMaterial() is ShaderMaterial normalMat &&
             GodotObject.IsInstanceValid(normalMat))
         {
             return normalMat;
         }
 
-        if (spineBody.BoundObject is CanvasItem canvasItem &&
+        if (spineBound is CanvasItem canvasItem &&
             canvasItem.Material is ShaderMaterial fallbackMat &&
             GodotObject.IsInstanceValid(fallbackMat))
         {

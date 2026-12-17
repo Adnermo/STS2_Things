@@ -125,7 +125,8 @@ public sealed class ThingsChromaticFissionPower : ThingsPowerModel
     {
         return IsMutable
             && !_splitCompleted
-            && Owner?.Monster is ThingsChromaticSlimeLarge or ThingsChromaticSlimeMediumBase;
+            && Owner is { Side: CombatSide.Enemy, CombatState: { } combatState, Monster: ThingsChromaticSlimeLarge or ThingsChromaticSlimeMediumBase }
+            && combatState.Enemies.Contains(Owner);
     }
 
     protected override void AfterCloned()

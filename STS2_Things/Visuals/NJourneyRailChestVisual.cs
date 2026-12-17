@@ -571,6 +571,8 @@ public partial class NJourneyRailChestVisual : Node2D, IJourneyTreasureChestVisu
         if ((_sharedBrassShader == null || !GodotObject.IsInstanceValid(_sharedBrassShader)) && ResourceLoader.Exists(ShaderPath))
         {
             _sharedBrassShader = ResourceLoader.Load<Shader>(ShaderPath, null, ResourceLoader.CacheMode.Reuse);
+            if (_sharedBrassShader == null || !GodotObject.IsInstanceValid(_sharedBrassShader))
+                _sharedBrassShader = ResourceLoader.Load<Shader>(ShaderPath, null, ResourceLoader.CacheMode.Ignore);
         }
         if (_sharedBrassShader != null && GodotObject.IsInstanceValid(_sharedBrassShader))
         {
@@ -590,9 +592,14 @@ public partial class NJourneyRailChestVisual : Node2D, IJourneyTreasureChestVisu
     private static Texture2D? LoadTex(string filename)
     {
         string path = AssetDir + filename;
-        return ResourceLoader.Exists(path)
-            ? ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Reuse)
-            : null;
+        if (!ResourceLoader.Exists(path))
+            return null;
+
+        Texture2D? loaded = ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Reuse);
+        if (loaded == null || !GodotObject.IsInstanceValid(loaded))
+            loaded = ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Ignore);
+
+        return loaded != null && GodotObject.IsInstanceValid(loaded) ? loaded : null;
     }
 
     private void BuildNodeHierarchy()

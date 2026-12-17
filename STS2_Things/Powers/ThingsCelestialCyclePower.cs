@@ -1,4 +1,6 @@
+using System.Linq;
 using System.Threading.Tasks;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
@@ -74,7 +76,8 @@ public sealed class ThingsCelestialCyclePower : ThingsPowerModel
 
     private bool CanTransition() =>
         IsMutable &&
-        Owner?.CombatState != null &&
+        Owner is { Side: CombatSide.Enemy, CombatState: { } combatState } &&
+        combatState.Enemies.Contains(Owner) &&
         Owner.Monster is ThingsMoonCelestial { EnableSunPhaseTransition: true, HasSpawnedSun: false }
             or ThingsSunCelestial { EnableEclipsePhaseTransition: true, HasSpawnedEclipse: false };
 
@@ -129,5 +132,5 @@ public sealed class ThingsCelestialCyclePower : ThingsPowerModel
 
     public override bool ShouldStopCombatFromEnding() => !_transitionComplete && CanTransition();
 
-    public override bool ShouldOwnerDeathTriggerFatal() => false;
+    public override bool ShouldOwnerDeathTriggerFatal() => !(!_transitionComplete && CanTransition());
 }

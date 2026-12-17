@@ -502,17 +502,42 @@ public partial class NJourneyRailIceCellarShopVisual : Control
         ApplyVisualState(forceRedraw: true, dt: 0f);
     }
 
+    private static Texture2D? LoadValidTexture(string path)
+    {
+        if (!ResourceLoader.Exists(path))
+            return null;
+
+        Texture2D? loaded = ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Reuse);
+        if (loaded == null || !GodotObject.IsInstanceValid(loaded))
+            loaded = ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Ignore);
+
+        return loaded != null && GodotObject.IsInstanceValid(loaded) ? loaded : null;
+    }
+
+    private static Shader? LoadValidShader(ref Shader? slot, string path)
+    {
+        if (slot != null && GodotObject.IsInstanceValid(slot))
+            return slot;
+
+        slot = null;
+        if (!ResourceLoader.Exists(path))
+            return null;
+
+        Shader? loaded = ResourceLoader.Load<Shader>(path, null, ResourceLoader.CacheMode.Reuse);
+        if (loaded == null || !GodotObject.IsInstanceValid(loaded))
+            loaded = ResourceLoader.Load<Shader>(path, null, ResourceLoader.CacheMode.Ignore);
+
+        slot = loaded != null && GodotObject.IsInstanceValid(loaded) ? loaded : null;
+        return slot;
+    }
+
     private void LoadResources()
     {
-        if (ResourceLoader.Exists(ShopRugPath))
-            _rugTex = ResourceLoader.Load<Texture2D>(ShopRugPath, null, ResourceLoader.CacheMode.Reuse);
+        _rugTex = LoadValidTexture(ShopRugPath);
 
-        if ((_sharedRugShader == null || !GodotObject.IsInstanceValid(_sharedRugShader)) && ResourceLoader.Exists(RugShaderPath))
-            _sharedRugShader = ResourceLoader.Load<Shader>(RugShaderPath, null, ResourceLoader.CacheMode.Reuse);
-
-        if (_sharedRugShader != null && GodotObject.IsInstanceValid(_sharedRugShader))
+        if (LoadValidShader(ref _sharedRugShader, RugShaderPath) is { } rugShader)
         {
-            _rugMat = new ShaderMaterial { Shader = _sharedRugShader };
+            _rugMat = new ShaderMaterial { Shader = rugShader };
             _rugMat.SetShaderParameter(ParamGlintPos, -1.2f);
             _rugMat.SetShaderParameter(ParamGlintWidth, 0.11f);
             _rugMat.SetShaderParameter(ParamFrostStrength, 0.52f);

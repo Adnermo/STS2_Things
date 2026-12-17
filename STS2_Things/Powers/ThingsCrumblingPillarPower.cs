@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -8,9 +9,12 @@ using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Models;
 using STS2_Things.Monsters;
+using STS2_Things.Platform;
 
 namespace STS2_Things.Powers;
 
@@ -99,11 +103,42 @@ public sealed class ThingsCrumblingPillarPower : ThingsPowerModel
         _hadMasonPartner = true;
     }
 
+    private bool IsActiveOnEnemyPillar() =>
+        IsMutable
+        && Owner is { Side: CombatSide.Enemy, Monster: ThingsCrumblingPillar }
+        && Owner.CombatState?.Enemies.Contains(Owner) == true;
+
+    public override Task AfterRemoved(Creature oldOwner)
+    {
+        bool wasTeetering = _isTeetering && !_hasCollapsed;
+        _isTeetering = false;
+
+        if (wasTeetering
+            && oldOwner.IsDead
+            && oldOwner.Side == CombatSide.Enemy
+            && oldOwner.Monster is ThingsCrumblingPillar
+            && oldOwner.CombatState is { } combatState
+            && combatState.ContainsCreature(oldOwner))
+        {
+            NCreature? node = Sts2VersionSeam.GetCreatureNode(oldOwner);
+            if (node != null && GodotObject.IsInstanceValid(node))
+            {
+                node.AnimHideIntent();
+                NCombatRoom.Instance?.RemoveCreatureNode(node);
+                node.Visible = false;
+            }
+
+            CombatManager.Instance.RemoveCreature(oldOwner);
+            if (combatState.ContainsCreature(oldOwner))
+                combatState.RemoveCreature(oldOwner);
+        }
+
+        return Task.CompletedTask;
+    }
+
     public bool ShouldRemainInCombatForCollapse()
     {
-        if (_hasCollapsed || _masonDefeated)
-            return false;
-        if (Owner == null || Owner.CombatState == null)
+        if (!IsActiveOnEnemyPillar() || _hasCollapsed || _masonDefeated)
             return false;
         // Keep in combat if a Mason ally is still alive, OR if spawned standalone without a Mason partner.
         return HasLivingMason() || !_hadMasonPartner;
@@ -119,7 +154,7 @@ public sealed class ThingsCrumblingPillarPower : ThingsPowerModel
 
     private bool IsProvidingCoverFor(Creature? target, ValueProp props, Creature? dealer)
     {
-        if (_isTeetering || _hasCollapsed || Owner == null || !Owner.IsAlive)
+        if (!IsActiveOnEnemyPillar() || _isTeetering || _hasCollapsed || Owner == null || !Owner.IsAlive)
             return false;
         if (target == null || target == Owner || !target.IsAlive)
             return false;
@@ -145,7 +180,7 @@ public sealed class ThingsCrumblingPillarPower : ThingsPowerModel
 
     public override Task AfterModifyingDamageAmount(CardModel? cardSource)
     {
-        if (!_isTeetering && !_hasCollapsed && Owner != null && Owner.IsAlive && HasLivingMason())
+        if (IsActiveOnEnemyPillar() && !_isTeetering && !_hasCollapsed && Owner != null && Owner.IsAlive && HasLivingMason())
             Flash();
         return Task.CompletedTask;
     }
@@ -157,6 +192,9 @@ public sealed class ThingsCrumblingPillarPower : ThingsPowerModel
         bool wasRemovalPrevented,
         float deathAnimLength)
     {
+        if (!IsActiveOnEnemyPillar())
+            return;
+
         if (creature == Owner)
         {
             if (wasRemovalPrevented || _hasCollapsed || _isTeetering)
@@ -184,7 +222,7 @@ public sealed class ThingsCrumblingPillarPower : ThingsPowerModel
 
     public override bool ShouldAllowHitting(Creature creature)
     {
-        if (creature != Owner)
+        if (creature != Owner || !IsActiveOnEnemyPillar())
             return true;
         return !_isTeetering;
     }
@@ -202,8 +240,8 @@ public sealed class ThingsCrumblingPillarPower : ThingsPowerModel
     {
         // In duo combat with a Mason, MinionPower lets killing the Mason end combat cleanly in Victory.
         // Only hold combat open if this Pillar was spawned standalone (console/test) and is teetering.
-        return !_hadMasonPartner && _isTeetering && !_hasCollapsed;
+        return IsActiveOnEnemyPillar() && !_hadMasonPartner && _isTeetering && !_hasCollapsed;
     }
 
-    public override bool ShouldOwnerDeathTriggerFatal() => false;
+    public override bool ShouldOwnerDeathTriggerFatal() => !ShouldRemainInCombatForCollapse();
 }

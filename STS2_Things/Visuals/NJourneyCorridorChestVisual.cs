@@ -530,6 +530,8 @@ public partial class NJourneyCorridorChestVisual : Node2D, IJourneyTreasureChest
         if ((_sharedCorridorShader == null || !GodotObject.IsInstanceValid(_sharedCorridorShader)) && ResourceLoader.Exists(ShaderPath))
         {
             _sharedCorridorShader = ResourceLoader.Load<Shader>(ShaderPath, null, ResourceLoader.CacheMode.Reuse);
+            if (_sharedCorridorShader == null || !GodotObject.IsInstanceValid(_sharedCorridorShader))
+                _sharedCorridorShader = ResourceLoader.Load<Shader>(ShaderPath, null, ResourceLoader.CacheMode.Ignore);
         }
         if (_sharedCorridorShader != null && GodotObject.IsInstanceValid(_sharedCorridorShader))
         {
@@ -551,9 +553,14 @@ public partial class NJourneyCorridorChestVisual : Node2D, IJourneyTreasureChest
     private static Texture2D? LoadTex(string filename)
     {
         string path = AssetDir + filename;
-        return ResourceLoader.Exists(path)
-            ? ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Reuse)
-            : null;
+        if (!ResourceLoader.Exists(path))
+            return null;
+
+        Texture2D? loaded = ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Reuse);
+        if (loaded == null || !GodotObject.IsInstanceValid(loaded))
+            loaded = ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Ignore);
+
+        return loaded != null && GodotObject.IsInstanceValid(loaded) ? loaded : null;
     }
 
     private void BuildNodeHierarchy()

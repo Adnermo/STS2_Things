@@ -6,6 +6,7 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Cards;
@@ -192,7 +193,14 @@ internal static class JourneyRailIceCellarRoomReadyPatch
     [HarmonyPostfix]
     private static void Postfix(NMerchantRoom __instance)
     {
-        JourneyRailIceCellarMerchantPatch.ApplyIceCellarSkinIfEligible(__instance);
+        try
+        {
+            JourneyRailIceCellarMerchantPatch.ApplyIceCellarSkinIfEligible(__instance);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"STS2_Things: Ice-Cellar merchant room presentation setup failed: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 }
 
@@ -218,7 +226,14 @@ internal static class JourneyRailIceCellarInventoryOpenPatch
     [HarmonyPostfix]
     private static void Postfix(NMerchantInventory __instance)
     {
-        JourneyRailIceCellarMerchantPatch.GetShopVisual(__instance)?.OnInventoryOpened();
+        try
+        {
+            JourneyRailIceCellarMerchantPatch.GetShopVisual(__instance)?.OnInventoryOpened();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"STS2_Things: Ice-Cellar merchant inventory open visual failed: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 }
 
@@ -228,7 +243,14 @@ internal static class JourneyRailIceCellarInventoryClosePatch
     [HarmonyPostfix]
     private static void Postfix(NMerchantInventory __instance)
     {
-        JourneyRailIceCellarMerchantPatch.GetShopVisual(__instance)?.OnInventoryClosed();
+        try
+        {
+            JourneyRailIceCellarMerchantPatch.GetShopVisual(__instance)?.OnInventoryClosed();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"STS2_Things: Ice-Cellar merchant inventory close visual failed: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 }
 
@@ -238,7 +260,14 @@ internal static class JourneyRailIceCellarPurchasePatch
     [HarmonyPostfix]
     private static void Postfix(NMerchantInventory __instance, PurchaseStatus status, MerchantEntry entry)
     {
-        JourneyRailIceCellarMerchantPatch.GetShopVisual(__instance)?.OnSlotPurchased(__instance, status, entry);
+        try
+        {
+            JourneyRailIceCellarMerchantPatch.GetShopVisual(__instance)?.OnSlotPurchased(__instance, status, entry);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"STS2_Things: Ice-Cellar merchant purchase visual failed: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 }
 
@@ -271,12 +300,29 @@ internal static class JourneyRailIceCellarCardPurchasePatch
             return true;
 
         MerchantEntry? entry = __instance.Entry;
-        TriggerHandMethod?.Invoke(__instance, null);
-        globalUi.ReparentCard(cardNode);
-        CardNodeRef(__instance) = null;
-        UpdateVisualMethod?.Invoke(__instance, null);
+        try
+        {
+            TriggerHandMethod?.Invoke(__instance, null);
+            globalUi.ReparentCard(cardNode);
+            CardNodeRef(__instance) = null;
+            UpdateVisualMethod?.Invoke(__instance, null);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"STS2_Things: Ice-Cellar card purchase handoff failed; falling back to vanilla: {ex.GetType().Name}: {ex.Message}");
+            return CardNodeRef(__instance) != null;
+        }
 
-        shopVisual.HandleCardPurchasedWithIceBreak(__instance, cardNode, entry);
+        try
+        {
+            shopVisual.HandleCardPurchasedWithIceBreak(__instance, cardNode, entry);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"STS2_Things: Ice-Cellar card purchase ice-break visual failed: {ex.GetType().Name}: {ex.Message}");
+            if (GodotObject.IsInstanceValid(cardNode))
+                cardNode.QueueFree();
+        }
         return false;
     }
 

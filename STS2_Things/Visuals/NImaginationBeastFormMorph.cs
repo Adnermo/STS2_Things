@@ -588,6 +588,8 @@ public partial class NImaginationBeastFormMorph : Node
             return null;
 
         if (_creatureNode.Visuals?.SpineBody is { } spineBody &&
+            spineBody.BoundObject is GodotObject spineBound &&
+            GodotObject.IsInstanceValid(spineBound) &&
             spineBody.GetNormalMaterial() is ShaderMaterial mat &&
             GodotObject.IsInstanceValid(mat))
         {

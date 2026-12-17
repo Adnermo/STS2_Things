@@ -2746,7 +2746,40 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     }
 
     private static bool IsSpineBodyValid(MegaSprite? spineBody) =>
-        spineBody != null && GodotObject.IsInstanceValid(spineBody.BoundObject);
+        spineBody?.BoundObject is GodotObject bound && GodotObject.IsInstanceValid(bound);
+
+    private static bool TryGetNormalMaterial(MegaSprite? spineBody, out Material? material)
+    {
+        material = null;
+        if (!IsSpineBodyValid(spineBody))
+            return false;
+        try
+        {
+            material = spineBody!.GetNormalMaterial();
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TrySetNormalMaterial(MegaSprite? spineBody, Material? material)
+    {
+        if (!IsSpineBodyValid(spineBody))
+            return false;
+        if (material != null && !GodotObject.IsInstanceValid(material))
+            material = null;
+        try
+        {
+            spineBody!.SetNormalMaterial(material!);
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
 
     private void RefreshActorBindings()
     {
@@ -2798,8 +2831,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 continue;
 
             MegaSprite? spineBody = visuals.SpineBody;
-            bool spineValid = IsSpineBodyValid(spineBody);
-            Material? existingNormal = spineValid ? spineBody!.GetNormalMaterial() : null;
+            bool spineValid = TryGetNormalMaterial(spineBody, out Material? existingNormal);
             bool canUseShader = spineValid && existingNormal == null;
 
             ShaderMaterial? bodyMat = null;
@@ -2821,7 +2853,12 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 bodyCache.SetVec2(ParamRayVector, new Vector2(0.22f, 0.56f));
                 bodyCache.SetFloat(ParamDynamicRayActive, 0.0f);
                 bodyCache.SetFloat(ParamCycleBeamScale, 0.82f);
-                spineBody!.SetNormalMaterial(bodyMat);
+                if (!TrySetNormalMaterial(spineBody, bodyMat))
+                {
+                    bodyMat = null;
+                    bodyCache = null;
+                    canUseShader = false;
+                }
             }
 
             (ColorRect shadowRect, ShaderMaterial shadowMat) = EnsureActorShadow(creature);
@@ -2920,8 +2957,8 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 IsSpineBodyValid(b.SpineBody))
             {
                 // Re-assert shader if a temporary vanilla liquid overlay cleared the normal material.
-                if (b.SpineBody!.GetNormalMaterial() == null)
-                    b.SpineBody.SetNormalMaterial(b.BodyMat);
+                if (TryGetNormalMaterial(b.SpineBody, out Material? curNormal) && curNormal == null)
+                    TrySetNormalMaterial(b.SpineBody, b.BodyMat);
 
                 b.BodyCache.SetVec2(ParamSegAUvMin, segUvMin);
                 b.BodyCache.SetVec2(ParamSegAUvSize, segUvSize);
@@ -2985,10 +3022,10 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     {
         if (b.UsesShader &&
             GodotObject.IsInstanceValid(b.Visuals) &&
-            IsSpineBodyValid(b.SpineBody) &&
-            ReferenceEquals(b.SpineBody!.GetNormalMaterial(), b.BodyMat))
+            TryGetNormalMaterial(b.SpineBody, out Material? curNormal) &&
+            ReferenceEquals(curNormal, b.BodyMat))
         {
-            b.SpineBody.SetNormalMaterial(b.OriginalNormalMaterial!);
+            TrySetNormalMaterial(b.SpineBody, b.OriginalNormalMaterial);
         }
 
         if (GodotObject.IsInstanceValid(b.ShadowRect))
@@ -2997,9 +3034,15 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
     private void RestoreAndCleanupActorBindings()
     {
-        for (int i = 0; i < _litActors.Count; i++)
-            UnbindActor(_litActors[i]);
-        _litActors.Clear();
+        try
+        {
+            for (int i = 0; i < _litActors.Count; i++)
+                UnbindActor(_litActors[i]);
+        }
+        finally
+        {
+            _litActors.Clear();
+        }
     }
 
     private void CollectActiveCreatures(List<NCreature> results)

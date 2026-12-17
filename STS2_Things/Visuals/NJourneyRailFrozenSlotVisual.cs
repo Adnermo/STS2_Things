@@ -89,16 +89,24 @@ public partial class NJourneyRailFrozenSlotVisual : Node2D
     public static bool HasAllBlockTexturesLoaded()
     {
         EnsureTexturesLoaded();
-        if (_cardBackTex == null || _itemBackTex == null)
+        return HasValidCachedBlockTextures();
+    }
+
+    internal static bool HasValidCachedBlockTextures()
+    {
+        if (_cardBackTex == null || !GodotObject.IsInstanceValid(_cardBackTex) ||
+            _itemBackTex == null || !GodotObject.IsInstanceValid(_itemBackTex))
+        {
             return false;
+        }
         for (int i = 0; i < _cardVeilTex.Length; i++)
         {
-            if (_cardVeilTex[i] == null)
+            if (_cardVeilTex[i] == null || !GodotObject.IsInstanceValid(_cardVeilTex[i]))
                 return false;
         }
         for (int i = 0; i < _itemVeilTex.Length; i++)
         {
-            if (_itemVeilTex[i] == null)
+            if (_itemVeilTex[i] == null || !GodotObject.IsInstanceValid(_itemVeilTex[i]))
                 return false;
         }
         return true;
@@ -175,10 +183,11 @@ public partial class NJourneyRailFrozenSlotVisual : Node2D
         front.Configure(slot, visualNode, kind, variantIdx, offset, scale, rotRad, flipH, randB * Mathf.Tau);
 
         EnsureTexturesLoaded();
+        Texture2D? backTex = useCardVeil ? _cardBackTex : _itemBackTex;
         var back = new Sprite2D
         {
             Name = BackNodeName,
-            Texture = useCardVeil ? _cardBackTex : _itemBackTex,
+            Texture = backTex != null && GodotObject.IsInstanceValid(backTex) ? backTex : null,
             Centered = true,
             FlipH = flipH,
             Position = offset,
@@ -221,10 +230,11 @@ public partial class NJourneyRailFrozenSlotVisual : Node2D
         bool safeFlip = !useCardVeil && flipH;
         float rotRad = Mathf.DegToRad(rotDeg);
 
+        Texture2D? mockBackTex = useCardVeil ? _cardBackTex : _itemBackTex;
         var back = new Sprite2D
         {
             Name = BackNodeName,
-            Texture = useCardVeil ? _cardBackTex : _itemBackTex,
+            Texture = mockBackTex != null && GodotObject.IsInstanceValid(mockBackTex) ? mockBackTex : null,
             Centered = true,
             FlipH = safeFlip,
             Position = offset,
@@ -292,7 +302,7 @@ public partial class NJourneyRailFrozenSlotVisual : Node2D
         _frontSprite = new Sprite2D
         {
             Name = "IceFrontSprite",
-            Texture = frontTex,
+            Texture = frontTex != null && GodotObject.IsInstanceValid(frontTex) ? frontTex : null,
             Centered = true,
             FlipH = _flipH,
         };
@@ -516,23 +526,33 @@ public partial class NJourneyRailFrozenSlotVisual : Node2D
         return new Vector2(0f, -14f);
     }
 
+    private static Texture2D? LoadValidTexture(ref Texture2D? slot, string path)
+    {
+        if (slot != null && GodotObject.IsInstanceValid(slot))
+            return slot;
+
+        slot = null;
+        if (!ResourceLoader.Exists(path))
+            return null;
+
+        Texture2D? loaded = ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Reuse);
+        if (loaded == null || !GodotObject.IsInstanceValid(loaded))
+            loaded = ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Ignore);
+
+        slot = loaded != null && GodotObject.IsInstanceValid(loaded) ? loaded : null;
+        return slot;
+    }
+
     private static void EnsureTexturesLoaded()
     {
-        if (_cardBackTex == null && ResourceLoader.Exists(CardBackPath))
-            _cardBackTex = ResourceLoader.Load<Texture2D>(CardBackPath, null, ResourceLoader.CacheMode.Reuse);
-        if (_itemBackTex == null && ResourceLoader.Exists(ItemBackPath))
-            _itemBackTex = ResourceLoader.Load<Texture2D>(ItemBackPath, null, ResourceLoader.CacheMode.Reuse);
+        LoadValidTexture(ref _cardBackTex, CardBackPath);
+        LoadValidTexture(ref _itemBackTex, ItemBackPath);
 
         for (int i = 0; i < CardVeilPaths.Length; i++)
-        {
-            if (_cardVeilTex[i] == null && ResourceLoader.Exists(CardVeilPaths[i]))
-                _cardVeilTex[i] = ResourceLoader.Load<Texture2D>(CardVeilPaths[i], null, ResourceLoader.CacheMode.Reuse);
-        }
+            LoadValidTexture(ref _cardVeilTex[i], CardVeilPaths[i]);
+
         for (int i = 0; i < ItemVeilPaths.Length; i++)
-        {
-            if (_itemVeilTex[i] == null && ResourceLoader.Exists(ItemVeilPaths[i]))
-                _itemVeilTex[i] = ResourceLoader.Load<Texture2D>(ItemVeilPaths[i], null, ResourceLoader.CacheMode.Reuse);
-        }
+            LoadValidTexture(ref _itemVeilTex[i], ItemVeilPaths[i]);
     }
 
     private static float NextFloat(ref ulong state)

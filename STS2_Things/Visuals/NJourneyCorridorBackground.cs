@@ -4350,13 +4350,19 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             }
         }
 
-        // Remove freed or exited creatures cleanly.
+        // Remove freed, exited, or spine-swapped creatures cleanly (third-party form/skin mods may replace SpineBody).
         _staleActors.Clear();
         foreach (KeyValuePair<NCreature, ActorLightBinding> kv in _actorBindings)
         {
             NCreature c = kv.Key;
-            if (!GodotObject.IsInstanceValid(c) || !c.IsInsideTree() || !GodotObject.IsInstanceValid(kv.Value.Visuals))
+            ActorLightBinding b = kv.Value;
+            if (!GodotObject.IsInstanceValid(c) ||
+                !c.IsInsideTree() ||
+                !GodotObject.IsInstanceValid(b.Visuals) ||
+                (b.UsesShader && (!IsSpineBodyValid(b.SpineBody) || b.ActorShaderMaterial == null || !GodotObject.IsInstanceValid(b.ActorShaderMaterial))))
+            {
                 _staleActors.Add(c);
+            }
         }
         for (int i = 0; i < _staleActors.Count; i++)
             UnbindActor(_staleActors[i]);
@@ -4493,8 +4499,8 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             if (binding.UsesShader && binding.ActorShaderMaterial != null && GodotObject.IsInstanceValid(binding.ActorShaderMaterial))
             {
                 // Re-assert shader if no temporary vanilla liquid overlay is active.
-                if (binding.SpineBody != null && binding.SpineBody.GetNormalMaterial() == null)
-                    binding.SpineBody.SetNormalMaterial(binding.ActorShaderMaterial);
+                if (TryGetNormalMaterial(binding.SpineBody, out Material? curNormal) && curNormal == null)
+                    TrySetNormalMaterial(binding.SpineBody, binding.ActorShaderMaterial);
 
                 ShaderMaterial amat = binding.ActorShaderMaterial;
                 // Upload texture masks & sconce arrays ONLY when the overlapping corridor segment, lit lantern count,
@@ -4681,6 +4687,42 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         }
     }
 
+    internal static bool IsSpineBodyValid(MegaSprite? spineBody) =>
+        spineBody?.BoundObject is GodotObject bound && GodotObject.IsInstanceValid(bound);
+
+    internal static bool TryGetNormalMaterial(MegaSprite? spineBody, out Material? material)
+    {
+        material = null;
+        if (!IsSpineBodyValid(spineBody))
+            return false;
+        try
+        {
+            material = spineBody!.GetNormalMaterial();
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool TrySetNormalMaterial(MegaSprite? spineBody, Material? material)
+    {
+        if (!IsSpineBodyValid(spineBody))
+            return false;
+        if (material != null && !GodotObject.IsInstanceValid(material))
+            material = null;
+        try
+        {
+            spineBody!.SetNormalMaterial(material!);
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
     private void TryBindActor(NCreature creature)
     {
         if (!GodotObject.IsInstanceValid(creature) || creature.Visuals == null || !GodotObject.IsInstanceValid(creature.Visuals))
@@ -4688,10 +4730,10 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
 
         NCreatureVisuals visuals = creature.Visuals;
         MegaSprite? spineBody = visuals.SpineBody;
-        Material? existingNormal = spineBody?.GetNormalMaterial();
+        bool spineValid = TryGetNormalMaterial(spineBody, out Material? existingNormal);
         if (existingNormal is ShaderMaterial existingShaderMat && GodotObject.IsInstanceValid(existingShaderMat))
             ThingsImaginationBeast.SyncDoodleMaterialVariant(existingShaderMat);
-        bool canUseShader = spineBody != null && existingNormal == null;
+        bool canUseShader = spineValid && existingNormal == null;
 
         ShaderMaterial? actorMat = null;
         if (canUseShader)
@@ -4707,7 +4749,11 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                     Shader = actorShader,
                     ResourceLocalToScene = true,
                 };
-                spineBody!.SetNormalMaterial(actorMat);
+                if (!TrySetNormalMaterial(spineBody, actorMat))
+                {
+                    actorMat = null;
+                    canUseShader = false;
+                }
             }
             else
             {
@@ -4767,10 +4813,13 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
 
         if (GodotObject.IsInstanceValid(binding.Visuals))
         {
-            if (binding.UsesShader && binding.SpineBody != null)
+            if (binding.UsesShader)
             {
-                if (ReferenceEquals(binding.SpineBody.GetNormalMaterial(), binding.ActorShaderMaterial))
-                    binding.SpineBody.SetNormalMaterial(binding.OriginalNormalMaterial!);
+                if (TryGetNormalMaterial(binding.SpineBody, out Material? curNormal) &&
+                    ReferenceEquals(curNormal, binding.ActorShaderMaterial))
+                {
+                    TrySetNormalMaterial(binding.SpineBody, binding.OriginalNormalMaterial);
+                }
             }
             else
             {
@@ -4782,14 +4831,20 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
 
     private void RestoreAllActorBindings()
     {
-        _staleActors.Clear();
-        foreach (NCreature c in _actorBindings.Keys)
-            _staleActors.Add(c);
-        for (int i = 0; i < _staleActors.Count; i++)
-            UnbindActor(_staleActors[i]);
-        _actorBindings.Clear();
-        _actorShadowAlphaOverrides.Clear();
-        _fallbackTintedActorIds.Clear();
+        try
+        {
+            _staleActors.Clear();
+            foreach (NCreature c in _actorBindings.Keys)
+                _staleActors.Add(c);
+            for (int i = 0; i < _staleActors.Count; i++)
+                UnbindActor(_staleActors[i]);
+        }
+        finally
+        {
+            _actorBindings.Clear();
+            _actorShadowAlphaOverrides.Clear();
+            _fallbackTintedActorIds.Clear();
+        }
     }
 
     private static SyncedMaterialCache CreateSyncedMaterialCache(CanvasItem ci, ShaderMaterial mat)

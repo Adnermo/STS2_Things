@@ -279,34 +279,53 @@ public partial class NJourneyRailIceCellarRoomVisual : Node2D
         ApplyVisualState(forceRedraw: true, dt: 0f);
     }
 
+    private static Texture2D? LoadValidTexture(string path)
+    {
+        if (!ResourceLoader.Exists(path))
+            return null;
+
+        Texture2D? loaded = ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Reuse);
+        if (loaded == null || !GodotObject.IsInstanceValid(loaded))
+            loaded = ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Ignore);
+
+        return loaded != null && GodotObject.IsInstanceValid(loaded) ? loaded : null;
+    }
+
+    private static Shader? LoadValidShader(ref Shader? slot, string path)
+    {
+        if (slot != null && GodotObject.IsInstanceValid(slot))
+            return slot;
+
+        slot = null;
+        if (!ResourceLoader.Exists(path))
+            return null;
+
+        Shader? loaded = ResourceLoader.Load<Shader>(path, null, ResourceLoader.CacheMode.Reuse);
+        if (loaded == null || !GodotObject.IsInstanceValid(loaded))
+            loaded = ResourceLoader.Load<Shader>(path, null, ResourceLoader.CacheMode.Ignore);
+
+        slot = loaded != null && GodotObject.IsInstanceValid(loaded) ? loaded : null;
+        return slot;
+    }
+
     private void LoadResources()
     {
-        if (ResourceLoader.Exists(BgTexturePath))
-            _bgTex = ResourceLoader.Load<Texture2D>(BgTexturePath, null, ResourceLoader.CacheMode.Reuse);
+        _bgTex = LoadValidTexture(BgTexturePath);
+        _vistaFarTex = LoadValidTexture(WindowVistaFarPath);
+        _vistaNearTex = LoadValidTexture(WindowVistaNearPath);
 
-        if (ResourceLoader.Exists(WindowVistaFarPath))
-            _vistaFarTex = ResourceLoader.Load<Texture2D>(WindowVistaFarPath, null, ResourceLoader.CacheMode.Reuse);
-        if (ResourceLoader.Exists(WindowVistaNearPath))
-            _vistaNearTex = ResourceLoader.Load<Texture2D>(WindowVistaNearPath, null, ResourceLoader.CacheMode.Reuse);
-
-        if ((_sharedBgShader == null || !GodotObject.IsInstanceValid(_sharedBgShader)) && ResourceLoader.Exists(BgShaderPath))
-            _sharedBgShader = ResourceLoader.Load<Shader>(BgShaderPath, null, ResourceLoader.CacheMode.Reuse);
-
-        if (_sharedBgShader != null && GodotObject.IsInstanceValid(_sharedBgShader))
+        if (LoadValidShader(ref _sharedBgShader, BgShaderPath) is { } bgShader)
         {
-            _bgMat = new ShaderMaterial { Shader = _sharedBgShader };
+            _bgMat = new ShaderMaterial { Shader = bgShader };
             _bgMat.SetShaderParameter(ParamTimeSec, 0f);
             _bgMat.SetShaderParameter(ParamIcePulse, 0.34f);
             _bgMat.SetShaderParameter(ParamLanternFlicker, 0.26f);
             _bgMat.SetShaderParameter(ParamShimmerPos, -1.2f);
         }
 
-        if ((_sharedWindowSnowShader == null || !GodotObject.IsInstanceValid(_sharedWindowSnowShader)) && ResourceLoader.Exists(WindowSnowShaderPath))
-            _sharedWindowSnowShader = ResourceLoader.Load<Shader>(WindowSnowShaderPath, null, ResourceLoader.CacheMode.Reuse);
-
-        if (_sharedWindowSnowShader != null && GodotObject.IsInstanceValid(_sharedWindowSnowShader))
+        if (LoadValidShader(ref _sharedWindowSnowShader, WindowSnowShaderPath) is { } windowSnowShader)
         {
-            _windowSnowMat = new ShaderMaterial { Shader = _sharedWindowSnowShader };
+            _windowSnowMat = new ShaderMaterial { Shader = windowSnowShader };
             _windowSnowMat.SetShaderParameter(ParamTimeSec, 0f);
             _windowSnowMat.SetShaderParameter(ParamTravelOffset, _initialTravelOffset);
             _windowSnowMat.SetShaderParameter(ParamMotionDirection, 1.0f);

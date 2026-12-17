@@ -33,9 +33,15 @@ public sealed class ThingsSoulRoesPower : ThingsPowerModel
     // Counter: 层数可见，数值 = 死亡召唤数
     public override PowerStackType StackType => PowerStackType.Counter;
 
+    private bool CanSpawnRoes() =>
+        IsMutable
+        && Amount > 0m
+        && Owner is { Side: CombatSide.Enemy, Monster: ThingsSoulRoes }
+        && Owner.CombatState?.Enemies.Contains(Owner) == true;
+
     public override bool ShouldStopCombatFromEnding()
     {
-        return true;
+        return CanSpawnRoes();
     }
 
     protected override async Task OnCreatureDeathAsync(
@@ -45,7 +51,7 @@ public sealed class ThingsSoulRoesPower : ThingsPowerModel
         bool wasRemovalPrevented,
         float deathAnimLength)
     {
-        if (wasRemovalPrevented || Owner != target)
+        if (wasRemovalPrevented || Owner != target || !CanSpawnRoes())
             return;
 
         if (!CombatManager.Instance.IsInProgress

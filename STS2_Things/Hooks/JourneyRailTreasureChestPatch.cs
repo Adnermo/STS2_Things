@@ -2,6 +2,7 @@ using System;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.TreasureRooms;
@@ -172,64 +173,71 @@ internal static class JourneyRailChestSetupPatch
     [HarmonyPostfix]
     private static void Postfix(NTreasureButton __instance, ActModel act)
     {
-        IRunState? state = JourneyRailTreasureChestPatch.TryGetActiveRunState(__instance);
-        Node2D? vanillaVisual = __instance.GetNodeOrNull<Node2D>("%ChestVisual");
-        NJourneyRailChestVisual? existingRail = JourneyRailTreasureChestPatch.GetVisual(__instance);
-        NJourneyCorridorChestVisual? existingCorridor = JourneyRailTreasureChestPatch.GetCorridorVisual(__instance);
-
-        JourneyTreasureChestTheme theme = JourneyRailTreasureChestPatch.ResolveChestTheme(state, act);
-        if (theme == JourneyTreasureChestTheme.None)
+        try
         {
-            existingRail?.QueueFree();
-            existingCorridor?.QueueFree();
+            IRunState? state = JourneyRailTreasureChestPatch.TryGetActiveRunState(__instance);
+            Node2D? vanillaVisual = __instance.GetNodeOrNull<Node2D>("%ChestVisual");
+            NJourneyRailChestVisual? existingRail = JourneyRailTreasureChestPatch.GetVisual(__instance);
+            NJourneyCorridorChestVisual? existingCorridor = JourneyRailTreasureChestPatch.GetCorridorVisual(__instance);
+
+            JourneyTreasureChestTheme theme = JourneyRailTreasureChestPatch.ResolveChestTheme(state, act);
+            if (theme == JourneyTreasureChestTheme.None)
+            {
+                existingRail?.QueueFree();
+                existingCorridor?.QueueFree();
+                if (vanillaVisual != null && GodotObject.IsInstanceValid(vanillaVisual))
+                    vanillaVisual.Visible = true;
+                return;
+            }
+
             if (vanillaVisual != null && GodotObject.IsInstanceValid(vanillaVisual))
-                vanillaVisual.Visible = true;
-            return;
-        }
+                vanillaVisual.Visible = false;
 
-        if (vanillaVisual != null && GodotObject.IsInstanceValid(vanillaVisual))
-            vanillaVisual.Visible = false;
+            int insertIdx = vanillaVisual != null ? vanillaVisual.GetIndex() + 1 : 0;
+            IJourneyTreasureChestVisual activeVisual;
 
-        int insertIdx = vanillaVisual != null ? vanillaVisual.GetIndex() + 1 : 0;
-        IJourneyTreasureChestVisual activeVisual;
-
-        if (theme == JourneyTreasureChestTheme.Railway)
-        {
-            existingCorridor?.QueueFree();
-            if (existingRail == null)
+            if (theme == JourneyTreasureChestTheme.Railway)
             {
-                existingRail = new NJourneyRailChestVisual();
-                // Insert right behind HotkeyIcon so controller prompt remains clearly readable above the trunk
-                __instance.AddChild(existingRail);
-                __instance.MoveChild(existingRail, insertIdx);
+                existingCorridor?.QueueFree();
+                if (existingRail == null)
+                {
+                    existingRail = new NJourneyRailChestVisual();
+                    // Insert right behind HotkeyIcon so controller prompt remains clearly readable above the trunk
+                    __instance.AddChild(existingRail);
+                    __instance.MoveChild(existingRail, insertIdx);
+                }
+                else
+                {
+                    existingRail.ResetToClosed();
+                }
+                activeVisual = existingRail;
             }
             else
             {
-                existingRail.ResetToClosed();
+                existingRail?.QueueFree();
+                if (existingCorridor == null)
+                {
+                    existingCorridor = new NJourneyCorridorChestVisual();
+                    // Insert right behind HotkeyIcon so controller prompt remains clearly readable above the coffer
+                    __instance.AddChild(existingCorridor);
+                    __instance.MoveChild(existingCorridor, insertIdx);
+                }
+                else
+                {
+                    existingCorridor.ResetToClosed();
+                }
+                activeVisual = existingCorridor;
             }
-            activeVisual = existingRail;
-        }
-        else
-        {
-            existingRail?.QueueFree();
-            if (existingCorridor == null)
-            {
-                existingCorridor = new NJourneyCorridorChestVisual();
-                // Insert right behind HotkeyIcon so controller prompt remains clearly readable above the coffer
-                __instance.AddChild(existingCorridor);
-                __instance.MoveChild(existingCorridor, insertIdx);
-            }
-            else
-            {
-                existingCorridor.ResetToClosed();
-            }
-            activeVisual = existingCorridor;
-        }
 
-        activeVisual.ConfigureDeterminism(
-            JourneyRailTreasureChestPatch.ComputeVisualHash(state),
-            state?.ActFloor ?? 7,
-            enableSfx: true);
+            activeVisual.ConfigureDeterminism(
+                JourneyRailTreasureChestPatch.ComputeVisualHash(state),
+                state?.ActFloor ?? 7,
+                enableSfx: true);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"STS2_Things: Journey treasure chest presentation setup failed: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 }
 

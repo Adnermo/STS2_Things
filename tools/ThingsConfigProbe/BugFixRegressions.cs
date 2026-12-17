@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Assets;
+using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -51,6 +52,7 @@ using STS2_Things.Monsters;
 using STS2_Things.Modifiers;
 using STS2_Things.Potions;
 using STS2_Things.Powers;
+using STS2_Things.Visuals;
 
 internal static class BugFixRegressions
 {
@@ -83,7 +85,9 @@ internal static class BugFixRegressions
         VerifyDirectPngRelicAndEventPreloads();
         VerifyPotionFilterCompatAndMerchantSlotGuard();
         VerifyJourneyTrainAllEncountersAndCorridorRoomGenScope();
-        GD.Print("BUGFIX_REGRESSIONS_PASS groups=25");
+        VerifyIceCellarDisposedTextureReloadAndGuard();
+        VerifyCorridorBackgroundDisposedSpineGuard();
+        GD.Print("BUGFIX_REGRESSIONS_PASS groups=27");
     }
 
     public static void RunHeadlessCoreRegressions()
@@ -97,7 +101,9 @@ internal static class BugFixRegressions
         VerifyDirectPngRelicAndEventPreloads();
         VerifyPotionFilterCompatAndMerchantSlotGuard();
         VerifyJourneyTrainAllEncountersAndCorridorRoomGenScope();
-        GD.Print("BUGFIX_HEADLESS_CORE_PASS groups=9");
+        VerifyIceCellarDisposedTextureReloadAndGuard();
+        VerifyCorridorBackgroundDisposedSpineGuard();
+        GD.Print("BUGFIX_HEADLESS_CORE_PASS groups=11");
     }
 
     public static async Task RunAsync(
@@ -107,7 +113,10 @@ internal static class BugFixRegressions
         await VerifyHumanFaceTowerOrphanActiveFaceRecoveryAsync(
             activateSyntheticCombat,
             deactivateSyntheticCombat);
-        GD.Print("BUGFIX_REGRESSIONS_ASYNC_PASS groups=1");
+        await VerifyEnemyRevivePowerBuffTheftAndRemovalAsync(
+            activateSyntheticCombat,
+            deactivateSyntheticCombat);
+        GD.Print("BUGFIX_REGRESSIONS_ASYNC_PASS groups=2");
     }
 
     private static void VerifyGravetideLoopAndVolume()
@@ -2699,6 +2708,243 @@ internal static class BugFixRegressions
 #endif
             Require(ReferenceEquals(ctrl.ActiveFace, bastion) && bastion.IsActiveFace && bastion.ShouldAllowHitting(bastion.Creature),
                 "Sibling AfterDeath fallback failed to promote Bastion when Mockery died.");
+        }
+        finally
+        {
+            deactivateSyntheticCombat();
+        }
+    }
+
+    private static void VerifyIceCellarDisposedTextureReloadAndGuard()
+    {
+        // Regression (F2 4d867efc): Leaving a Journey Railway Ice-Cellar shop causes AssetCache.UnloadAssets
+        // to dispose the preloaded veil CompressedTexture2D handles. Cached static fields must detect disposed
+        // instances via IsInstanceValid and transparently reload them so subsequent shops and LordsParasol
+        // never throw ObjectDisposedException inside NMerchantInventory.Open().
+        Require(NJourneyRailFrozenSlotVisual.HasAllBlockTexturesLoaded(),
+            "Expected all 7 Ice-Cellar frozen slot veil textures to load initially.");
+
+        FieldInfo cardBackField = typeof(NJourneyRailFrozenSlotVisual).GetField("_cardBackTex", NonPublicStatic)!;
+        FieldInfo itemBackField = typeof(NJourneyRailFrozenSlotVisual).GetField("_itemBackTex", NonPublicStatic)!;
+        FieldInfo cardVeilsField = typeof(NJourneyRailFrozenSlotVisual).GetField("_cardVeilTex", NonPublicStatic)!;
+        FieldInfo itemVeilsField = typeof(NJourneyRailFrozenSlotVisual).GetField("_itemVeilTex", NonPublicStatic)!;
+        MethodInfo hasValidCached = typeof(NJourneyRailFrozenSlotVisual).GetMethod("HasValidCachedBlockTextures", NonPublicStatic)!;
+
+        Require((bool)hasValidCached.Invoke(null, null)!,
+            "HasValidCachedBlockTextures should be true right after initial load.");
+
+        var cardBack = (Texture2D?)cardBackField.GetValue(null);
+        var itemBack = (Texture2D?)itemBackField.GetValue(null);
+        var cardVeils = (Texture2D?[])cardVeilsField.GetValue(null)!;
+        var itemVeils = (Texture2D?[])itemVeilsField.GetValue(null)!;
+        Require(cardBack != null && itemBack != null && cardVeils[0] != null && itemVeils[0] != null,
+            "Static veil texture slots should be populated after initial load.");
+
+        // Simulate vanilla AssetCache.UnloadAssets -> DisposeAtEndOfFrame disposing the cached handles.
+        cardBack!.Dispose();
+        itemBack!.Dispose();
+        cardVeils[0]!.Dispose();
+        itemVeils[0]!.Dispose();
+
+        Require(!(bool)hasValidCached.Invoke(null, null)!,
+            "HasValidCachedBlockTextures must return false once cached Texture2D handles are disposed.");
+
+        // Reloading must detect the disposed handles and fetch fresh valid textures without throwing.
+        Require(NJourneyRailFrozenSlotVisual.HasAllBlockTexturesLoaded(),
+            "HasAllBlockTexturesLoaded failed to recover after static textures were disposed.");
+        Require((bool)hasValidCached.Invoke(null, null)!,
+            "HasValidCachedBlockTextures should be true after reloading disposed veil textures.");
+
+        var mockContainer = new Node2D { Name = "IceCellarDisposeProbeHost" };
+        var mockVisual = new Node2D { Name = "MockCardVisual" };
+        mockContainer.AddChild(mockVisual);
+        try
+        {
+            NJourneyRailFrozenSlotVisual veil = NJourneyRailFrozenSlotVisual.AttachToMockContainer(
+                mockContainer,
+                mockVisual,
+                JourneyFrozenSlotKind.Card,
+                variantIndex: 0,
+                offset: Vector2.Zero,
+                scale: Vector2.One,
+                flipH: false,
+                rotDeg: 0f);
+            veil._Ready();
+
+            Sprite2D? backSprite = mockContainer.GetNodeOrNull<Sprite2D>(NJourneyRailFrozenSlotVisual.BackNodeName);
+            Sprite2D? frontSprite = veil.GetNodeOrNull<Sprite2D>("IceFrontSprite");
+            Require(backSprite != null && GodotObject.IsInstanceValid(backSprite.Texture),
+                "Reloaded back veil Sprite2D should hold a valid Texture2D.");
+            Require(frontSprite != null && GodotObject.IsInstanceValid(frontSprite.Texture),
+                "Reloaded front veil Sprite2D should hold a valid Texture2D.");
+        }
+        finally
+        {
+            mockContainer.Free();
+        }
+    }
+
+    private static void VerifyCorridorBackgroundDisposedSpineGuard()
+    {
+        // Regression (F2 4689cc2f / fault-08bfcb38-31): Third-party form/skin mods or ReturnToMainMenu teardown
+        // can dispose a creature's underlying SpineSprite Node2D before NJourneyCorridorBackground.UnbindActor runs.
+        MethodInfo isValid = typeof(NJourneyCorridorBackground).GetMethod("IsSpineBodyValid", NonPublicStatic)!;
+        MethodInfo tryGet = typeof(NJourneyCorridorBackground).GetMethod("TryGetNormalMaterial", NonPublicStatic)!;
+        MethodInfo trySet = typeof(NJourneyCorridorBackground).GetMethod("TrySetNormalMaterial", NonPublicStatic)!;
+
+        var fakeSpineNode = new Node2D { Name = "DisposedSpineProbeNode" };
+        var megaSprite = (MegaSprite)RuntimeHelpers.GetUninitializedObject(typeof(MegaSprite));
+        typeof(MegaSpineBinding).GetProperty(nameof(MegaSpineBinding.BoundObject))!
+            .SetValue(megaSprite, fakeSpineNode);
+        Require((bool)isValid.Invoke(null, [megaSprite])!,
+            "IsSpineBodyValid should return true for a live Node2D-backed MegaSprite.");
+
+        fakeSpineNode.Free();
+
+        Require(!(bool)isValid.Invoke(null, [megaSprite])!,
+            "IsSpineBodyValid must return false after the underlying Node2D is freed.");
+
+        object?[] getArgs = [megaSprite, null];
+        bool gotMat = (bool)tryGet.Invoke(null, getArgs)!;
+        Require(!gotMat && getArgs[1] == null,
+            "TryGetNormalMaterial must return false cleanly without throwing on a disposed MegaSprite.");
+
+        bool setMat = (bool)trySet.Invoke(null, [megaSprite, null])!;
+        Require(!setMat,
+            "TrySetNormalMaterial must return false cleanly without throwing on a disposed MegaSprite.");
+    }
+
+    private static async Task VerifyEnemyRevivePowerBuffTheftAndRemovalAsync(
+        Action<CombatState, Player> activateSyntheticCombat,
+        Action deactivateSyntheticCombat)
+    {
+        // Regression (F2 4689cc2f): When a third-party mod steals or removes ThingsTetraRefoldPower (or sibling
+        // enemy-revive/split powers) onto a player or strips it from TetraConstruct, combat must NEVER softlock.
+        Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9202UL);
+        RunState runState = RunState.CreateForTest([player], seed: "TETRA_BUFF_THEFT_GUARD");
+        var encounter = (ThingsTetraConstructWeak)ModelDb.Encounter<ThingsTetraConstructWeak>().ToMutable();
+        var room = new CombatRoom(encounter, runState);
+        runState.PushRoom(room);
+        player.ResetCombatState();
+        room.CombatState.AddPlayer(player);
+
+        var tetra = (ThingsTetraConstruct)ModelDb.Monster<ThingsTetraConstruct>().ToMutable();
+        Creature tetraCreature = room.CombatState.CreateCreature(tetra, CombatSide.Enemy, "tetra");
+        room.CombatState.AddCreature(tetraCreature);
+
+        activateSyntheticCombat(room.CombatState, player);
+        try
+        {
+            tetra.SetUpForCombat();
+            tetra.RollMove([player.Creature]);
+            await tetra.AfterAddedToRoom();
+
+            var choiceContext = new BlockingPlayerChoiceContext();
+
+            // 1. Baseline: Tetra holds ThingsTetraRefoldPower -> blocks combat end and normal death removal.
+            ThingsTetraRefoldPower? tetraRefold = tetraCreature.GetPower<ThingsTetraRefoldPower>();
+            Require(tetraRefold != null, "Precondition failed: Tetra should start with ThingsTetraRefoldPower.");
+            Require(tetraRefold!.ShouldStopCombatFromEnding(),
+                "Active ThingsTetraRefoldPower on enemy Tetra must keep combat from ending before Phase 2.");
+            Require(!tetraRefold.ShouldCreatureBeRemovedFromCombatAfterDeath(tetraCreature),
+                "Active ThingsTetraRefoldPower on enemy Tetra must prevent removal on Phase 1 death.");
+            Require(!tetraRefold.ShouldOwnerDeathTriggerFatal(),
+                "Active ThingsTetraRefoldPower on enemy Tetra must suppress fatal on Phase 1 collapse.");
+            Require(!tetra.ShouldDisappearFromDoom,
+                "Enemy Tetra with active Refold power should not disappear from Doom in Phase 1.");
+
+            // 2. Third-party buff theft: strip ThingsTetraRefoldPower from Tetra and apply it onto Player.
+            await PowerCmd.Remove(tetraRefold);
+            ThingsTetraRefoldPower? stolenRefold = await PowerCmd.Apply<ThingsTetraRefoldPower>(
+                choiceContext, player.Creature, 1m, player.Creature, null);
+            Require(stolenRefold != null, "Failed to apply stolen ThingsTetraRefoldPower onto Player.");
+            Require(!stolenRefold!.ShouldStopCombatFromEnding(),
+                "Stolen ThingsTetraRefoldPower on Player must NOT stop combat from ending.");
+            Require(stolenRefold.ShouldCreatureBeRemovedFromCombatAfterDeath(player.Creature),
+                "Stolen ThingsTetraRefoldPower on Player must NOT block normal death removal.");
+            Require(stolenRefold.ShouldPowerBeRemovedAfterOwnerDeath(),
+                "Stolen ThingsTetraRefoldPower on Player must NOT persist after owner death.");
+            Require(stolenRefold.ShouldOwnerDeathTriggerFatal(),
+                "Stolen ThingsTetraRefoldPower on Player must NOT suppress fatal triggers.");
+            Require(!Hook.ShouldStopCombatFromEnding(room.CombatState),
+                "CombatState with stolen ThingsTetraRefoldPower on Player must allow combat to end.");
+            Require(tetra.ShouldDisappearFromDoom,
+                "Enemy Tetra whose Refold power was removed must allow Doom disappearance.");
+            await PowerCmd.Remove(stolenRefold);
+
+            // 3. Sibling enemy-revive / split powers stolen onto Player must also never block combat end.
+            ThingsSoulRoesPower? stolenRoes = await PowerCmd.Apply<ThingsSoulRoesPower>(
+                choiceContext, player.Creature, 3m, player.Creature, null);
+            ThingsCrumblingPillarPower? stolenPillar = await PowerCmd.Apply<ThingsCrumblingPillarPower>(
+                choiceContext, player.Creature, 1m, player.Creature, null);
+            ThingsCelestialCyclePower? stolenCycle = await PowerCmd.Apply<ThingsCelestialCyclePower>(
+                choiceContext, player.Creature, 1m, player.Creature, null);
+            ThingsChromaticFissionPower? stolenFission = await PowerCmd.Apply<ThingsChromaticFissionPower>(
+                choiceContext, player.Creature, 1m, player.Creature, null);
+
+            Require(stolenRoes != null && !stolenRoes.ShouldStopCombatFromEnding(),
+                "Stolen ThingsSoulRoesPower on Player must NOT stop combat from ending.");
+            Require(stolenPillar != null && !stolenPillar.ShouldStopCombatFromEnding() && stolenPillar.ShouldOwnerDeathTriggerFatal(),
+                "Stolen ThingsCrumblingPillarPower on Player must NOT stop combat end or suppress fatal.");
+            Require(stolenCycle != null && !stolenCycle.ShouldStopCombatFromEnding() && stolenCycle.ShouldOwnerDeathTriggerFatal(),
+                "Stolen ThingsCelestialCyclePower on Player must NOT stop combat end or suppress fatal.");
+            Require(stolenFission != null && !stolenFission.ShouldStopCombatFromEnding(),
+                "Stolen ThingsChromaticFissionPower on Player must NOT stop combat from ending.");
+            Require(!Hook.ShouldStopCombatFromEnding(room.CombatState),
+                "CombatState with stolen sibling enemy powers on Player must allow combat to end.");
+
+            await PowerCmd.Remove(stolenRoes!);
+            await PowerCmd.Remove(stolenPillar!);
+            await PowerCmd.Remove(stolenCycle!);
+            await PowerCmd.Remove(stolenFission!);
+
+            // 4. Stripping ThingsTetraRefoldPower AFTER Tetra already collapsed to 0 HP awaiting Refold
+            // must cleanly detach the dead husk and unblock combat end.
+            ThingsTetraRefoldPower? reappliedRefold = await PowerCmd.Apply<ThingsTetraRefoldPower>(
+                choiceContext, tetraCreature, 1m, tetraCreature, null);
+            Require(reappliedRefold != null, "Failed to re-apply ThingsTetraRefoldPower onto Tetra.");
+            tetraCreature.SetCurrentHpInternal(0m);
+#if STS2_V113_1
+            await reappliedRefold!.AfterDeath(choiceContext, tetraCreature, null, wasRemovalPrevented: false, deathAnimLength: 0f);
+#else
+            await reappliedRefold!.AfterDeath(choiceContext, tetraCreature, wasRemovalPrevented: false, deathAnimLength: 0f);
+#endif
+            Require(reappliedRefold.IsReviving && tetraCreature.IsDead && room.CombatState.ContainsCreature(tetraCreature),
+                "Precondition failed: collapsed Tetra should be dead, reviving, and still in CombatState.");
+
+            await PowerCmd.Remove(reappliedRefold);
+            Require(!reappliedRefold.IsReviving,
+                "Removing ThingsTetraRefoldPower from collapsed Tetra must clear IsReviving.");
+            Require(!room.CombatState.ContainsCreature(tetraCreature),
+                "Removing ThingsTetraRefoldPower from collapsed 0-HP Tetra must remove the dead husk from CombatState.");
+            Require(!Hook.ShouldStopCombatFromEnding(room.CombatState),
+                "CombatState must allow Victory immediately after collapsed Tetra loses ThingsTetraRefoldPower.");
+
+            // 5. Normal Refold transition must keep ShouldStopCombatFromEnding() true AFTER IsHexaForm flips
+            // and BEFORE CreatureCmd.Heal restores HP above 0 (so Phase 2 Hexa unfold never aborts early).
+            var tetra2 = (ThingsTetraConstruct)ModelDb.Monster<ThingsTetraConstruct>().ToMutable();
+            Creature tetra2Creature = room.CombatState.CreateCreature(tetra2, CombatSide.Enemy, "tetra");
+            room.CombatState.AddCreature(tetra2Creature);
+            tetra2.SetUpForCombat();
+            tetra2.RollMove([player.Creature]);
+            await tetra2.AfterAddedToRoom();
+            ThingsTetraRefoldPower refold2 = tetra2Creature.GetPower<ThingsTetraRefoldPower>()!;
+            tetra2Creature.SetCurrentHpInternal(0m);
+#if STS2_V113_1
+            await refold2.AfterDeath(choiceContext, tetra2Creature, null, wasRemovalPrevented: false, deathAnimLength: 0f);
+#else
+            await refold2.AfterDeath(choiceContext, tetra2Creature, wasRemovalPrevented: false, deathAnimLength: 0f);
+#endif
+            Require(refold2.IsReviving && Hook.ShouldStopCombatFromEnding(room.CombatState),
+                "Collapsed Tetra must hold combat open while awaiting RefoldMove.");
+            // Simulate RefoldMove midpoint: IsHexaForm becomes true while HP is still 0 and _isReviving is still true.
+            typeof(ThingsTetraConstruct).GetProperty(nameof(ThingsTetraConstruct.IsHexaForm))!
+                .SetValue(tetra2, true);
+            Require(refold2.ShouldStopCombatFromEnding() && Hook.ShouldStopCombatFromEnding(room.CombatState),
+                "Mid-Refold Tetra (IsHexaForm=true, HP=0, IsReviving=true) must STILL keep combat open until Heal completes.");
+            refold2.CompleteRevive();
+            Require(!refold2.ShouldStopCombatFromEnding(),
+                "Completed Refold (IsHexaForm=true, IsReviving=false) must release combat-end hold.");
         }
         finally
         {

@@ -137,12 +137,15 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
     public int HexaFortifyPlating => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 4, 3);
 
+    private bool HasActiveRefoldPower() =>
+        !_isHexaForm && TryGetCreature()?.HasPower<ThingsTetraRefoldPower>() == true;
+
     protected override string AttackSfx => _isHexaForm ? HexaAttackSfx : TetraAttackSfx;
     protected override string CastSfx => _isHexaForm ? HexaBuffSfx : TetraBuffSfx;
-    public override string DeathSfx => IsMutable && !_isHexaForm ? CollapseSfx : FinalDieSfx;
+    public override string DeathSfx => IsMutable && HasActiveRefoldPower() ? CollapseSfx : FinalDieSfx;
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
 
-    public override bool ShouldDisappearFromDoom => _isHexaForm;
+    public override bool ShouldDisappearFromDoom => _isHexaForm || !HasActiveRefoldPower();
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [
@@ -202,8 +205,8 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
         // so CreatureCmd.Heal inside RefoldMove re-enables UI/interaction without restarting the folding animation.
         animator.AddAnyState(RefoldTrigger, refold);
 
-        animator.AddAnyState(CreatureAnimator.deathTrigger, knockout, () => !_isHexaForm);
-        animator.AddAnyState(CreatureAnimator.deathTrigger, die, () => _isHexaForm);
+        animator.AddAnyState(CreatureAnimator.deathTrigger, knockout, () => HasActiveRefoldPower());
+        animator.AddAnyState(CreatureAnimator.deathTrigger, die, () => !HasActiveRefoldPower());
         return animator;
     }
 
@@ -349,6 +352,18 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
     private async Task RefoldMove(IReadOnlyList<Creature> targets)
     {
         ThingsTetraRefoldPower? refoldPower = Creature.GetPower<ThingsTetraRefoldPower>();
+        if (refoldPower == null)
+        {
+            // If an external mod stripped Geometric Refold while collapsed, do not revive into Hexa.
+            if (Creature.IsDead && CombatState is { } deadCombatState && deadCombatState.ContainsCreature(Creature))
+            {
+                await CreatureCmd.TriggerAnim(Creature, CreatureAnimator.deathTrigger, 0f);
+                CombatManager.Instance.RemoveCreature(Creature);
+                if (deadCombatState.ContainsCreature(Creature))
+                    deadCombatState.RemoveCreature(Creature);
+            }
+            return;
+        }
         await ClearAllOtherPowersAndBlockAsync(refoldPower);
 
         SfxCmd.Play(CollapseSfx);
@@ -358,7 +373,6 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
         refoldPower?.Flash();
 
         IsHexaForm = true;
-        refoldPower?.CompleteRevive();
 
         if (CombatState is { } combatState && !CombatManager.Instance.IsOverOrEnding)
         {
@@ -375,6 +389,9 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
             await CreatureCmd.SetMaxHp(Creature, scaledHexaHp);
             await CreatureCmd.Heal(Creature, scaledHexaHp);
         }
+
+        // CompleteRevive must run AFTER SetMaxHp/Heal so ShouldStopCombatFromEnding stays true while HP is still 0.
+        refoldPower?.CompleteRevive();
 
         if (refoldPower != null && Creature.Powers.Contains(refoldPower))
         {

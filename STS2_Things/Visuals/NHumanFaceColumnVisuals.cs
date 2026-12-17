@@ -194,7 +194,10 @@ public partial class NHumanFaceColumnVisuals : NCreatureVisuals
         if (_host == null || !GodotObject.IsInstanceValid(_host) || _host.Entity?.Monster is not ThingsHumanFaceColumn) return;
         bool firstPass = !_initialAppearanceNormalized;
         _initialAppearanceNormalized = true;
-        if (SpineBody?.GetNormalMaterial() is ShaderMaterial normalMat &&
+        if (SpineBody?.BoundObject is GodotObject spineBound &&
+            GodotObject.IsInstanceValid(spineBound) &&
+            SpineBody.GetNormalMaterial() is ShaderMaterial normalMat &&
+            GodotObject.IsInstanceValid(normalMat) &&
             (firstPass || normalMat.Shader?.ResourcePath?.Contains("hsv", StringComparison.OrdinalIgnoreCase) == true) &&
             normalMat.Shader?.ResourcePath?.Contains("liquid_overlay", StringComparison.OrdinalIgnoreCase) != true)
         {
