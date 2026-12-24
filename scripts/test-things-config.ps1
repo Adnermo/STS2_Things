@@ -19,6 +19,8 @@ param(
 
     [switch]$BugfixOnly,
 
+    [switch]$BugfixAsyncOnly,
+
     [string]$GodotExe = $env:GODOT_4_5_1_MONO
 )
 
@@ -125,7 +127,7 @@ if (Test-Path -LiteralPath (Join-Path $portableDotnet 'dotnet.exe') -PathType Le
     $env:DOTNET_ROLL_FORWARD = 'Major'
 }
 
-$logName = if ($NeowOnly) { "neow-$TargetVersion.log" } elseif ($PotionsOnly) { "potions-$TargetVersion.log" } elseif ($BugfixOnly) { "bugfix-$TargetVersion.log" } else { "probe-$TargetVersion.log" }
+$logName = if ($NeowOnly) { "neow-$TargetVersion.log" } elseif ($PotionsOnly) { "potions-$TargetVersion.log" } elseif ($BugfixAsyncOnly) { "bugfix-async-$TargetVersion.log" } elseif ($BugfixOnly) { "bugfix-$TargetVersion.log" } else { "probe-$TargetVersion.log" }
 $logPath = Join-Path $ProbeRoot $logName
 if (Test-Path -LiteralPath $logPath -PathType Leaf) {
     Remove-Item -LiteralPath $logPath -Force
@@ -136,6 +138,7 @@ $probeArgs = @($Pck)
 if ($NeowOnly) { $probeArgs += '--neow-only' }
 if ($PotionsOnly) { $probeArgs += '--potions-only' }
 if ($BugfixOnly) { $probeArgs += '--bugfix-only' }
+if ($BugfixAsyncOnly) { $probeArgs += '--bugfix-async-only' }
 & $GodotExe --headless --path $ProbeRoot --log-file $logPath -- @probeArgs
 if ($LASTEXITCODE -ne 0) {
     throw "Config probe failed for $TargetVersion with exit code $LASTEXITCODE"
@@ -153,7 +156,7 @@ if ($errors) {
     throw "Config probe reported errors for ${TargetVersion}:`n$preview"
 }
 $logText = Get-Content -LiteralPath $logPath -Raw
-$successMarker = if ($NeowOnly) { 'Things Neow probe: PASS' } elseif ($PotionsOnly) { 'Things potions probe: PASS' } elseif ($BugfixOnly) { 'Things bugfix probe: PASS' } else { 'Things config probe: PASS' }
+$successMarker = if ($NeowOnly) { 'Things Neow probe: PASS' } elseif ($PotionsOnly) { 'Things potions probe: PASS' } elseif ($BugfixAsyncOnly) { 'Things bugfix async probe: PASS' } elseif ($BugfixOnly) { 'Things bugfix probe: PASS' } else { 'Things config probe: PASS' }
 if ($logText.IndexOf($successMarker, [StringComparison]::Ordinal) -lt 0) {
     throw "Config probe did not report PASS for $TargetVersion."
 }

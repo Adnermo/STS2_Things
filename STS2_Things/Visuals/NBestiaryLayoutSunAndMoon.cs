@@ -383,9 +383,58 @@ public sealed partial class NBestiaryLayoutSunAndMoon : NBestiaryLayout
                 MouseFilter = MouseFilterEnum.Ignore,
             };
             _stageClip.AddChild(_orbRect);
+            if (ThingsChristmasHatCatalog.IsSeasonActive())
+            {
+                NThingsChristmasHat.CreateDynamic(
+                    _stageClip,
+                    ComputeBestiaryCelestialHatPose,
+                    ThingsChristmasHatVariant.ClassicLeft,
+                    nodeName: "SunAndMoonBestiaryChristmasHat",
+                    insertAfterSibling: _orbRect);
+            }
         }
 
         ApplyPerfProfile();
+    }
+
+    private ThingsChristmasHatDynamicPose? ComputeBestiaryCelestialHatPose()
+    {
+        if (_orbRect == null || !GodotObject.IsInstanceValid(_orbRect) || !_orbRect.IsInsideTree())
+            return null;
+
+        float rise = _form == PreviewForm.Sun ? _sunRise : _moonRise;
+        if (rise < 0.10f)
+            return null;
+
+        float orbY = _form switch
+        {
+            PreviewForm.Eclipse => 0.215f,
+            PreviewForm.Sun => Mathf.Lerp(0.48f, 0.205f, _sunRise),
+            _ => Mathf.Lerp(0.45f, 0.200f, _moonRise),
+        };
+        float orbR = _form switch
+        {
+            PreviewForm.Eclipse => 0.154f,
+            PreviewForm.Sun => 0.162f,
+            _ => 0.132f,
+        };
+        float bob = _form == PreviewForm.Sun
+            ? MathF.Sin(_elapsed * 0.75f + 0.6f) * 0.003f
+            : MathF.Sin(_elapsed * 0.9f) * 0.003f;
+
+        Vector2 topUv = new(0.50f, orbY + bob - (orbR * (_form == PreviewForm.Moon ? 0.80f : 0.72f)));
+        Vector2 localInOrb = new(topUv.X * CanvasWidth, topUv.Y * CanvasHeight);
+        Transform2D orbGlobal = _orbRect.GetGlobalTransform();
+        Vector2 globalPos = orbGlobal * localInOrb;
+        float globalScaleY = MathF.Max(0.1f, orbGlobal.Y.Length());
+        float hatWidth = 2f * orbR * CanvasHeight * globalScaleY * (_form == PreviewForm.Moon ? 0.58f : 0.40f);
+
+        return new ThingsChristmasHatDynamicPose(
+            GlobalPosition: globalPos,
+            GlobalRotationRad: Mathf.DegToRad(-6f),
+            HatWidthPx: hatWidth,
+            Visible: true,
+            Modulate: new Color(1f, 1f, 1f, Mathf.Clamp((rise - 0.10f) / 0.25f, 0f, 1f)));
     }
 
     private void ResetToFormIdle()

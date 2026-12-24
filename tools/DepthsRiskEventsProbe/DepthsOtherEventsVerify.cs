@@ -202,34 +202,34 @@ public partial class DepthsProbeNode
 
     private async Task VerifyShadowCloakroom()
     {
-        // Lock check with 0 Gold: DEPOSIT & SWAP_COAT locked, CLAIM_LOST unlocked
+        // Lock check with 0 Gold: DEPOSIT & SWAP_COAT locked -> anti-softlock LEAVE exposed (no CLAIM_LOST)
         RunState runLocked = NewEventTestRun("cloakroom-lock", gold: 0);
         var evLocked = await Begin<ThingsShadowCloakroom>(runLocked.Players[0]);
         Assert(evLocked.CurrentOptions.Count == 3
             && evLocked.CurrentOptions[0].IsLocked
             && evLocked.CurrentOptions[1].IsLocked
             && !evLocked.CurrentOptions[2].IsLocked
-            && evLocked.CurrentOptions[2].TextKey.EndsWith(".CLAIM_LOST", StringComparison.Ordinal),
-            "ShadowCloakroom 3 options with 0 Gold locks paid options only and exposes CLAIM_LOST");
+            && evLocked.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "ShadowCloakroom with 0 Gold locks both paid options and exposes anti-softlock LEAVE");
+        await evLocked.CurrentOptions[2].Chosen();
+        Assert(evLocked.IsFinished, "ShadowCloakroom fallback LEAVE finishes cleanly");
 
-        // Cancel deposit / swap spends 0 Gold, CLAIM_LOST adds 1 Colorless card
-        RunState runClaim = NewEventTestRun("cloakroom-claim", gold: 100);
-        Player pClaim = runClaim.Players[0];
-        int deckBefore = pClaim.Deck.Cards.Count;
-        int hpBefore = pClaim.Creature.CurrentHp;
-        var evClaim = await Begin<ThingsShadowCloakroom>(pClaim);
+        // Cancel deposit / swap spends 0 Gold, normally shows 2 options without LEAVE
+        RunState runCancel = NewEventTestRun("cloakroom-cancel", gold: 100);
+        Player pCancel = runCancel.Players[0];
+        int deckBefore = pCancel.Deck.Cards.Count;
+        var evCancel = await Begin<ThingsShadowCloakroom>(pCancel);
+        Assert(evCancel.CurrentOptions.Count == 2
+            && !evCancel.CurrentOptions[0].IsLocked
+            && !evCancel.CurrentOptions[1].IsLocked,
+            "ShadowCloakroom with 100 Gold shows 2 unlocked options [DEPOSIT, SWAP_COAT]");
         using (ProbeRuntimeApi.UseSelector(new LambdaCardSelector(_ => [])))
         {
-            await evClaim.CurrentOptions[0].Chosen();
-            await evClaim.CurrentOptions[1].Chosen();
-            Assert(!evClaim.IsFinished && pClaim.Gold == 100 && pClaim.Deck.Cards.Count == deckBefore,
+            await evCancel.CurrentOptions[0].Chosen();
+            await evCancel.CurrentOptions[1].Chosen();
+            Assert(!evCancel.IsFinished && pCancel.Gold == 100 && pCancel.Deck.Cards.Count == deckBefore,
                 "Cancelable Deposit/Swap spend 0 Gold");
         }
-        await evClaim.CurrentOptions[2].Chosen();
-        Assert(evClaim.IsFinished && pClaim.Deck.Cards.Count == deckBefore + 1
-            && pClaim.Deck.Cards.Last().Pool is ColorlessCardPool
-            && pClaim.Creature.CurrentHp == hpBefore && pClaim.Gold == 100,
-            "ShadowCloakroom CLAIM_LOST adds 1 Colorless card with HP and Gold unchanged");
 
         // Deposit (25G) grants Claim Ticket & locks on revisit
         RunState runDep = NewEventTestRun("cloakroom-deposit", gold: 100);
@@ -244,18 +244,20 @@ public partial class DepthsProbeNode
         var evDepAgain = await Begin<ThingsShadowCloakroom>(pDep);
         Assert(evDepAgain.CurrentOptions[0].IsLocked, "Already storing locks Deposit");
 
-        // Swap Coat (45G) transforms card to an Upgraded card
+        // Swap Coat (60G) transforms card to an Upgraded Colorless card
         RunState runSwap = NewEventTestRun("cloakroom-swap", gold: 100);
         Player pSwap = runSwap.Players[0];
         CardModel victim = pSwap.Deck.Cards.First(c => c.IsTransformable);
         var evSwap = await Begin<ThingsShadowCloakroom>(pSwap);
         using (ProbeRuntimeApi.UseSelector(new LambdaCardSelector(cards => [cards.Contains(victim) ? victim : cards[0]])))
             await evSwap.CurrentOptions[1].Chosen();
-        Assert(evSwap.IsFinished && ThingsShadowCloakroom.SwapCost == 45
+        CardModel? transformed = pSwap.Deck.Cards.FirstOrDefault(c => c.Pool is ColorlessCardPool);
+        Assert(evSwap.IsFinished && ThingsShadowCloakroom.SwapCost == 60
             && pSwap.Gold == 100 - ThingsShadowCloakroom.SwapCost
             && !pSwap.Deck.Cards.Contains(victim)
-            && pSwap.Deck.Cards.Any(c => c.IsUpgraded),
-            "Swap Coat spends 45G and Transforms into an Upgraded card");
+            && transformed != null
+            && (!transformed.IsUpgradable || transformed.IsUpgraded),
+            "Swap Coat spends 60G and Transforms into an Upgraded Colorless card");
     }
 
     private async Task VerifyEchoingWell()
@@ -435,20 +437,20 @@ public partial class DepthsProbeNode
 
     private async Task VerifyUnlitFire()
     {
-        // 1. Cancel BORROW smith returns to 3 options without healing, upgrading, or granting Ember Pact
+        // 1. Cancel BORROW smith returns to 2 options without healing, upgrading, or granting Ember Pact
         RunState runBorrow = NewEventTestRun("fire-borrow", gold: 60, withRestSite: true);
         Player pBorrow = runBorrow.Players[0];
         await CreatureCmd.SetCurrentHp(pBorrow.Creature, 40);
         int expectedHeal = (int)HealRestSiteOption.GetHealAmount(pBorrow);
         int upgradedBefore = pBorrow.Deck.Cards.Count(c => c.IsUpgraded);
         var evBorrow = await Begin<ThingsUnlitFire>(pBorrow);
-        Assert(evBorrow.CurrentOptions.Count == 3 && !evBorrow.CurrentOptions[0].IsLocked && !evBorrow.CurrentOptions[1].IsLocked,
-            "UnlitFire exposes 3 merged options when RestSite ahead");
+        Assert(evBorrow.CurrentOptions.Count == 2 && !evBorrow.CurrentOptions[0].IsLocked && !evBorrow.CurrentOptions[1].IsLocked,
+            "UnlitFire exposes 2 merged options when RestSite ahead");
 
         using (ProbeRuntimeApi.UseSelector(new LambdaCardSelector(_ => [])))
         {
             await evBorrow.CurrentOptions[0].Chosen();
-            Assert(!evBorrow.IsFinished && evBorrow.CurrentOptions.Count == 3
+            Assert(!evBorrow.IsFinished && evBorrow.CurrentOptions.Count == 2
                 && pBorrow.Creature.CurrentHp == 40
                 && pBorrow.Deck.Cards.Count(c => c.IsUpgraded) == upgradedBefore
                 && pBorrow.GetRelic<ThingsBorrowedEmber>() == null,
@@ -479,10 +481,14 @@ public partial class DepthsProbeNode
         Assert(evNoSmith.IsFinished && pNoSmith.Creature.CurrentHp == 40 + expectedHeal && fallbackEmber != null && !fallbackEmber.Kindled,
             "UnlitFire REST fallback heals and grants debt Ember Pact");
 
-        // 4. Option 1 (FUEL): 40G -> +25 next RestSite Ember Pact; Option 2 (CHARCOAL): heals 9 HP
+        // 4. Option 1 (FUEL): 40G -> +25 next RestSite Ember Pact (2 options only, CHARCOAL removed)
         RunState runFuel = NewEventTestRun("fire-fuel", gold: 100, withRestSite: true);
         Player pFuel = runFuel.Players[0];
         var evFuel = await Begin<ThingsUnlitFire>(pFuel);
+        Assert(evFuel.CurrentOptions.Count == 2
+            && !evFuel.CurrentOptions[0].IsLocked
+            && !evFuel.CurrentOptions[1].IsLocked,
+            "UnlitFire exposes 2 options [BORROW, FUEL] without CHARCOAL");
         await evFuel.CurrentOptions[1].Chosen();
         var ember = pFuel.GetRelic<ThingsBorrowedEmber>();
         Assert(evFuel.IsFinished && ThingsUnlitFire.FuelCost == 40
@@ -490,17 +496,16 @@ public partial class DepthsProbeNode
             && ember != null && ember.Kindled && ThingsBorrowedEmber.KindledHeal == 25,
             "UnlitFire FUEL spends 40G and grants +25 Ember Pact");
 
-        RunState runCharcoal = NewEventTestRun("fire-charcoal", gold: 0, withRestSite: true);
-        Player pCharcoal = runCharcoal.Players[0];
-        await CreatureCmd.SetCurrentHp(pCharcoal.Creature, 40);
-        var evCharcoal = await Begin<ThingsUnlitFire>(pCharcoal);
-        Assert(evCharcoal.CurrentOptions[2].TextKey.EndsWith(".CHARCOAL", StringComparison.Ordinal),
-            "UnlitFire option 2 is CHARCOAL");
-        await evCharcoal.CurrentOptions[2].Chosen();
-        Assert(evCharcoal.IsFinished && ThingsUnlitFire.CharcoalHeal == 9
-            && pCharcoal.Creature.CurrentHp == 40 + ThingsUnlitFire.CharcoalHeal
-            && pCharcoal.GetRelic<ThingsBorrowedEmber>() == null,
-            "UnlitFire CHARCOAL heals 9 HP without adding Ember Pact");
+        // Re-entering with existing Ember Pact locks both BORROW and FUEL -> exposes anti-softlock LEAVE
+        var evLocked = await Begin<ThingsUnlitFire>(pFuel);
+        Assert(evLocked.CurrentOptions.Count == 3
+            && evLocked.CurrentOptions[0].IsLocked
+            && evLocked.CurrentOptions[1].IsLocked
+            && !evLocked.CurrentOptions[2].IsLocked
+            && evLocked.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "UnlitFire exposes anti-softlock LEAVE when both BORROW and FUEL are locked");
+        await evLocked.CurrentOptions[2].Chosen();
+        Assert(evLocked.IsFinished, "UnlitFire fallback LEAVE finishes cleanly");
     }
 
     private async Task VerifyRelicWorkshop()
@@ -624,23 +629,40 @@ public partial class DepthsProbeNode
             && pBarter.Creature.MaxHp == maxHpBefore,
             "PotionTasting BARTER discards offered potion with 0 MaxHP loss");
 
-        // Under Sozu: Option 0 switches to unlocked WATER (+8 HP), BUY/BARTER locked, no direct LEAVE
-        RunState runWater = NewEventTestRun("potion-water", gold: 0);
-        Player pWater = runWater.Players[0];
-        await RelicCmd.Obtain(ModelDb.Relic<Sozu>().ToMutable(), pWater);
-        await CreatureCmd.SetCurrentHp(pWater.Creature, 40);
-        var evWater = await Begin<ThingsPotionTasting>(pWater);
-        Assert(evWater.CurrentOptions.Count == 3
-            && !evWater.CurrentOptions[0].IsLocked
-            && evWater.CurrentOptions[0].TextKey.EndsWith(".WATER", StringComparison.Ordinal)
-            && evWater.CurrentOptions[1].IsLocked
-            && evWater.CurrentOptions[2].IsLocked
-            && evWater.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
-            "PotionTasting switches Option 0 to unlocked WATER and locks BUY/BARTER under Sozu without direct LEAVE");
-        await evWater.CurrentOptions[0].Chosen(); // WATER (+8 HP)
-        Assert(evWater.IsFinished && ThingsPotionTasting.WarmWaterHeal == 8
-            && pWater.Creature.CurrentHp == 40 + ThingsPotionTasting.WarmWaterHeal,
-            "PotionTasting WATER heals 8 HP when SAMPLE is unavailable");
+        // Full potion belt: Option 0 stays unlocked SAMPLE (no WATER / no SAMPLE_LOCKED) and BARTER stays unlocked
+        RunState runFullBelt = NewEventTestRun("potion-full-belt", gold: 0);
+        Player pFullBelt = runFullBelt.Players[0];
+        while (pFullBelt.HasOpenPotionSlots)
+            await PotionCmd.TryToProcure<PotionShapedRock>(pFullBelt);
+        var evFullBelt = await Begin<ThingsPotionTasting>(pFullBelt);
+        Assert(!pFullBelt.HasOpenPotionSlots
+            && evFullBelt.CurrentOptions.Count == 3
+            && !evFullBelt.CurrentOptions[0].IsLocked
+            && evFullBelt.CurrentOptions[0].TextKey.EndsWith(".SAMPLE", StringComparison.Ordinal)
+            && !evFullBelt.CurrentOptions[2].IsLocked,
+            "PotionTasting keeps SAMPLE unlocked even when potion belt is full (no WATER)");
+        // Freeing a slot (as the player can in NRewardsScreen) lets full-belt SAMPLE complete cleanly in TestMode
+        await PotionCmd.Discard(pFullBelt.Potions.First());
+        await evFullBelt.CurrentOptions[0].Chosen();
+        Assert(evFullBelt.IsFinished, "PotionTasting full-belt SAMPLE completes cleanly once a slot is freed");
+
+        // Under Sozu: IsAllowed false for solo; if entered (co-op), all 3 lock and anti-softlock LEAVE appears
+        RunState runSozu = NewEventTestRun("potion-sozu", gold: 0);
+        Player pSozu = runSozu.Players[0];
+        await RelicCmd.Obtain(ModelDb.Relic<Sozu>().ToMutable(), pSozu);
+        Assert(!ModelDb.Event<ThingsPotionTasting>().IsAllowed(runSozu),
+            "PotionTasting IsAllowed false when all living players are blocked by Sozu");
+        var evSozu = await Begin<ThingsPotionTasting>(pSozu);
+        Assert(evSozu.CurrentOptions.Count == 4
+            && evSozu.CurrentOptions[0].IsLocked
+            && evSozu.CurrentOptions[0].TextKey.EndsWith(".SAMPLE_LOCKED", StringComparison.Ordinal)
+            && evSozu.CurrentOptions[1].IsLocked
+            && evSozu.CurrentOptions[2].IsLocked
+            && !evSozu.CurrentOptions[3].IsLocked
+            && evSozu.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "PotionTasting under Sozu locks SAMPLE/BUY/BARTER and exposes anti-softlock LEAVE");
+        await evSozu.CurrentOptions[3].Chosen();
+        Assert(evSozu.IsFinished, "PotionTasting Sozu fallback LEAVE finishes cleanly");
     }
 
     private async Task VerifyNarrowGate()

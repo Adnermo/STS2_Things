@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -7,11 +6,12 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Events;
-using MegaCrit.Sts2.Core.Factories;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Models;
@@ -21,16 +21,14 @@ namespace STS2_Things.Events;
 /// <summary>
 /// Act 3 Journey shared voting event: 「星盘岔路 / Astrolabe Fork」.
 /// Works seamlessly in both single-player and multiplayer shared voting:
-/// - LANTERN_ROAD: Heal 35% Max HP + gain 1 random Potion (fallback: 45 Gold if belt full).
-/// - WORKSHOP_PASSAGE: Lose 12% current HP + gain 1 random Uncommon Relic (fallback: 120 Gold)
+/// - LANTERN_ROAD: Gain 1 random Potion (procure directly or offer as PotionReward if belt full).
+/// - WORKSHOP_PASSAGE: Lose 20 HP + gain 1 random Uncommon Relic (fallback: 120 Gold)
 ///   + choose 1 card in Deck to Upgrade.
-/// - LIBRARY_GALLERY: Choose 1 card in Deck to Remove + gain 75 Gold.
+/// - LIBRARY_GALLERY: Gain 75 Gold.
 /// </summary>
 public sealed class ThingsAstrolabeFork : ThingsEventModel
 {
-    public const int LanternHealPercent = 35;
-    public const int LanternFallbackGold = 45;
-    public const int WorkshopDamagePercent = 12;
+    public const int WorkshopDamage = 20;
     public const int WorkshopFallbackGold = 120;
     public const int LibraryGold = 75;
 
@@ -48,28 +46,9 @@ public sealed class ThingsAstrolabeFork : ThingsEventModel
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new HealVar("LanternHeal", 1m),
-        new IntVar("HealPercent", LanternHealPercent),
-        new GoldVar("LanternFallbackGold", LanternFallbackGold),
-        new DamageVar("WorkshopDamage", 1m, ValueProp.Unblockable | ValueProp.Unpowered),
-        new IntVar("DamagePercent", WorkshopDamagePercent),
+        new DamageVar("WorkshopDamage", WorkshopDamage, ValueProp.Unblockable | ValueProp.Unpowered),
         new GoldVar("LibraryGold", LibraryGold),
     ];
-
-    public static int ComputeLanternHeal(Player player) =>
-        Math.Max(1, (int)Math.Round(player.Creature.MaxHp * (LanternHealPercent / 100m), MidpointRounding.AwayFromZero));
-
-    public static int ComputeWorkshopDamage(Player player) =>
-        Math.Max(1, (int)Math.Floor(player.Creature.CurrentHp * (WorkshopDamagePercent / 100m)));
-
-    public override void CalculateVars()
-    {
-        if (Owner == null)
-            return;
-
-        DynamicVars["LanternHeal"].BaseValue = ComputeLanternHeal(EventOwner);
-        DynamicVars["WorkshopDamage"].BaseValue = ComputeWorkshopDamage(EventOwner);
-    }
 
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(static player => !player.Creature.IsDead);
@@ -86,21 +65,16 @@ public sealed class ThingsAstrolabeFork : ThingsEventModel
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
-        DynamicVars["LanternHeal"].BaseValue = ComputeLanternHeal(EventOwner);
-        int workshopDamage = ComputeWorkshopDamage(EventOwner);
-        DynamicVars["WorkshopDamage"].BaseValue = workshopDamage;
-
-        bool canTakePotion = ThingsEventHelpers.CanReceivePotion(EventOwner, _lanternPotion);
         EventOption lanternOption = new(
             this,
             LanternRoadAsync,
-            InitialOptionKey(canTakePotion ? "LANTERN_ROAD" : "LANTERN_ROAD_GOLD"));
+            InitialOptionKey("LANTERN_ROAD"));
 
         EventOption workshopOption = new EventOption(
                 this,
                 WorkshopPassageAsync,
                 InitialOptionKey("WORKSHOP_PASSAGE"))
-            .ThatDoesDamage(workshopDamage);
+            .ThatDoesDamage(WorkshopDamage);
 
         EventOption libraryOption = new(
             this,
@@ -130,17 +104,16 @@ public sealed class ThingsAstrolabeFork : ThingsEventModel
             return;
         }
 
-        await CreatureCmd.Heal(player.Creature, ComputeLanternHeal(player));
-        if (ThingsEventHelpers.CanReceivePotion(player, _lanternPotion))
+        PotionModel? potion = (_lanternPotion ?? ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(player, Rng))?.ToMutable();
+        if (potion != null && Hook.ShouldProcurePotion(player.RunState, null, potion, player))
         {
-            await PotionCmd.TryToProcure(_lanternPotion!.ToMutable(), player);
-            Finish("LANTERN_ROAD.description");
+            if (player.HasOpenPotionSlots)
+                await PotionCmd.TryToProcure(potion, player);
+            else
+                await RewardsCmd.OfferCustom(player, [new PotionReward(potion, player)]);
         }
-        else
-        {
-            await PlayerCmd.GainGold(LanternFallbackGold, player);
-            Finish("LANTERN_ROAD_GOLD.description");
-        }
+
+        Finish("LANTERN_ROAD.description");
     }
 
     private async Task WorkshopPassageAsync()
@@ -155,8 +128,7 @@ public sealed class ThingsAstrolabeFork : ThingsEventModel
             return;
         }
 
-        int damage = ComputeWorkshopDamage(player);
-        await ThingsEventHelpers.DealUnblockableDamageAsync(player, damage);
+        await ThingsEventHelpers.DealUnblockableDamageAsync(player, WorkshopDamage);
         if (player.Creature.IsDead)
         {
             Finish("WORKSHOP_PASSAGE.loss");
@@ -189,14 +161,6 @@ public sealed class ThingsAstrolabeFork : ThingsEventModel
         {
             Finish("ABORTED.description");
             return;
-        }
-
-        if (player.Deck.Cards.Any(static card => card.IsRemovable))
-        {
-            var prefs = new CardSelectorPrefs(CardSelectorPrefs.RemoveSelectionPrompt, 1);
-            CardModel? selected = (await CardSelectCmd.FromDeckForRemoval(player, prefs)).FirstOrDefault();
-            if (selected != null && player.Deck.Cards.Contains(selected))
-                await CardPileCmd.RemoveFromDeck([selected]);
         }
 
         await PlayerCmd.GainGold(LibraryGold, player);

@@ -344,5 +344,20 @@
   "THINGS_CFG_GLOBAL_STAT_TITLE": "Global Encounter Scale",
   "THINGS_CFG_GLOBAL_STAT_HINT": "Drag the slider or pick a preset to scale HP, attack damage, and block across all 10 Bosses and 45 encounters at once (individual tuning remains available).",
   "THINGS_CFG_GLOBAL_STAT_RESET": "Reset 100%",
-  "THINGS_CFG_GLOBAL_STAT_CUSTOM": "Custom ({0}%–{1}%)"
+  "THINGS_CFG_GLOBAL_STAT_CUSTOM": "Custom ({0}%–{1}%)",
+  "THINGS_BUG_FIX_NOTICE.title": "Bug Fix Thank-You",
+  "THINGS_BUG_FIX_NOTICE.body": "{Body}",
+  "THINGS_BUG_FIX_NOTICE.intro": "Thanks for your F2 feedback! Updates on your reports:",
+  "THINGS_BUG_FIX_NOTICE.fixed_current": "Your reported bug has been fixed in this version ([gold]v{Version}[/gold]). Thank you for your support!",
+  "THINGS_BUG_FIX_NOTICE.fixed_current_no_version": "Your reported bug has been fixed in this version. Thank you for your support!",
+  "THINGS_BUG_FIX_NOTICE.fixed_newer": "Your reported bug has been fixed in [gold]v{Version}[/gold]. Update the mod to get the fix — thank you for your support!",
+  "THINGS_BUG_FIX_NOTICE.replied": "The author replied to your previous feedback:",
+  "THINGS_BUG_FIX_NOTICE.multi_fixed_current": "[gold]Fixed in v{Version}[/gold]",
+  "THINGS_BUG_FIX_NOTICE.multi_fixed_current_no_version": "[gold]Fixed in this version[/gold]",
+  "THINGS_BUG_FIX_NOTICE.multi_fixed_newer": "[gold]Fixed in v{Version}[/gold] (update mod)",
+  "THINGS_BUG_FIX_NOTICE.multi_replied": "[gold]Author reply[/gold]",
+  "THINGS_BUG_FIX_NOTICE.excerpt": "[color=#B8C0CC]Your report: \"{Excerpt}\"[/color]",
+  "THINGS_BUG_FIX_NOTICE.author_reply": "[gold]Author reply:[/gold] {Reply}",
+  "THINGS_BUG_FIX_NOTICE.more_count": "...and [gold]{Count}[/gold] more updated report(s). Thank you again for your support!",
+  "THINGS_BUG_FIX_NOTICE.confirm": "Got it"
 }

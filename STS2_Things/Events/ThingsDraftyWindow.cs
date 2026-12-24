@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -6,7 +5,6 @@ using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
-using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
@@ -24,14 +22,14 @@ namespace STS2_Things.Events;
 /// <summary>
 /// Act 3 Journey event: 「漏风的拱窗 / Drafty Window」.
 /// Sharp two-choice trade-off event (no free leave option):
-/// - FROST_RUBBING: Lose 15% of current HP to full-fidelity duplicate 1 chosen card (zero Curse).
-/// - SEAL_IN_FROST: Permanently enchant 1 chosen card with 「冻结」 (<see cref="ThingsPermafrost"/>)
-///   to obtain 1 random Uncommon Relic (fallback: 120 Gold if uncommon grab bag is empty).
+/// - FROST_RUBBING: Lose 12 HP to duplicate 1 chosen card and enchant the copy with 「永冻」 (<see cref="ThingsPermafrost"/>).
+/// - SEAL_IN_FROST: Permanently enchant 1 chosen card with 「永冻」 (<see cref="ThingsPermafrost"/>)
+///   and gain 120 Gold.
 /// </summary>
 public sealed class ThingsDraftyWindow : ThingsEventModel
 {
-    public const int FrostDamagePercent = 15;
-    public const int UncommonRelicFallbackGold = 120;
+    public const int FrostDamage = 12;
+    public const int FallbackGold = 120;
 
     private bool _settling;
 
@@ -43,32 +41,24 @@ public sealed class ThingsDraftyWindow : ThingsEventModel
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new DamageVar("FrostDamage", 1m, ValueProp.Unblockable | ValueProp.Unpowered),
-        new IntVar("DamagePercent", FrostDamagePercent),
-        new GoldVar("FallbackGold", UncommonRelicFallbackGold),
+        new DamageVar("FrostDamage", FrostDamage, ValueProp.Unblockable | ValueProp.Unpowered),
+        new GoldVar("FallbackGold", FallbackGold),
     ];
-
-    public static int ComputeFrostDamage(Player player) =>
-        Math.Max(1, (int)Math.Floor(player.Creature.CurrentHp * (FrostDamagePercent / 100m)));
 
     private static bool IsCloneable(CardModel card) => card.Type != CardType.Quest;
 
     private static bool CanPermaFreeze(CardModel? card) =>
         card != null && ModelDb.Enchantment<ThingsPermafrost>().CanEnchant(card);
 
-    public override void CalculateVars()
-    {
-        if (Owner == null)
-            return;
-
-        DynamicVars["FrostDamage"].BaseValue = ComputeFrostDamage(EventOwner);
-    }
+    private static bool IsCloneableForPermafrost(CardModel card) =>
+        IsCloneable(card) && (CanPermaFreeze(card) || card.Enchantment is ThingsPermafrost);
 
     public override bool IsAllowed(IRunState runState) =>
-        runState.Players.Any(static player =>
-            !player.Creature.IsDead
-            && (player.Deck.Cards.Any(IsCloneable)
-                || player.Deck.Cards.Any(CanPermaFreeze)));
+        runState.Players.Any(static p => !p.Creature.IsDead)
+        && runState.Players.All(static p =>
+            p.Creature.IsDead
+            || p.Deck.Cards.Any(IsCloneableForPermafrost)
+            || p.Deck.Cards.Any(CanPermaFreeze));
 
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "FROST_RUBBING", "SEAL_IN_FROST");
@@ -83,32 +73,32 @@ public sealed class ThingsDraftyWindow : ThingsEventModel
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
-        int frostDamage = ComputeFrostDamage(EventOwner);
-        DynamicVars["FrostDamage"].BaseValue = frostDamage;
-
-        bool canClone = EventOwner.Deck.Cards.Any(IsCloneable);
+        bool canClone = EventOwner.Deck.Cards.Any(IsCloneableForPermafrost);
         EventOption rubbingOption = canClone
-            ? new EventOption(this, FrostRubbingAsync, InitialOptionKey("FROST_RUBBING"))
-                .ThatDoesDamage(frostDamage)
-            : new EventOption(this, null, InitialOptionKey("FROST_RUBBING_LOCKED"));
+            ? new EventOption(
+                    this,
+                    FrostRubbingAsync,
+                    InitialOptionKey("FROST_RUBBING"),
+                    HoverTipFactory.FromEnchantment<ThingsPermafrost>(ThingsPermafrost.DefaultThawPlays))
+                .ThatDoesDamage(FrostDamage)
+            : new EventOption(
+                this,
+                null,
+                InitialOptionKey("FROST_RUBBING_LOCKED"),
+                HoverTipFactory.FromEnchantment<ThingsPermafrost>(ThingsPermafrost.DefaultThawPlays));
 
         bool canFreeze = EventOwner.Deck.Cards.Any(CanPermaFreeze);
-        bool hasRelic = ThingsEventHelpers.HasGrabBagRelic(EventOwner, RelicRarity.Uncommon);
         EventOption sealOption = canFreeze
             ? new EventOption(
                 this,
                 SealInFrostAsync,
-                InitialOptionKey(hasRelic ? "SEAL_IN_FROST" : "SEAL_IN_FROST_GOLD"),
+                InitialOptionKey("SEAL_IN_FROST"),
                 HoverTipFactory.FromEnchantment<ThingsPermafrost>(ThingsPermafrost.DefaultThawPlays))
             : new EventOption(
                 this,
                 null,
                 InitialOptionKey("SEAL_IN_FROST_LOCKED"),
                 HoverTipFactory.FromEnchantment<ThingsPermafrost>(ThingsPermafrost.DefaultThawPlays));
-
-        // Zero-softlock safety: if an exotic empty-deck test state somehow locks both options, provide a fallback leave.
-        if (!canClone && !canFreeze)
-            return [new EventOption(this, LeaveEmptyDeckAsync, InitialOptionKey("LEAVE_EMPTY"))];
 
         return [rubbingOption, sealOption];
     }
@@ -136,7 +126,7 @@ public sealed class ThingsDraftyWindow : ThingsEventModel
             return;
 
         Player player = EventOwner;
-        if (!player.Deck.Cards.Any(IsCloneable))
+        if (!player.Deck.Cards.Any(IsCloneableForPermafrost))
         {
             CancelToInitial();
             return;
@@ -147,15 +137,14 @@ public sealed class ThingsDraftyWindow : ThingsEventModel
             Cancelable = true,
             RequireManualConfirmation = true,
         };
-        CardModel? selected = (await CardSelectCmd.FromDeckGeneric(player, prefs, IsCloneable)).FirstOrDefault();
-        if (selected == null || player.Creature.IsDead || !player.Deck.Cards.Contains(selected) || !IsCloneable(selected))
+        CardModel? selected = (await CardSelectCmd.FromDeckGeneric(player, prefs, IsCloneableForPermafrost)).FirstOrDefault();
+        if (selected == null || player.Creature.IsDead || !player.Deck.Cards.Contains(selected) || !IsCloneableForPermafrost(selected))
         {
             CancelToInitial();
             return;
         }
 
-        int damage = ComputeFrostDamage(player);
-        await ThingsEventHelpers.DealUnblockableDamageAsync(player, damage);
+        await ThingsEventHelpers.DealUnblockableDamageAsync(player, FrostDamage);
         if (player.Creature.IsDead)
         {
             Finish("FROST_RUBBING.loss");
@@ -163,6 +152,9 @@ public sealed class ThingsDraftyWindow : ThingsEventModel
         }
 
         CardModel copy = player.RunState.CloneCard(selected);
+        if (copy.Enchantment is not ThingsPermafrost && CanPermaFreeze(copy))
+            CardCmd.Enchant<ThingsPermafrost>(copy, ThingsPermafrost.DefaultThawPlays);
+
         CardPileAddResult added = await CardPileCmd.Add(copy, PileType.Deck);
         CardCmd.PreviewCardPileAdd(added, 1.4f, CardPreviewStyle.EventLayout);
         Finish("FROST_RUBBING.description");
@@ -198,24 +190,8 @@ public sealed class ThingsDraftyWindow : ThingsEventModel
 
         CardCmd.Enchant<ThingsPermafrost>(selected, ThingsPermafrost.DefaultThawPlays);
         CardCmd.Preview(selected, 1.4f, CardPreviewStyle.EventLayout);
-
-        if (ThingsEventHelpers.HasGrabBagRelic(player, RelicRarity.Uncommon))
-        {
-            await ThingsEventHelpers.ObtainGrabBagRelicAsync(player, RelicRarity.Uncommon);
-            Finish("SEAL_IN_FROST.description");
-        }
-        else
-        {
-            await PlayerCmd.GainGold(UncommonRelicFallbackGold, player);
-            Finish("SEAL_IN_FROST_GOLD.description");
-        }
-    }
-
-    private Task LeaveEmptyDeckAsync()
-    {
-        if (BeginSettlement())
-            Finish("ABORTED.description");
-        return Task.CompletedTask;
+        await PlayerCmd.GainGold(FallbackGold, player);
+        Finish("SEAL_IN_FROST.description");
     }
 
     private void Finish(string pageSuffix)

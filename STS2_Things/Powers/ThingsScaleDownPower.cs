@@ -27,8 +27,10 @@ public sealed class ThingsScaleDownPower : ThingsPowerModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
         new[] { new DynamicVar("PercentPerStack", 1m) };
 
-    private float ScaleFactor =>
-        (float)Math.Pow(1.0 - (double)DynamicVars["PercentPerStack"].BaseValue / 100.0, Amount);
+    public float VisualScaleFactor =>
+        Amount <= 0
+            ? 1f
+            : (float)Math.Pow(1.0 - (double)DynamicVars["PercentPerStack"].BaseValue / 100.0, Amount);
 
     public override Task AfterApplied(Creature? applier, CardModel? cardSource)
     {
@@ -52,13 +54,13 @@ public sealed class ThingsScaleDownPower : ThingsPowerModel
 
     public override Task AfterRemoved(Creature oldOwner)
     {
-        SafeScale(oldOwner, 1f);
+        SafeScale(oldOwner, ThingsScaleUpPower.ComputeCombinedVisualScale(oldOwner));
         return Task.CompletedTask;
     }
 
     private void ApplyScale()
     {
-        SafeScale(Owner, ScaleFactor);
+        SafeScale(Owner, ThingsScaleUpPower.ComputeCombinedVisualScale(Owner));
     }
 
     private static void SafeScale(Creature creature, float target)

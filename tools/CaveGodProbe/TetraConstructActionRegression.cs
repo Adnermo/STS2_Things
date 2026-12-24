@@ -661,7 +661,7 @@ public partial class CaveGodProbeNode
                 DeactivateSyntheticCombat();
             }
 
-            // 4b. Explicit Act 3 (CurrentActIndex = 2, M = 1.2) 4P fresh PlatingPower calibration check (floor(base * P * 1.2)).
+            // 4b. Explicit Act 3 (CurrentActIndex = 2, M = 1.2) 4P fresh & stacked PlatingPower calibration check (floor(base * P * 1.2)).
             {
                 var (mpState, mpConstruct) = TetraConstructScenario(count: 4, ascension: 0);
                 ((RunState)mpState.RunState).CurrentActIndex = 2;
@@ -670,13 +670,26 @@ public partial class CaveGodProbeNode
                 await (Task)typeof(ThingsTetraConstruct).GetMethod("TetraFortifyMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(mpConstruct, [mpState.PlayerCreatures.ToArray()])!;
                 Assert(mpConstruct.Creature.GetPowerAmount<PlatingPower>() == 14,
-                    $"Act 3 4P A0 TetraFortifyMove: expected calibrated Plating 14 (floor(3*4*1.2)), got {mpConstruct.Creature.GetPowerAmount<PlatingPower>()}");
+                    $"Act 3 4P A0 TetraFortifyMove (fresh): expected calibrated Plating 14 (floor(3*4*1.2)), got {mpConstruct.Creature.GetPowerAmount<PlatingPower>()}");
+
+                // Simulate two 4P enemy turn decays (-4 x 2 => 6 residual Plating), then re-cast TetraFortifyMove:
+                // must add calibrated +14 (6 -> 20), NOT unscaled +3 (6 -> 9) and NOT 7x +21 (6 -> 27).
+                mpConstruct.Creature.GetPower<PlatingPower>()!.SetAmount(6, silent: true);
+                await (Task)typeof(ThingsTetraConstruct).GetMethod("TetraFortifyMove", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(mpConstruct, [mpState.PlayerCreatures.ToArray()])!;
+                Assert(mpConstruct.Creature.GetPowerAmount<PlatingPower>() == 20,
+                    $"Act 3 4P A0 TetraFortifyMove (stacked on 6): expected calibrated Plating 20 (6 + 14), got {mpConstruct.Creature.GetPowerAmount<PlatingPower>()}");
 
                 await PowerCmd.Remove<PlatingPower>(mpConstruct.Creature);
                 await (Task)typeof(ThingsTetraConstruct).GetMethod("HexaFortifyMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(mpConstruct, [mpState.PlayerCreatures.ToArray()])!;
                 Assert(mpConstruct.Creature.GetPowerAmount<PlatingPower>() == 14,
-                    $"Act 3 4P A0 HexaFortifyMove: expected calibrated Plating 14 (floor(3*4*1.2)), got {mpConstruct.Creature.GetPowerAmount<PlatingPower>()}");
+                    $"Act 3 4P A0 HexaFortifyMove (fresh): expected calibrated Plating 14 (floor(3*4*1.2)), got {mpConstruct.Creature.GetPowerAmount<PlatingPower>()}");
+
+                await (Task)typeof(ThingsTetraConstruct).GetMethod("HexaFortifyMove", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(mpConstruct, [mpState.PlayerCreatures.ToArray()])!;
+                Assert(mpConstruct.Creature.GetPowerAmount<PlatingPower>() == 28,
+                    $"Act 3 4P A0 HexaFortifyMove (stacked on 14): expected calibrated Plating 28 (14 + 14), got {mpConstruct.Creature.GetPowerAmount<PlatingPower>()}");
 
                 DeactivateSyntheticCombat();
             }

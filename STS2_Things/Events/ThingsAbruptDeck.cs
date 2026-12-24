@@ -26,11 +26,11 @@ namespace STS2_Things.Events;
 /// Act 3 Glory shared event: 「突兀的牌堆 / Abrupt Deck」.
 /// - Option 1 (PICK_UNCOMMON): Choose 1 Upgraded Uncommon card from the full unlocked class pool;
 ///   forces the next Elite combat in this Act to be 「瓦库之余孽」 (<see cref="ThingsVakuuRemnantElite"/>).
-/// - Option 2 (TWO_REWARDS): Gain 2 standard Card Rewards.
+/// - Option 2 (TWO_REWARDS): Gain 1 standard Card Reward.
 /// </summary>
 public sealed class ThingsAbruptDeck : ThingsEventModel
 {
-    public const int CardRewardCount = 2;
+    public const int CardRewardCount = 1;
     public const int CardsPerReward = 3;
 
     private bool _settling;

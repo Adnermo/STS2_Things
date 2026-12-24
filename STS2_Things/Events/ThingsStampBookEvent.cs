@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Map;
@@ -14,7 +15,7 @@ using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Acts;
 using STS2_Things.Cards;
 using STS2_Things.Core.Models;
-using STS2_Things.Map.Journey;
+using STS2_Things.Platform;
 using STS2_Things.Relics;
 
 namespace STS2_Things.Events;
@@ -31,11 +32,12 @@ public sealed class ThingsStampBookEvent : ThingsEventModel
 
     public override bool IsAllowed(IRunState runState) =>
         runState.Act is ThingsJourney
+        && !Sts2VersionSeam.IsBlitz(runState)
         && runState.Players.Any(static p =>
             !p.Creature.IsDead
             && !p.Deck.Cards.Any(static c => c is ThingsStampBookQuest)
             && p.GetRelic<ThingsGildedPass>() == null)
-        && CanReachAllStampCategories(runState);
+        && CanReachRestAndShop(runState);
 
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "TAKE_BOOK", "TEAR_PAGE");
@@ -43,6 +45,9 @@ public sealed class ThingsStampBookEvent : ThingsEventModel
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
             .Concat(ModelDb.Card<ThingsStampBookQuest>().AllPortraitPaths)
+            .Append(ModelDb.Relic<ThingsShopStamp>().PackedIconPath)
+            .Append(ImageHelper.GetImagePath("relics/things_shop_stamp.png"))
+            .Append(ImageHelper.GetImagePath("ui/rest_site/option_things_stamp_book.png"))
             .Distinct();
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
@@ -128,14 +133,10 @@ public sealed class ThingsStampBookEvent : ThingsEventModel
             SetEventFinished(L10NLookup($"{Id.Entry}.pages.{pageSuffix}"));
     }
 
-    private static bool CanReachAllStampCategories(IRunState runState)
+    private static bool CanReachRestAndShop(IRunState runState)
     {
         ActMap? map = runState.Map;
         if (map == null)
-            return false;
-
-        JourneyRailwayPlan? plan = JourneyRailwayPlan.Resolve(runState, map);
-        if (plan == null)
             return false;
 
         MapPoint? current = runState.CurrentMapCoord is { } coord ? map.GetPoint(coord) : null;
@@ -158,9 +159,8 @@ public sealed class ThingsStampBookEvent : ThingsEventModel
                 queue.Enqueue(next);
         }
 
-        bool hasRail = false;
-        bool hasCorridor = false;
-        bool hasService = false;
+        bool hasRestSite = false;
+        bool hasShop = false;
 
         while (queue.Count > 0)
         {
@@ -168,15 +168,12 @@ public sealed class ThingsStampBookEvent : ThingsEventModel
             if (visited.Contains(point.coord) || point.PointType == MapPointType.Boss)
                 continue;
 
-            if (plan.IsRailStation(point.coord) && point.coord.row >= plan.StartRow)
-                hasRail = true;
-            else if (!plan.IsRailStation(point.coord))
-                hasCorridor = true;
+            if (point.PointType == MapPointType.RestSite)
+                hasRestSite = true;
+            else if (point.PointType == MapPointType.Shop)
+                hasShop = true;
 
-            if (point.PointType is MapPointType.RestSite or MapPointType.Shop)
-                hasService = true;
-
-            if (hasRail && hasCorridor && hasService)
+            if (hasRestSite && hasShop)
                 return true;
 
             foreach (MapPoint child in point.Children)
@@ -186,6 +183,6 @@ public sealed class ThingsStampBookEvent : ThingsEventModel
             }
         }
 
-        return hasRail && hasCorridor && hasService;
+        return hasRestSite && hasShop;
     }
 }

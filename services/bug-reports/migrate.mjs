@@ -24,6 +24,7 @@ export const REPORT_COLUMN_MIGRATIONS = [
   ["has_replay", "ALTER TABLE reports ADD COLUMN has_replay INTEGER NOT NULL DEFAULT 0"],
   ["has_desync", "ALTER TABLE reports ADD COLUMN has_desync INTEGER NOT NULL DEFAULT 0"],
   ["runtime_error_count", "ALTER TABLE reports ADD COLUMN runtime_error_count INTEGER NOT NULL DEFAULT 0"],
+  ["player_reply", "ALTER TABLE reports ADD COLUMN player_reply TEXT NOT NULL DEFAULT ''"],
 ];
 
 export const POST_COLUMN_DDL = [

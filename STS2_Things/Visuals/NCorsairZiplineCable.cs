@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.TestSupport;
 using STS2_Things.Encounters;
+using STS2_Things.Hooks;
 using STS2_Things.Monsters;
 using STS2_Things.Platform;
 
@@ -159,6 +160,8 @@ public partial class NCorsairZiplineCable : Node2D
     private NJourneyTrainBackground? _backgroundOverride;
     private NJourneyTrainBackground? _cachedBg;
     private NJourneyTrainBackground? _depthConfiguredBg;
+    private bool _windowDepthSafe;
+    private bool _shipUiElevatedByCorsair;
     private Control? _sillClip;
     private TextureRect? _sillTexRect;
     private ShaderMaterial? _sillLightMat;
@@ -252,7 +255,7 @@ public partial class NCorsairZiplineCable : Node2D
         {
             Name = "ThingsCorsairZiplineCable",
             ZAsRelative = true,
-            ZIndex = CableZIndex,
+            ZIndex = 0,
             ProcessPriority = 40,
             _shipNode = shipNode,
             _backgroundOverride = background,
@@ -278,6 +281,8 @@ public partial class NCorsairZiplineCable : Node2D
             _depthConfiguredBg.SetCorsairWindowDepthActive(false);
         _depthConfiguredBg = null;
         _cachedBg = null;
+        _windowDepthSafe = false;
+        _shipUiElevatedByCorsair = false;
         _elevatedShipRef = null;
         _cachedShipHpCanvas = null;
         _cachedShipIntentCanvas = null;
@@ -595,26 +600,47 @@ public partial class NCorsairZiplineCable : Node2D
         if (_exiting)
             return;
 
+        Node? parent = GetParent();
+        bool useDepthSandwich = _windowDepthSafe &&
+            _depthConfiguredBg != null &&
+            GodotObject.IsInstanceValid(_depthConfiguredBg) &&
+            parent is CanvasItem containerCanvas &&
+            _depthConfiguredBg.IsCorsairWindowDepthSafeFor(containerCanvas, ShipZIndex);
+
+        int targetCableZ = useDepthSandwich ? CableZIndex : 0;
+        int targetShipZ = useDepthSandwich ? ShipZIndex : 0;
+        int targetAnchorZ = useDepthSandwich ? AnchorZIndex : 0;
+        int targetSlidingBotZ = useDepthSandwich ? SlidingBotZIndex : 0;
+
         if (!ZAsRelative)
             ZAsRelative = true;
-        if (ZIndex != CableZIndex)
-            ZIndex = CableZIndex;
+        if (ZIndex != targetCableZ)
+            ZIndex = targetCableZ;
 
         if (_sillClip != null && GodotObject.IsInstanceValid(_sillClip))
         {
-            if (!_sillClip.ZAsRelative)
-                _sillClip.ZAsRelative = true;
-            if (_sillClip.ZIndex != SillOccluderZIndex)
-                _sillClip.ZIndex = SillOccluderZIndex;
+            if (!useDepthSandwich)
+            {
+                if (_sillClip.Visible)
+                    _sillClip.Visible = false;
+                _lastSillVisible = false;
+            }
+            else
+            {
+                if (!_sillClip.ZAsRelative)
+                    _sillClip.ZAsRelative = true;
+                if (_sillClip.ZIndex != SillOccluderZIndex)
+                    _sillClip.ZIndex = SillOccluderZIndex;
+            }
         }
 
         if (_shipNode != null && GodotObject.IsInstanceValid(_shipNode))
         {
             if (!_shipNode.ZAsRelative)
                 _shipNode.ZAsRelative = true;
-            if (_shipNode.ZIndex != ShipZIndex)
-                _shipNode.ZIndex = ShipZIndex;
-            ElevateShipUi(_shipNode);
+            if (_shipNode.ZIndex != targetShipZ)
+                _shipNode.ZIndex = targetShipZ;
+            ElevateShipUi(_shipNode, useDepthSandwich);
         }
 
         for (int i = 0; i < LaneCount; i++)
@@ -624,12 +650,11 @@ public partial class NCorsairZiplineCable : Node2D
             {
                 if (!anchor.ZAsRelative)
                     anchor.ZAsRelative = true;
-                if (anchor.ZIndex != AnchorZIndex)
-                    anchor.ZIndex = AnchorZIndex;
+                if (anchor.ZIndex != targetAnchorZ)
+                    anchor.ZIndex = targetAnchorZ;
             }
         }
 
-        Node? parent = GetParent();
         if (parent == null || !GodotObject.IsInstanceValid(parent))
             return;
 
@@ -645,7 +670,7 @@ public partial class NCorsairZiplineCable : Node2D
                 continue;
 
             bool isRiding = IsNodeActiveRider(creatureNode);
-            int targetBotZ = isRiding ? SlidingBotZIndex : LandedBotZIndex;
+            int targetBotZ = isRiding ? targetSlidingBotZ : LandedBotZIndex;
             if (!creatureNode.ZAsRelative)
                 creatureNode.ZAsRelative = true;
             if (creatureNode.ZIndex != targetBotZ)
@@ -1159,11 +1184,13 @@ public partial class NCorsairZiplineCable : Node2D
             return;
         }
 
+        Node? parentNode = GetParent();
+        CanvasItem? containerCanvas = parentNode as CanvasItem;
         NJourneyTrainBackground? bg = _backgroundOverride != null && GodotObject.IsInstanceValid(_backgroundOverride)
             ? _backgroundOverride
             : (_cachedBg != null && GodotObject.IsInstanceValid(_cachedBg) && _cachedBg.IsInsideTree()
                 ? _cachedBg
-                : (_cachedBg = NJourneyTrainBackground.FindActiveBackground()));
+                : (_cachedBg = NJourneyTrainBackground.FindActiveBackground(parentNode)));
         if (!ReferenceEquals(_depthConfiguredBg, bg))
         {
             if (_depthConfiguredBg != null && GodotObject.IsInstanceValid(_depthConfiguredBg))
@@ -1171,9 +1198,16 @@ public partial class NCorsairZiplineCable : Node2D
             _depthConfiguredBg = bg;
         }
         if (bg != null && GodotObject.IsInstanceValid(bg))
-            bg.SetCorsairWindowDepthActive(true);
-        TextureRect? plate = bg?.InteriorPlate;
-        if (plate == null || !GodotObject.IsInstanceValid(plate) || !plate.IsInsideTree() ||
+            bg.SetCorsairWindowDepthActive(true, containerCanvas);
+
+        _windowDepthSafe = bg != null &&
+            GodotObject.IsInstanceValid(bg) &&
+            containerCanvas != null &&
+            bg.IsCorsairWindowDepthSafeFor(containerCanvas, ShipZIndex);
+
+        TextureRect? plate = _windowDepthSafe ? bg?.InteriorPlate : null;
+        if (!_windowDepthSafe ||
+            plate == null || !GodotObject.IsInstanceValid(plate) || !plate.IsInsideTree() ||
             plate.Texture == null || !GodotObject.IsInstanceValid(plate.Texture) ||
             plate.Size.X < 4f || plate.Size.Y < 4f ||
             _sillClip.GetParent() is not CanvasItem container)
@@ -1332,7 +1366,7 @@ public partial class NCorsairZiplineCable : Node2D
         return loadDip * edgeTaper;
     }
 
-    private void ElevateShipUi(NCreature shipNode)
+    private void ElevateShipUi(NCreature shipNode, bool useDepthSandwich)
     {
         if (!ReferenceEquals(_elevatedShipRef, shipNode))
         {
@@ -1350,6 +1384,21 @@ public partial class NCorsairZiplineCable : Node2D
             _cachedShipIntentCanvas = intents as CanvasItem;
         }
 
+        if (!useDepthSandwich)
+        {
+            if (_shipUiElevatedByCorsair)
+            {
+                if (_cachedShipHpCanvas != null && GodotObject.IsInstanceValid(_cachedShipHpCanvas) && _cachedShipHpCanvas.ZAsRelative)
+                    _cachedShipHpCanvas.ZIndex = 0;
+                if (_cachedShipIntentCanvas != null && GodotObject.IsInstanceValid(_cachedShipIntentCanvas) && _cachedShipIntentCanvas.ZAsRelative)
+                    _cachedShipIntentCanvas.ZIndex = 0;
+                _shipUiElevatedByCorsair = false;
+                BossStateDisplayLayerPatch.Apply(shipNode);
+            }
+            return;
+        }
+
+        _shipUiElevatedByCorsair = true;
         if (_cachedShipHpCanvas != null && GodotObject.IsInstanceValid(_cachedShipHpCanvas))
         {
             if (!_cachedShipHpCanvas.ZAsRelative)

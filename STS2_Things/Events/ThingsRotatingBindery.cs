@@ -24,11 +24,10 @@ namespace STS2_Things.Events;
 /// <summary>
 /// Act 3 Journey event: 「旋转书库的活字装订台 / The Rotating Bindery」.
 /// - TYPESET: 3-stage modular custom card crafter (Attack / Skill / Power base -> 3 of 4 movable-type stamps -> Bound Folio).
-/// - GUILLOTINE: Cancelable 1-card Deck removal; if the removed card is a Curse, grants +40 Gold and 1 random Upgrade.
+/// - GUILLOTINE: Cancelable 1-card Deck removal; if the removed card is a Curse, randomly Downgrade 1 Upgraded card in Deck (if any).
 /// </summary>
 public sealed class ThingsRotatingBindery : ThingsEventModel
 {
-    public const int CurseRemovalBonusGold = 40;
     public const int OfferedStampCount = 3;
 
     private bool _settling;
@@ -43,7 +42,6 @@ public sealed class ThingsRotatingBindery : ThingsEventModel
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new GoldVar("CurseBonusGold", CurseRemovalBonusGold),
         new IntVar("BaseDamage", ThingsBoundFolio.BaseAttackDamage),
         new IntVar("BaseBlock", ThingsBoundFolio.BaseSkillBlock),
         new IntVar("SplitDamage", ThingsBoundFolio.TwinPressHitDamage),
@@ -225,12 +223,15 @@ public sealed class ThingsRotatingBindery : ThingsEventModel
 
         if (wasCurse && !player.Creature.IsDead)
         {
-            await PlayerCmd.GainGold(CurseRemovalBonusGold, player);
-            List<CardModel> upgradable = player.Deck.Cards.Where(static card => card.IsUpgradable).ToList();
-            if (upgradable.Count > 0)
+            List<CardModel> upgraded = player.Deck.Cards.Where(static card => card.IsUpgraded).ToList();
+            if (upgraded.Count > 0)
             {
-                CardModel bonusCard = Rng.NextItem(upgradable)!;
-                CardCmd.Upgrade(bonusCard, CardPreviewStyle.EventLayout);
+                CardModel? target = Rng.NextItem(upgraded);
+                if (target != null)
+                {
+                    CardCmd.Downgrade(target);
+                    CardCmd.Preview(target, 1.4f, CardPreviewStyle.EventLayout);
+                }
             }
             await Cmd.CustomScaledWait(0.4f, 1.0f);
             Finish("GUILLOTINE_CURSE.description");

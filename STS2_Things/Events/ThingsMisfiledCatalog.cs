@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -13,7 +12,6 @@ using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
-using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -27,7 +25,7 @@ namespace STS2_Things.Events;
 /// - RAID_SHELF: Immediately fight 「贪婪巨著」 (<see cref="ThingsGreedyTomeElite"/>);
 ///   grants an extra Rare Relic reward (fallback: 150 Gold) in the combat loot and resumes
 ///   after victory to let each player Remove 1 chosen card from their Deck.
-/// - SIGN_DEBT: Gain 160 Gold, choose 1 card in Deck to Upgrade, and add 《债务》 (<see cref="Debt"/>) to Deck.
+/// - SIGN_DEBT: Gain 160 Gold and add 《债务》 (<see cref="Debt"/>) to Deck.
 /// </summary>
 public sealed class ThingsMisfiledCatalog : ThingsEventModel
 {
@@ -179,15 +177,6 @@ public sealed class ThingsMisfiledCatalog : ThingsEventModel
         }
 
         await PlayerCmd.GainGold(DebtGoldGain, player);
-
-        if (player.Deck.Cards.Any(static c => c.IsUpgradable))
-        {
-            var prefs = new CardSelectorPrefs(CardSelectorPrefs.UpgradeSelectionPrompt, 1);
-            CardModel? selected = (await CardSelectCmd.FromDeckForUpgrade(player, prefs)).FirstOrDefault();
-            if (selected != null && player.Deck.Cards.Contains(selected) && selected.IsUpgradable)
-                CardCmd.Upgrade(selected, CardPreviewStyle.EventLayout);
-        }
-
         await CardPileCmd.AddCurseToDeck<Debt>(player);
         Finish("SIGN_DEBT.description");
     }

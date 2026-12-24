@@ -413,7 +413,7 @@ def detect_initial_fallback_keys(cs_text: str) -> tuple[set[str], set[str]]:
     in_game_info = set(re.findall(r'"([A-Z0-9_]+)"', gi_text))
 
     fallback_keys: set[str] = set()
-    for fk in ("LEAVE", "LEAVE_EMPTY"):
+    for fk in ("LEAVE", "LEAVE_EMPTY", "TAKE_POTION", "WARM_HANDS"):
         if f'"{fk}"' not in gen_code:
             continue
         if fk in in_game_info:
@@ -421,7 +421,7 @@ def detect_initial_fallback_keys(cs_text: str) -> tuple[set[str], set[str]]:
         lines = gen_code.splitlines()
         for idx, ln in enumerate(lines):
             if f'"{fk}"' in ln:
-                window = "\n".join(lines[max(0, idx - 4) : idx + 1])
+                window = "\n".join(lines[max(0, idx - 6) : idx + 1])
                 if re.search(r"\bif\s*\(", window):
                     fallback_keys.add(fk)
     return fallback_keys, cs_strings
@@ -533,7 +533,7 @@ def extract_pages_for_event(
             is_locked = (
                 tz in ("锁定", "已锁定")
                 or te.lower() == "locked"
-                or any(okey.endswith(suf) or suf in okey for suf in LOCKED_PATTERNS)
+                or any(okey.endswith(suf) for suf in LOCKED_PATTERNS)
             )
             o["isLocked"] = is_locked
             o["isFallback"] = pname == "INITIAL" and okey in fallback_keys

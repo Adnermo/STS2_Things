@@ -34,7 +34,7 @@ namespace STS2_Things.Enchantments;
 public sealed class ThingsSunscorched : EnchantmentModel
 {
     public const int CostReduction = 1;
-    public const int DefaultTicks = ThingsArsonist.EmberTickCount;
+    public const int DefaultTicks = 1;
 
     private bool _burning;
     private int _ticksRemaining;

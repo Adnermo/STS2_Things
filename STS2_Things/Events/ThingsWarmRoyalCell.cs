@@ -24,7 +24,7 @@ public sealed class ThingsWarmRoyalCell : ThingsEventModel
     public const int JellyHeal = 22;
     public const int JellyMaxHp = 6;
     public const int JellyBeeswaxCount = 1;
-    public const int ReforgeCount = 2;
+    public const int ReforgeCount = 1;
     public const int CoreBeeswaxCount = 2;
 
     private bool _settling;

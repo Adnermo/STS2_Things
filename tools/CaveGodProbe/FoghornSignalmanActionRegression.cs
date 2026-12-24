@@ -477,10 +477,30 @@ public partial class CaveGodProbeNode
                 int[] expected = [20, 24, 28, 32, 32];
                 for (int i = 0; i < 5; i++)
                 {
-                    await PlaySignalmanCardAsync(state, p1, state.CreateCard<StrikeIronclad>(p1), sig.Creature);
+                    CardModel strike = state.CreateCard<StrikeIronclad>(p1);
+                    await PlaySignalmanCardAsync(state, p1, strike, sig.Creature);
                     int expStacks = Math.Min(4, i + 1);
                     Assert(sig.ViolationStacks == expStacks && sig.CurrentRedHornDamage == expected[i],
                         $"Suite 4: Attack #{i + 1} -> stacks={sig.ViolationStacks} (exp {expStacks}), live dmg={sig.CurrentRedHornDamage} (exp {expected[i]})");
+
+                    // Regression: Echo Form / Double Tap replay (PlayIndex > 0) must NOT double-count Red Signal violations!
+                    if (i == 0)
+                    {
+                        var replay = new CardPlay
+                        {
+                            Card = strike,
+                            Player = p1,
+                            Target = sig.Creature,
+                            ResultPile = PileType.Discard,
+                            Resources = new ResourceInfo { EnergySpent = 0, EnergyValue = 0, StarsSpent = 0, StarValue = 0 },
+                            IsAutoPlay = false,
+                            PlayIndex = 1,
+                            PlayCount = 2,
+                        };
+                        await Hook.AfterCardPlayed(state, Choice, replay);
+                        Assert(sig.ViolationStacks == 1 && sig.CurrentRedHornDamage == 20,
+                            $"Suite 4: Attack replay (PlayIndex=1) must NOT double-count Violation (stacks={sig.ViolationStacks}, dmg={sig.CurrentRedHornDamage})");
+                    }
                 }
 
                 // Verify live SingleAttackIntent reflects 32!

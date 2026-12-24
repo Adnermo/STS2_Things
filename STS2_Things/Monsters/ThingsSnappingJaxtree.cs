@@ -30,7 +30,7 @@ namespace STS2_Things.Monsters;
 /// 无脸远古盘根巨树横踞战场右侧、茂密深绿枝叶覆满右上方，自粗壮盘根树干生出的巨型鞭藤可高举破空后轰然砸击玩家脚前石板。
 /// 开局被动（<see cref="BeforeCombatStart"/>）：战斗开始时向所有存活玩家施加 1 层脆弱（精准覆盖玩家 T1 应对巨藤砸地，于敌方 T1 结束时自然消散）。
 /// 确定性 4 回合循环（核心 3 回合连招，果实不可震落）：
-/// - T1 <see cref="VineSweepMoveId"/>（巨藤砸地）：14（A9: 16）伤害 + 1 层虚弱（高举藤鞭猛砸地面，压制玩家 T2 结实窗口的输出爆发）。
+/// - T1 <see cref="VineSweepMoveId"/>（巨藤砸地）：7（A9: 8）伤害 + 1 层虚弱（高举藤鞭猛砸地面，压制玩家 T2 结实窗口的输出爆发）。
 /// - T2 <see cref="FruitBloomMoveId"/>（丰硕结实 · 组合第 1 回合）：仅增益自身意图，枝头长出 4 枚丰硕发光贾克斯果并获得不可震落的「硕果累累」。
 /// - T3 <see cref="CrushAbsorbMoveId"/>（吸果枯萎 · 组合第 2 回合）：治疗 + 增益意图，古木通过枝干将枝头四颗硕果吸成干瘪并全额吸收汁液，回复 24（A8: 28）× 有效玩家数 生命并获得 +3（A9: +4）永久力量，进入赤汁充能态。
 /// - T4 <see cref="OverdriveSlamMoveId"/>（赤藤崩砸 · 组合第 3 回合）：25（A9: 28）基础重击（叠加 T3 力量后首轮即达 28/32 伤害，恐惧模式开局额外 +1 力量首轮达 33），随后消耗视觉充能回到常态并重新循环 T1→T4。
@@ -50,8 +50,8 @@ public sealed class ThingsSnappingJaxtree : ThingsSpineMonster
     public const int DreadStartStrength = 1;
     public const int OpeningFrailAmount = 1;
 
-    public const int BaseVineSweepDamage = 14;
-    public const int DeadlyVineSweepDamage = 16;
+    public const int BaseVineSweepDamage = 7;
+    public const int DeadlyVineSweepDamage = 8;
     public const int VineSweepWeakAmount = 1;
 
     public const int BaseCrushHeal = 24;

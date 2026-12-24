@@ -330,7 +330,7 @@ internal static class DepthsEventRandomizationRegression
             assert(IsBaseGameEvent(dipFallback1),
                 $"When all Depths mod events are temporarily disallowed, PullNextEvent falls back to vanilla (got {dipFallback1.Id.Entry}).");
 
-            dipPlayer.Gold = ThingsBitingChest.WedgeGoldCost;
+            dipPlayer.Gold = ThingsSiltWinch.Pull1GoldCost;
             dipPlayer.Creature.SetCurrentHpInternal(dipPlayer.Creature.MaxHp);
             EventModel recovered1 = dipDepths.PullNextEvent(dipRun);
             dipDepths.MarkRoomVisited(RoomType.Event);
@@ -457,12 +457,15 @@ internal static class DepthsEventRandomizationRegression
         assert(ModelDb.Event<ThingsSiltWinch>().IsAllowed(winchRun),
             $"ThingsSiltWinch allows Gold >= {ThingsSiltWinch.Pull1GoldCost} even when HP <= {ThingsSiltWinch.Pull1FallbackDamage} (HAUL_1_GOLD works).");
 
-        // 6) ThingsShadowCloakroom: no ticket && (depositable || swappable); CLAIM_LOST makes 0 Gold allowed.
+        // 6) ThingsShadowCloakroom: no ticket && ((depositable && Gold >= 25) || (swappable && Gold >= 60)).
         RunState cloakRun = CreateRun("gate-cloakroom-relaxed");
         Player cloakPlayer = cloakRun.Players[0];
-        cloakPlayer.Gold = 0;
+        cloakPlayer.Gold = ThingsShadowCloakroom.DepositCost - 1;
+        assert(!ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(cloakRun),
+            $"ThingsShadowCloakroom rejects Gold < {ThingsShadowCloakroom.DepositCost} (no free CLAIM_LOST).");
+        cloakPlayer.Gold = ThingsShadowCloakroom.DepositCost;
         assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(cloakRun),
-            "ThingsShadowCloakroom allows 0 Gold when player lacks ticket and has a depositable/swappable card.");
+            $"ThingsShadowCloakroom allows Gold >= {ThingsShadowCloakroom.DepositCost} with depositable card.");
         foreach (CardModel card in cloakPlayer.Deck.Cards)
         {
             if (card.IsUpgradable)
@@ -470,8 +473,11 @@ internal static class DepthsEventRandomizationRegression
                 CardCmd.Upgrade(card);
             }
         }
+        assert(!ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(cloakRun),
+            $"ThingsShadowCloakroom rejects all-upgraded deck when Gold < {ThingsShadowCloakroom.SwapCost}.");
+        cloakPlayer.Gold = ThingsShadowCloakroom.SwapCost;
         assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(cloakRun),
-            "ThingsShadowCloakroom remains allowed when all cards are upgraded (swappable cards still qualify).");
+            $"ThingsShadowCloakroom remains allowed when all cards are upgraded and Gold >= {ThingsShadowCloakroom.SwapCost}.");
         cloakPlayer.Deck.Clear(silent: true);
         assert(!ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(cloakRun),
             "ThingsShadowCloakroom rejects empty deck with no depositable or swappable cards.");

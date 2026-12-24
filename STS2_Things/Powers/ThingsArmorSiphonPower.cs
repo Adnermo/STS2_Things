@@ -65,7 +65,10 @@ public sealed class ThingsArmorSiphonPower : ThingsPowerModel
                 continue;
             int stolen = target.Block;
             totalStolen += stolen;
-            await Sts2VersionSeam.LoseBlock(choiceContext, target, stolen, owner);
+            // Match vanilla CreatureCmd.LoseBlock power-removal semantics (remover: null, cf. BurrowedPower):
+            // end-of-turn residual Block siphon is a power drain, not an enemy hit breaking Block, so it must
+            // not falsely trigger attack-block-break reactions such as ThingsPorcelainSeal.
+            await Sts2VersionSeam.LoseBlock(choiceContext, target, stolen, null);
         }
 
         if (totalStolen > 0 && owner.IsAlive && !CombatManager.Instance.IsOverOrEnding)

@@ -206,6 +206,44 @@ public sealed partial class NBestiaryLayoutHumanFaceTower : NBestiaryLayout
         _spineSprite = new MegaSprite(_spineNode);
         _spineSprite.SetSkeletonDataRes(new MegaSkeletonDataResource(skelData));
         this.RunWhenSpineReady(_spineSprite, OnSpineReady);
+
+        if (ThingsChristmasHatCatalog.IsSeasonActive())
+        {
+            NThingsChristmasHat.CreateDynamic(
+                _stageClip,
+                ComputeBestiaryTowerHatPose,
+                ThingsChristmasHatVariant.ClassicLeft,
+                nodeName: "HumanFaceTowerBestiaryChristmasHat",
+                insertAfterSibling: _spineNode);
+        }
+    }
+
+    private ThingsChristmasHatDynamicPose? ComputeBestiaryTowerHatPose()
+    {
+        if (!_spineReady ||
+            _spineNode == null || !GodotObject.IsInstanceValid(_spineNode) || !_spineNode.Visible ||
+            _spineSprite == null || !GodotObject.IsInstanceValid(_spineSprite.BoundObject))
+        {
+            return null;
+        }
+
+        ThingsChristmasHatSpec spec = ThingsChristmasHatCatalog.HumanFaceTowerFaceSpec(_activeSlotIndex);
+        Transform2D? xfOpt = _spineSprite.GetGlobalBoneTransform(spec.BoneName);
+        if (!xfOpt.HasValue)
+            return null;
+
+        float spineScale = MathF.Max(0.1f, _spineNode.GlobalScale.Length() * 0.70710678f);
+        float perspRatio = xfOpt.Value.X.Length() / spineScale;
+        if (perspRatio < 0.35f)
+            return null;
+
+        Vector2 pos = xfOpt.Value.Origin + new Vector2(spec.VisualOffsetX * spineScale, spec.VisualOffsetY * spineScale);
+        return new ThingsChristmasHatDynamicPose(
+            GlobalPosition: pos,
+            GlobalRotationRad: Mathf.DegToRad(spec.BaseTiltDeg),
+            HatWidthPx: spec.HatWidthPx * spineScale * Mathf.Clamp(perspRatio, 0.45f, 1.05f),
+            Visible: true,
+            Modulate: _spineNode.Modulate);
     }
 
     private void OnSpineReady(MegaAnimationState state)

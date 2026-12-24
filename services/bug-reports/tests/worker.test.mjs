@@ -896,16 +896,23 @@ test("clusters, rich filters, stats v2, and batch-update endpoints", async () =>
 });
 
 test("legacy v1 inline rows support fallback blob download AND upgrade cleanly via migrate + /api/admin/recluster", async () => {
-  // 1. Verify migrate.mjs column diff on original v1 schema vs complete v2 schema
-  assert.equal(missingColumns(["id", "payload_json"]).length, 18);
-  assert.equal(missingColumns(["id", "status", "developer_note", "updated_at"]).length, 15);
-  const allV2Cols = [
+  // 1. Verify migrate.mjs column diff on original v1 schema vs complete v2+player_reply schema
+  assert.equal(missingColumns(["id", "payload_json"]).length, 19);
+  assert.equal(missingColumns(["id", "status", "developer_note", "updated_at"]).length, 16);
+  const v2WithoutReply = [
     "id", "status", "developer_note", "updated_at", "schema_version", "payload_sha256",
     "issue_fingerprint", "cluster_key", "cluster_title", "category", "attributed_mod_id",
     "fixed_in_version", "duplicate_of", "network_type", "has_checkpoint", "has_screenshot",
     "has_replay", "has_desync", "runtime_error_count",
   ];
-  assert.deepEqual(missingColumns(allV2Cols), []);
+  assert.deepEqual(missingColumns(v2WithoutReply), [
+    "ALTER TABLE reports ADD COLUMN player_reply TEXT NOT NULL DEFAULT ''",
+  ]);
+  assert.deepEqual(missingColumns([...v2WithoutReply, "player_reply"]), []);
+
+  // Verify reference migration 0003_player_reply.sql matches migrate.mjs
+  const replyMigrationSql = (await fs.readFile(path.join(root, "migrations/0003_player_reply.sql"), "utf8")).trim();
+  assert.equal(replyMigrationSql, "ALTER TABLE reports ADD COLUMN player_reply TEXT NOT NULL DEFAULT '';");
 
   // 2. Test upgrading a genuine v1 SQLite database with pre-existing rows via migration SQL
   const legacyDb = await mf.getD1Database("LEGACY_DB");
@@ -924,10 +931,11 @@ test("legacy v1 inline rows support fallback blob download AND upgrade cleanly v
   }
   const indexesAfterUpgrade = await legacyDb.prepare("PRAGMA index_list(reports)").all();
   assert.equal(indexesAfterUpgrade.results.find(row => row.name === "idx_reports_desync_date")?.partial, 0);
-  const preserved = await legacyDb.prepare("SELECT COUNT(*) AS n, status, has_checkpoint FROM reports").first();
+  const preserved = await legacyDb.prepare("SELECT COUNT(*) AS n, status, has_checkpoint, player_reply FROM reports").first();
   assert.equal(preserved.n, 1);
   assert.equal(preserved.status, "new");
   assert.equal(preserved.has_checkpoint, 0);
+  assert.equal(preserved.player_reply, "");
 
   // 3. Insert an un-migrated v1/v3 row directly into main DB (payload_sha256 NULL, inline checkpoint + legacy runtime_error event)
   const {native, checkpoint} = await makeCheckpointBlob(1);
@@ -1062,4 +1070,302 @@ test("bounded reads preserve bytes for every chunk split and release the reader 
       }
     }
   }
+});
+
+function statusQuery(body, ip = crypto.randomUUID(), route = "/api/reports/status") {
+  return mf.dispatchFetch("https://test.invalid" + route, {
+    method: "POST",
+    headers: {"content-type": "application/json", "cf-connecting-ip": ip},
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+test("POST /api/reports/status and /api/v1/reports/status map states, omit unknown IDs, and enforce strict privacy", async () => {
+  const {checkpoint} = await makeCheckpointBlob(1);
+
+  async function submitAndTriage(overrides, patch) {
+    const p = payload(4);
+    p.description = overrides.description || "private report description sentinel";
+    p.run.state.seed = overrides.seed || "PRIVATE_SEED_SENTINEL";
+    if (overrides.checkpoint) p.run.checkpoint = checkpoint;
+    if (overrides.fault) p.run.runtime_faults = [overrides.fault];
+    const r = await intake(p);
+    assert.equal(r.status, 201);
+    const {report_id} = await r.json();
+    if (patch) {
+      const pr = await mf.dispatchFetch(`https://test.invalid/api/admin/reports/${report_id}`, {
+        method: "PATCH",
+        headers: bearerHeaders({"content-type": "application/json"}),
+        body: JSON.stringify(patch),
+      });
+      assert.equal(pr.status, 200);
+    }
+    return {client_report_id: p.client_report_id, report_id};
+  }
+
+  const rOpen = await submitAndTriage(
+    {description: "SECRET_DESC_OPEN", seed: "SECRET_SEED_OPEN", checkpoint: true},
+    {status: "investigating", developer_note: "SECRET_INTERNAL_NOTE_OPEN", attributed_mod_id: "STS2_Things"}
+  );
+  const rFixedWithReply = await submitAndTriage(
+    {description: "SECRET_DESC_FIXED", seed: "SECRET_SEED_FIXED"},
+    {
+      status: "fixed_in_version",
+      fixed_in_version: "2.1.0",
+      player_reply: "  Thanks for reporting! Fixed in 2.1.0.  ",
+      developer_note: "SECRET_INTERNAL_NOTE_FIXED",
+    }
+  );
+  const rFixedNoReply = await submitAndTriage(
+    {description: "SECRET_DESC_FIXED_PLAIN"},
+    {status: "fixed_in_version", fixed_in_version: "2.1.1", developer_note: "SECRET_INTERNAL_NOTE_PLAIN"}
+  );
+  const rRepliedOpen = await submitAndTriage(
+    {description: "SECRET_DESC_REPLIED"},
+    {status: "triaged", player_reply: "We reproduced this and are working on a patch.", developer_note: "SECRET_INTERNAL_NOTE_REPLIED"}
+  );
+  const rClosedExternal = await submitAndTriage(
+    {description: "SECRET_DESC_EXT", fault: {exception_type: "System.ObjectDisposedException", message: "Disposed", stack: ["at CardArtEditor.PortraitPatch.RestoreDefaultState(NCard c)"], count: 1}},
+    {status: "external_mod", attributed_mod_id: "external:CardArtEditor", developer_note: "SECRET_INTERNAL_NOTE_EXT"}
+  );
+  const rClosedNotABug = await submitAndTriage(
+    {description: "SECRET_DESC_NAB"},
+    {status: "not_a_bug", developer_note: "SECRET_INTERNAL_NOTE_NAB"}
+  );
+  const rRepliedClosed = await submitAndTriage(
+    {description: "SECRET_DESC_EXT_REPLIED"},
+    {status: "external_mod", player_reply: "Confirmed conflict with another mod.", developer_note: "SECRET_INTERNAL_NOTE_EXT_REPLIED"}
+  );
+  const unknownId = "f".repeat(32);
+
+  // Include uppercase version + duplicate ID + unknown ID to verify normalization, deduplication, and omission
+  const queryIds = [
+    rOpen.client_report_id,
+    rFixedWithReply.client_report_id.toUpperCase(),
+    rFixedWithReply.client_report_id,
+    rFixedNoReply.client_report_id,
+    rRepliedOpen.client_report_id,
+    rClosedExternal.client_report_id,
+    rClosedNotABug.client_report_id,
+    rRepliedClosed.client_report_id,
+    unknownId,
+  ];
+
+  for (const route of ["/api/reports/status", "/api/v1/reports/status"]) {
+    const res = await statusQuery({client_report_ids: queryIds}, crypto.randomUUID(), route);
+    assert.equal(res.status, 200);
+    const rawText = await res.text();
+    const body = JSON.parse(rawText);
+    assert.equal(body.ok, true);
+    assert.equal(body.items.length, 7);
+
+    // Strict privacy: verify exact allowed key set and absence of all private fields/values
+    const expectedKeys = ["client_report_id", "fixed_in_version", "player_reply", "report_id", "state", "updated_at"];
+    for (const item of body.items) {
+      assert.deepEqual(Object.keys(item).sort(), expectedKeys);
+    }
+    for (const forbidden of [
+      "developer_note", "payload_json", "description", "seed", "attributed_mod_id", "cluster_key",
+      "SECRET_DESC_", "SECRET_SEED_", "SECRET_INTERNAL_NOTE_", "external:CardArtEditor", "checkpoint",
+    ]) {
+      assert.equal(rawText.includes(forbidden), false, `status response leaked forbidden token: ${forbidden}`);
+    }
+
+    const byClient = new Map(body.items.map(x => [x.client_report_id, x]));
+    assert.equal(byClient.has(unknownId), false);
+
+    assert.equal(byClient.get(rOpen.client_report_id).state, "open");
+    assert.equal(byClient.get(rOpen.client_report_id).report_id, rOpen.report_id);
+    assert.equal(byClient.get(rOpen.client_report_id).fixed_in_version, "");
+    assert.equal(byClient.get(rOpen.client_report_id).player_reply, "");
+    assert.ok(byClient.get(rOpen.client_report_id).updated_at.length > 0);
+
+    assert.equal(byClient.get(rFixedWithReply.client_report_id).state, "fixed");
+    assert.equal(byClient.get(rFixedWithReply.client_report_id).fixed_in_version, "2.1.0");
+    assert.equal(byClient.get(rFixedWithReply.client_report_id).player_reply, "Thanks for reporting! Fixed in 2.1.0.");
+
+    assert.equal(byClient.get(rFixedNoReply.client_report_id).state, "fixed");
+    assert.equal(byClient.get(rFixedNoReply.client_report_id).fixed_in_version, "2.1.1");
+    assert.equal(byClient.get(rFixedNoReply.client_report_id).player_reply, "");
+
+    assert.equal(byClient.get(rRepliedOpen.client_report_id).state, "replied");
+    assert.equal(byClient.get(rRepliedOpen.client_report_id).player_reply, "We reproduced this and are working on a patch.");
+
+    assert.equal(byClient.get(rClosedExternal.client_report_id).state, "closed");
+    assert.equal(byClient.get(rClosedExternal.client_report_id).player_reply, "");
+
+    assert.equal(byClient.get(rClosedNotABug.client_report_id).state, "closed");
+    assert.equal(byClient.get(rClosedNotABug.client_report_id).player_reply, "");
+
+    assert.equal(byClient.get(rRepliedClosed.client_report_id).state, "replied");
+    assert.equal(byClient.get(rRepliedClosed.client_report_id).player_reply, "Confirmed conflict with another mod.");
+  }
+});
+
+test("POST /api/reports/status validates content-type, size limit (8192B), and client_report_ids shape", async () => {
+  // Wrong content-type -> 415
+  const badCt = await mf.dispatchFetch("https://test.invalid/api/reports/status", {
+    method: "POST",
+    headers: {"content-type": "text/plain", "cf-connecting-ip": crypto.randomUUID()},
+    body: JSON.stringify({client_report_ids: ["a".repeat(32)]}),
+  });
+  assert.equal(badCt.status, 415);
+
+  // Invalid JSON -> 400
+  const badJson = await statusQuery("{not-json");
+  assert.equal(badJson.status, 400);
+
+  // Oversized body (>8192 bytes) -> 413 (both buffered and chunked stream without content-length)
+  const hugeBody = JSON.stringify({client_report_ids: ["a".repeat(32)], pad: "x".repeat(8200)});
+  assert.equal((await statusQuery(hugeBody)).status, 413);
+  const hugeStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(hugeBody));
+      controller.close();
+    },
+  });
+  const hugeStreamRes = await mf.dispatchFetch("https://test.invalid/api/v1/reports/status", {
+    method: "POST",
+    headers: {"content-type": "application/json", "cf-connecting-ip": crypto.randomUUID()},
+    body: hugeStream,
+    duplex: "half",
+  });
+  assert.equal(hugeStreamRes.status, 413);
+
+  // Invalid shapes -> 422 invalid_status_query
+  const validHex = "0123456789abcdef0123456789abcdef";
+  const twentyOneDistinct = Array.from({length: 21}, (_, i) => i.toString(16).padStart(32, "0"));
+  const twentyOneDupes = Array.from({length: 21}, () => validHex);
+  for (const invalid of [
+    null,
+    [],
+    {},
+    {client_report_ids: "not-an-array"},
+    {client_report_ids: []},
+    {client_report_ids: twentyOneDistinct},
+    {client_report_ids: twentyOneDupes},
+    {client_report_ids: ["a".repeat(31)]},
+    {client_report_ids: ["a".repeat(33)]},
+    {client_report_ids: [crypto.randomUUID()]}, // hyphenated UUID is 36 chars
+    {client_report_ids: ["g" + "a".repeat(31)]},
+    {client_report_ids: [" " + validHex]},
+    {client_report_ids: [12345]},
+    {client_report_ids: [validHex, "bad"]},
+  ]) {
+    const res = await statusQuery(invalid);
+    assert.equal(res.status, 422, `expected 422 for ${JSON.stringify(invalid)}`);
+    assert.equal((await res.json()).error, "invalid_status_query");
+  }
+});
+
+test("POST /api/reports/status uses isolated rate-limit bucket (60/hour) without consuming intake quota", async () => {
+  const ip = crypto.randomUUID();
+  const query = {client_report_ids: ["b".repeat(32)]};
+
+  // Exhaust 60/hour status bucket
+  for (let i = 0; i < 60; i++) {
+    const r = await statusQuery(query, ip);
+    assert.equal(r.status, 200, `status call #${i + 1} should succeed`);
+  }
+  const blocked = await statusQuery(query, ip);
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get("retry-after"), "3600");
+  assert.equal((await blocked.json()).error, "rate_limited");
+
+  // Exact same IP still has its full 12/hour intake quota untouched!
+  for (let i = 0; i < 12; i++) {
+    const r = await intake(payload(4), ip);
+    assert.equal(r.status, 201, `intake call #${i + 1} should succeed after status rate-limit`);
+  }
+  assert.equal((await intake(payload(4), ip)).status, 429);
+
+  // Reverse direction: exhausting intake does not block status lookups
+  const ip2 = crypto.randomUUID();
+  for (let i = 0; i < 12; i++) assert.equal((await intake(payload(4), ip2)).status, 201);
+  assert.equal((await intake(payload(4), ip2)).status, 429);
+  assert.equal((await statusQuery(query, ip2)).status, 200);
+});
+
+test("admin PATCH and batch-update support player_reply with 1000-char limit and dashboard renders player_reply UI", async () => {
+  const p1 = payload(4);
+  const p2 = payload(4);
+  const id1 = (await (await intake(p1)).json()).report_id;
+  const id2 = (await (await intake(p2)).json()).report_id;
+
+  // Reject non-string and >1000 chars with 422
+  for (const badReply of [123, null, ["hi"], {text: "hi"}, "x".repeat(1001)]) {
+    const bad = await mf.dispatchFetch(`https://test.invalid/api/admin/reports/${id1}`, {
+      method: "PATCH",
+      headers: bearerHeaders({"content-type": "application/json"}),
+      body: JSON.stringify({player_reply: badReply}),
+    });
+    assert.equal(bad.status, 422);
+    assert.equal((await bad.json()).error, "invalid_player_reply");
+  }
+
+  // Exact 1000-char player_reply succeeds and is returned by detail + list + public status
+  const maxReply = "感谢反馈！".repeat(200);
+  assert.equal(maxReply.length, 1000);
+  const okMax = await mf.dispatchFetch(`https://test.invalid/api/admin/reports/${id1}`, {
+    method: "PATCH",
+    headers: bearerHeaders({"content-type": "application/json"}),
+    body: JSON.stringify({player_reply: maxReply}),
+  });
+  assert.equal(okMax.status, 200);
+
+  const detail = await (await mf.dispatchFetch(`https://test.invalid/api/admin/reports/${id1}`, {
+    headers: bearerHeaders(),
+  })).json();
+  assert.equal(detail.report.player_reply, maxReply);
+
+  const listed = await (await mf.dispatchFetch(`https://test.invalid/api/admin/reports?q=${p1.client_report_id}`, {
+    headers: bearerHeaders(),
+  })).json();
+  assert.equal(listed.items.length, 1);
+  assert.equal(listed.items[0].player_reply, maxReply);
+
+  // Clearing player_reply works
+  const cleared = await mf.dispatchFetch(`https://test.invalid/api/admin/reports/${id1}`, {
+    method: "PATCH",
+    headers: bearerHeaders({"content-type": "application/json"}),
+    body: JSON.stringify({player_reply: ""}),
+  });
+  assert.equal(cleared.status, 200);
+
+  // Batch update player_reply + validation
+  const badBatch = await mf.dispatchFetch("https://test.invalid/api/admin/reports/batch-update", {
+    method: "POST",
+    headers: bearerHeaders({"content-type": "application/json"}),
+    body: JSON.stringify({ids: [id1, id2], patch: {player_reply: "y".repeat(1001)}}),
+  });
+  assert.equal(badBatch.status, 422);
+
+  const goodBatch = await mf.dispatchFetch("https://test.invalid/api/admin/reports/batch-update", {
+    method: "POST",
+    headers: bearerHeaders({"content-type": "application/json"}),
+    body: JSON.stringify({
+      ids: [id1, id2],
+      patch: {status: "fixed_in_version", fixed_in_version: "2.2.0", player_reply: "  已在新版本修复，感谢提交！  "},
+    }),
+  });
+  assert.equal(goodBatch.status, 200);
+  assert.equal((await goodBatch.json()).updated, 2);
+
+  const statusRes = await (await statusQuery({client_report_ids: [p1.client_report_id, p2.client_report_id]})).json();
+  assert.equal(statusRes.items.length, 2);
+  assert.ok(statusRes.items.every(item =>
+    item.state === "fixed"
+    && item.fixed_in_version === "2.2.0"
+    && item.player_reply === "已在新版本修复，感谢提交！"
+  ));
+
+  // Verify dashboard HTML includes player_reply editor/batch fields and maintains strict CSP
+  const dash = await mf.dispatchFetch("https://test.invalid/admin");
+  assert.equal(dash.status, 200);
+  assert.match(dash.headers.get("content-security-policy"), /default-src 'none'/);
+  const html = await dash.text();
+  assert.ok(html.includes('id="playerReply"'));
+  assert.ok(html.includes('id="batchPlayerReply"'));
+  assert.ok(html.includes("玩家感谢回复（可选，提交者可见）"));
+  assert.ok(html.includes("开发者内部备注（仅后台可见）"));
 });

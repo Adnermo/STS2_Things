@@ -338,6 +338,7 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
 {
     internal const int MaxBytes = 1_200_000;
     internal const int MaxLocalReportFiles = 100;
+    internal static Action<string, string, string, string, string, string>? OnReportUploaded { get; set; }
     private readonly SemaphoreSlim _sending = new(1);
     private string PendingDir => Path.Combine(directory, "pending");
     private string ReportsDir => Path.Combine(directory, "reports");
@@ -741,6 +742,7 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
                         return new(false, null, "invalid_receipt", PendingCount);
                     }
                     BugReportStore.WriteAtomic(Path.Combine(directory, "last-receipt.json"), receiptText);
+                    NotifyUploadedQuietly(reportName, reportId!, body);
                     File.Move(file, Path.Combine(ReportsDir, reportName + ".sent.json"), true);
                     DeleteBackupQuietly(backup);
                     PruneOldReports();
@@ -772,6 +774,37 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
         finally
         {
             _sending.Release();
+        }
+    }
+
+    private void NotifyUploadedQuietly(string reportName, string reportId, string body)
+    {
+        var callback = OnReportUploaded;
+        if (callback is null) return;
+        try
+        {
+            JsonObject? parsed = BugReportStore.ParseObject(body);
+            string clientReportId = parsed?["client_report_id"] is JsonValue idVal
+                && idVal.TryGetValue<string>(out string? parsedId)
+                && !string.IsNullOrWhiteSpace(parsedId)
+                ? parsedId.Trim()
+                : reportName;
+            string description = parsed?["description"] is JsonValue descVal
+                && descVal.TryGetValue<string>(out string? parsedDesc)
+                && parsedDesc is not null
+                ? parsedDesc
+                : string.Empty;
+            string modVersion = parsed?["run"]?["mod_version"] is JsonValue verVal
+                && verVal.TryGetValue<string>(out string? parsedVer)
+                && !string.IsNullOrWhiteSpace(parsedVer)
+                ? parsedVer.Trim()
+                : string.Empty;
+            string submittedAtUtc = DateTimeOffset.UtcNow.ToString("O");
+            callback(directory, clientReportId, reportId, description, modVersion, submittedAtUtc);
+        }
+        catch (Exception)
+        {
+            // Best-effort tracking must never fail or interrupt a completed bug report upload.
         }
     }
 

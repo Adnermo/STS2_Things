@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.TestSupport;
+using STS2_Things.Hooks;
 using STS2_Things.Platform;
 
 namespace STS2_Things.Visuals;
@@ -76,6 +77,8 @@ public partial class NFoghornSignalmanRunnerController : Node2D
     private NJourneyTrainBackground? _backgroundOverride;
     private NJourneyTrainBackground? _cachedBg;
     private NJourneyTrainBackground? _depthConfiguredBg;
+    private bool _windowDepthSafe;
+    private bool _runnerUiElevatedByController;
     private Control? _railingClip;
     private TextureRect? _railingTexRect;
     private ShaderMaterial? _railingLightMat;
@@ -133,7 +136,7 @@ public partial class NFoghornSignalmanRunnerController : Node2D
         {
             Name = "ThingsFoghornSignalmanRunner",
             ZAsRelative = true,
-            ZIndex = SignalVfxZIndex,
+            ZIndex = 0,
             ProcessPriority = 40,
             _signalmanCreature = signalman,
             _signalmanNode = node,
@@ -178,6 +181,8 @@ public partial class NFoghornSignalmanRunnerController : Node2D
             _depthConfiguredBg.SetCorsairWindowDepthActive(false);
         _depthConfiguredBg = null;
         _cachedBg = null;
+        _windowDepthSafe = false;
+        _runnerUiElevatedByController = false;
         _elevatedRef = null;
         _cachedHpCanvas = null;
         _cachedIntentCanvas = null;
@@ -219,26 +224,44 @@ public partial class NFoghornSignalmanRunnerController : Node2D
         if (_exiting)
             return;
 
+        bool useDepthSandwich = _windowDepthSafe &&
+            _depthConfiguredBg != null &&
+            GodotObject.IsInstanceValid(_depthConfiguredBg) &&
+            GetParent() is CanvasItem containerCanvas &&
+            _depthConfiguredBg.IsCorsairWindowDepthSafeFor(containerCanvas, RunnerZIndex);
+
+        int targetVfxZ = useDepthSandwich ? SignalVfxZIndex : 0;
+        int targetRunnerZ = useDepthSandwich ? RunnerZIndex : 0;
+
         if (!ZAsRelative)
             ZAsRelative = true;
-        if (ZIndex != SignalVfxZIndex)
-            ZIndex = SignalVfxZIndex;
+        if (ZIndex != targetVfxZ)
+            ZIndex = targetVfxZ;
 
         if (_railingClip != null && GodotObject.IsInstanceValid(_railingClip))
         {
-            if (!_railingClip.ZAsRelative)
-                _railingClip.ZAsRelative = true;
-            if (_railingClip.ZIndex != RailingOccluderZIndex)
-                _railingClip.ZIndex = RailingOccluderZIndex;
+            if (!useDepthSandwich)
+            {
+                if (_railingClip.Visible)
+                    _railingClip.Visible = false;
+                _lastVisible = false;
+            }
+            else
+            {
+                if (!_railingClip.ZAsRelative)
+                    _railingClip.ZAsRelative = true;
+                if (_railingClip.ZIndex != RailingOccluderZIndex)
+                    _railingClip.ZIndex = RailingOccluderZIndex;
+            }
         }
 
         if (_signalmanNode != null && GodotObject.IsInstanceValid(_signalmanNode))
         {
             if (!_signalmanNode.ZAsRelative)
                 _signalmanNode.ZAsRelative = true;
-            if (_signalmanNode.ZIndex != RunnerZIndex)
-                _signalmanNode.ZIndex = RunnerZIndex;
-            ElevateRunnerUi(_signalmanNode);
+            if (_signalmanNode.ZIndex != targetRunnerZ)
+                _signalmanNode.ZIndex = targetRunnerZ;
+            ElevateRunnerUi(_signalmanNode, useDepthSandwich);
         }
     }
 
@@ -365,11 +388,13 @@ public partial class NFoghornSignalmanRunnerController : Node2D
             return;
         }
 
+        Node? parentNode = GetParent();
+        CanvasItem? containerCanvas = parentNode as CanvasItem;
         NJourneyTrainBackground? bg = _backgroundOverride != null && GodotObject.IsInstanceValid(_backgroundOverride)
             ? _backgroundOverride
             : (_cachedBg != null && GodotObject.IsInstanceValid(_cachedBg) && _cachedBg.IsInsideTree()
                 ? _cachedBg
-                : (_cachedBg = NJourneyTrainBackground.FindActiveBackground()));
+                : (_cachedBg = NJourneyTrainBackground.FindActiveBackground(parentNode)));
 
         if (!ReferenceEquals(_depthConfiguredBg, bg))
         {
@@ -378,10 +403,16 @@ public partial class NFoghornSignalmanRunnerController : Node2D
             _depthConfiguredBg = bg;
         }
         if (bg != null && GodotObject.IsInstanceValid(bg))
-            bg.SetCorsairWindowDepthActive(true);
+            bg.SetCorsairWindowDepthActive(true, containerCanvas);
 
-        TextureRect? plate = bg?.InteriorPlate;
-        if (plate == null || !GodotObject.IsInstanceValid(plate) || !plate.IsInsideTree() ||
+        _windowDepthSafe = bg != null &&
+            GodotObject.IsInstanceValid(bg) &&
+            containerCanvas != null &&
+            bg.IsCorsairWindowDepthSafeFor(containerCanvas, RunnerZIndex);
+
+        TextureRect? plate = _windowDepthSafe ? bg?.InteriorPlate : null;
+        if (!_windowDepthSafe ||
+            plate == null || !GodotObject.IsInstanceValid(plate) || !plate.IsInsideTree() ||
             plate.Texture == null || !GodotObject.IsInstanceValid(plate.Texture) ||
             plate.Size.X < 4f || plate.Size.Y < 4f ||
             _railingClip.GetParent() is not CanvasItem container)
@@ -511,7 +542,7 @@ public partial class NFoghornSignalmanRunnerController : Node2D
             _railingTexRect.Material = plateMaterial;
     }
 
-    private void ElevateRunnerUi(NCreature runnerNode)
+    private void ElevateRunnerUi(NCreature runnerNode, bool useDepthSandwich)
     {
         if (!ReferenceEquals(_elevatedRef, runnerNode))
         {
@@ -529,6 +560,21 @@ public partial class NFoghornSignalmanRunnerController : Node2D
             _cachedIntentCanvas = intents as CanvasItem;
         }
 
+        if (!useDepthSandwich)
+        {
+            if (_runnerUiElevatedByController)
+            {
+                if (_cachedHpCanvas != null && GodotObject.IsInstanceValid(_cachedHpCanvas) && _cachedHpCanvas.ZAsRelative)
+                    _cachedHpCanvas.ZIndex = 0;
+                if (_cachedIntentCanvas != null && GodotObject.IsInstanceValid(_cachedIntentCanvas) && _cachedIntentCanvas.ZAsRelative)
+                    _cachedIntentCanvas.ZIndex = 0;
+                _runnerUiElevatedByController = false;
+                BossStateDisplayLayerPatch.Apply(runnerNode);
+            }
+            return;
+        }
+
+        _runnerUiElevatedByController = true;
         if (_cachedHpCanvas != null && GodotObject.IsInstanceValid(_cachedHpCanvas))
         {
             if (!_cachedHpCanvas.ZAsRelative)

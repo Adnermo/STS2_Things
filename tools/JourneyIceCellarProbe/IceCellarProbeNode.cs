@@ -97,12 +97,12 @@ public partial class IceCellarProbeNode : Control
             Check(mounted, $"Failed to mount PCK {pckPath}");
 
             // =========================================================================
-            // 1. Verify route-selection truth table (Railway ONLY; Corridor & other acts Vanilla!)
+            // 1. Verify dual-route selection truth table (Railway -> IceCellar; Corridor/pre-split -> CorridorSkybridge; non-Journey -> Vanilla!)
             // =========================================================================
             Check(JourneyRailIceCellarMerchantPatch.ResolveMerchantSkin(true, true, 3, 3) == JourneyMerchantShopSkin.RailwayIceCellar, "Journey rail row==StartRow -> RailwayIceCellar");
             Check(JourneyRailIceCellarMerchantPatch.ResolveMerchantSkin(true, true, 8, 3) == JourneyMerchantShopSkin.RailwayIceCellar, "Journey mid-act rail shop -> RailwayIceCellar");
-            Check(JourneyRailIceCellarMerchantPatch.ResolveMerchantSkin(true, true, 2, 3) == JourneyMerchantShopSkin.Vanilla, "Journey pre-split row < StartRow -> Vanilla");
-            Check(JourneyRailIceCellarMerchantPatch.ResolveMerchantSkin(true, false, 8, 3) == JourneyMerchantShopSkin.Vanilla, "Journey Corridor shop -> Vanilla");
+            Check(JourneyRailIceCellarMerchantPatch.ResolveMerchantSkin(true, true, 2, 3) == JourneyMerchantShopSkin.CorridorSkybridge, "Journey pre-split row < StartRow -> CorridorSkybridge");
+            Check(JourneyRailIceCellarMerchantPatch.ResolveMerchantSkin(true, false, 8, 3) == JourneyMerchantShopSkin.CorridorSkybridge, "Journey Corridor shop -> CorridorSkybridge");
             Check(JourneyRailIceCellarMerchantPatch.ResolveMerchantSkin(false, true, 8, 3) == JourneyMerchantShopSkin.Vanilla, "Non-Journey act rail=true -> Vanilla");
             Check(JourneyRailIceCellarMerchantPatch.ResolveMerchantSkin(false, false, 8, 3) == JourneyMerchantShopSkin.Vanilla, "Non-Journey act rail=false -> Vanilla");
             Check(JourneyRailIceCellarMerchantPatch.ResolveMerchantSkin(null) == JourneyMerchantShopSkin.Vanilla, "Null run state -> Vanilla");
@@ -110,6 +110,10 @@ public partial class IceCellarProbeNode : Control
             Check(JourneyRailIceCellarMerchantPatch.ShouldUseRailIceCellarSkin(true, true, 6, 3), "Bool helper railway -> true");
             Check(!JourneyRailIceCellarMerchantPatch.ShouldUseRailIceCellarSkin(true, false, 6, 3), "Bool helper corridor -> false");
             Check(!JourneyRailIceCellarMerchantPatch.ShouldUseRailIceCellarSkin(null), "Bool helper null -> false");
+            Check(JourneyRailIceCellarMerchantPatch.ShouldUseCorridorSkybridgeSkin(true, false, 6, 3), "Corridor helper corridor -> true");
+            Check(JourneyRailIceCellarMerchantPatch.ShouldUseCorridorSkybridgeSkin(true, true, 2, 3), "Corridor helper pre-split -> true");
+            Check(!JourneyRailIceCellarMerchantPatch.ShouldUseCorridorSkybridgeSkin(true, true, 6, 3), "Corridor helper railway -> false");
+            Check(!JourneyRailIceCellarMerchantPatch.ShouldUseCorridorSkybridgeSkin(null), "Corridor helper null -> false");
 
             // =========================================================================
             // 2. Verify all 21 runtime assets: 11 bespoke Ice Cellar PNGs (incl. 2 seamless 3072x384 window vistas) + 3 shaders + 7 QOA SFX
@@ -314,8 +318,8 @@ public partial class IceCellarProbeNode : Control
             Check(roomLum is >= 0.08f and <= 0.28f,
                 $"Carriage room theatrical dark luminance in [0.08..0.28]: got {roomLum:F3}");
 
-            // Floor ice-pit center around (1244, 780) must glow cool glacial cyan (B > R)
-            (float pitR, float pitG, float pitB) = MeanRgb(imgRoomClean, 1170, 1320, 740, 815);
+            // Relocated floor ice-pit center around (924, 790) must glow cool glacial cyan (B > R)
+            (float pitR, float pitG, float pitB) = MeanRgb(imgRoomClean, 855, 995, 755, 825);
             Check(pitB > pitR + 0.04f && pitB > 0.24f,
                 $"Carriage floor ice-pit glows cool cyan: RGB=({pitR:F3},{pitG:F3},{pitB:F3})");
 

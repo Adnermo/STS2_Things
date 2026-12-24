@@ -325,10 +325,10 @@ public partial class DepthsProbeNode : Node
             var ast = BeginEventForPlayer<ThingsAntSortingTable>(p, run);
             AssertTextClean(ast.Title.GetFormattedText(), $"AST Title ({lang})");
             AssertTextClean(ast.Description!.GetFormattedText(), $"AST Init ({lang})");
-            foreach (string opt in new[] { "CULL", "CULL_NO_PAIRS", "GLUE", "GLUE_NO_CARD", "GLUE_NO_GOLD", "POWDER" })
+            foreach (string opt in new[] { "CULL", "CULL_NO_PAIRS", "GLUE", "GLUE_NO_CARD", "GLUE_NO_GOLD", "LEAVE" })
                 AssertTextClean(FormatEventLoc(ast, $"THINGS_ANT_SORTING_TABLE.pages.INITIAL.options.{opt}.description"), $"AST opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(ast, "THINGS_ANT_SORTING_TABLE.pages.INITIAL.options.POWDER.title"), $"AST opt POWDER title ({lang})");
-            foreach (string page in new[] { "CULL.description", "GLUE.description", "POWDER.description" })
+            AssertTextClean(FormatEventLoc(ast, "THINGS_ANT_SORTING_TABLE.pages.INITIAL.options.LEAVE.title"), $"AST opt LEAVE title ({lang})");
+            foreach (string page in new[] { "CULL.description", "GLUE.description", "LEAVE.description" })
                 AssertTextClean(FormatEventLoc(ast, $"THINGS_ANT_SORTING_TABLE.pages.{page}"), $"AST page {page} ({lang})");
 
             var gvm = BeginEventForPlayer<ThingsGrudgeVendingMachine>(p, run);
@@ -722,10 +722,18 @@ public partial class DepthsProbeNode : Node
                && pLowHp.Deck.Cards.Count(c => c is Doubt) == 1,
             "1 HP player survives Cull cleanly and takes 1 Doubt");
 
-        // Lock when no duplicate removable cards remain + Glue (Goopy for 45G) + POWDER (+2 Max HP)
-        RunState run2 = SetupTestRun("ast-glue-powder");
+        // Lock when no duplicate removable cards remain + Glue (Goopy for 45G); POWDER removed + team >= 45G gate + anti-softlock LEAVE
+        RunState run2 = SetupTestRun("ast-glue-gate", playerCount: 2);
         Player p2 = run2.Players[0];
+        Player p2Peer = run2.Players[1];
         p2.Gold = 100;
+        p2Peer.Gold = ThingsAntSortingTable.GlueGoldCost - 1;
+        Assert(!ModelDb.Event<ThingsAntSortingTable>().IsAllowed(run2),
+            "AntSortingTable IsAllowed requires all living teammates to have at least 45 Gold");
+        p2Peer.Gold = ThingsAntSortingTable.GlueGoldCost;
+        Assert(ModelDb.Event<ThingsAntSortingTable>().IsAllowed(run2),
+            "AntSortingTable IsAllowed succeeds when all living teammates have at least 45 Gold");
+
         HashSet<ModelId> seen = [];
         foreach (CardModel c in p2.Deck.Cards.ToList())
         {
@@ -734,8 +742,11 @@ public partial class DepthsProbeNode : Node
         }
         CardModel defend = p2.Deck.Cards.First(c => c is DefendIronclad);
         var evNoPairs = BeginEventForPlayer<ThingsAntSortingTable>(p2, run2);
-        Assert(evNoPairs.CurrentOptions[0].IsLocked && evNoPairs.CurrentOptions[0].Title.LocEntryKey.Contains("CULL_NO_PAIRS"),
-            "Unique deck locks CULL with CULL_NO_PAIRS");
+        Assert(evNoPairs.CurrentOptions.Count == 2
+               && evNoPairs.CurrentOptions[0].IsLocked
+               && evNoPairs.CurrentOptions[0].Title.LocEntryKey.Contains("CULL_NO_PAIRS")
+               && !evNoPairs.CurrentOptions[1].IsLocked,
+            "Unique deck exposes 2 options (no POWDER), locks CULL with CULL_NO_PAIRS, keeps GLUE unlocked");
 
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == defend)))
             await evNoPairs.CurrentOptions[1].Chosen();
@@ -744,14 +755,16 @@ public partial class DepthsProbeNode : Node
                && defend.Enchantment is Goopy && defend.Keywords.Contains(CardKeyword.Exhaust),
             "Glue deducts 45 Gold and grants Goopy + Exhaust to Defend");
 
-        int maxHp2Before = p2.Creature.MaxHp;
-        var evPowder = BeginEventForPlayer<ThingsAntSortingTable>(p2, run2);
-        Assert(!evPowder.CurrentOptions[2].IsLocked && evPowder.CurrentOptions[2].TextKey.Contains("POWDER", StringComparison.Ordinal),
-            "AntSortingTable option 3 is POWDER");
-        await evPowder.CurrentOptions[2].Chosen();
-        Assert(evPowder.IsFinished && ThingsAntSortingTable.ChitinMaxHpGain == 2
-               && p2.Creature.MaxHp == maxHp2Before + ThingsAntSortingTable.ChitinMaxHpGain,
-            "POWDER finishes cleanly and grants +2 Max HP");
+        // After Goopy is applied and no duplicates remain, both CULL and GLUE lock -> anti-softlock LEAVE appears
+        var evAllLocked = BeginEventForPlayer<ThingsAntSortingTable>(p2, run2);
+        Assert(evAllLocked.CurrentOptions.Count == 3
+               && evAllLocked.CurrentOptions[0].IsLocked
+               && evAllLocked.CurrentOptions[1].IsLocked
+               && !evAllLocked.CurrentOptions[2].IsLocked
+               && evAllLocked.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "AntSortingTable exposes anti-softlock LEAVE only when both CULL and GLUE are locked");
+        await evAllLocked.CurrentOptions[2].Chosen();
+        Assert(evAllLocked.IsFinished, "AntSortingTable fallback LEAVE finishes cleanly");
     }
 
     private async Task VerifyGrudgeVendingMachineAsync()
@@ -1048,7 +1061,7 @@ public partial class DepthsProbeNode : Node
         [
             ("gilded_press", (p, r) => BeginEventForPlayer<ThingsGildedPress>(p, r), 2),
             ("crooked_counterweight", (p, r) => BeginEventForPlayer<ThingsCrookedCounterweight>(p, r), 3),
-            ("ant_sorting_table", (p, r) => BeginEventForPlayer<ThingsAntSortingTable>(p, r), 3),
+            ("ant_sorting_table", (p, r) => BeginEventForPlayer<ThingsAntSortingTable>(p, r), 2),
             ("grudge_vending_machine", (p, r) => BeginEventForPlayer<ThingsGrudgeVendingMachine>(p, r), 2),
             ("blind_crab_inkwell", (p, r) => BeginEventForPlayer<ThingsBlindCrabInkwell>(p, r), 3),
         ];

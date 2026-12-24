@@ -19,7 +19,6 @@ namespace STS2_Things.Events;
 public sealed class ThingsPotionTasting : ThingsEventModel
 {
     public const int PairCost = 60;
-    public const int WarmWaterHeal = 8;
     private const int PageSize = 3;
     private PotionModel[]? _rolledPotions;
     private bool _previousPotionPermission;
@@ -37,12 +36,26 @@ public sealed class ThingsPotionTasting : ThingsEventModel
     }
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
-        [new GoldVar(PairCost),
-         new HealVar(WarmWaterHeal)];
+        [new GoldVar(PairCost)];
+
+    private static bool CanPlayerReceiveAnyPotion(Player player)
+    {
+        try
+        {
+            PotionModel? sample = PotionFactory.GetPotionOptions(player).FirstOrDefault(static p => p != null);
+            return sample != null
+                && Hook.ShouldProcurePotion(player.RunState, player.Creature.CombatState, sample.ToMutable(), player);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     public override bool IsAllowed(IRunState runState) =>
-        runState.Players.Any(p => !p.Creature.IsDead);
+        runState.Players.Any(p => !p.Creature.IsDead && CanPlayerReceiveAnyPotion(p));
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "SAMPLE", "BUY", "BARTER", "WATER");
+        DepthsEventDefaults.DescribeOptions(this, "SAMPLE", "BUY", "BARTER");
 
     private bool CanReceive(PotionModel potion) => Hook.ShouldProcurePotion(EventOwner.RunState,
         EventOwner.Creature.CombatState, potion.ToMutable(), EventOwner);
@@ -83,14 +96,14 @@ public sealed class ThingsPotionTasting : ThingsEventModel
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
         int receivable = ReceivablePotions.Length;
-        bool canSample = receivable > 0 && EventOwner.HasOpenPotionSlots;
+        bool canSample = receivable > 0;
         bool canPair = receivable >= 2;
         bool canBuy = canPair && EventOwner.Gold >= PairCost;
         bool hasPotions = EventOwner.Potions.Any();
         bool canBarter = canPair && hasPotions;
         EventOption sampleOption = canSample
             ? new EventOption(this, () => Award(1, false, null), InitialOptionKey("SAMPLE"))
-            : new EventOption(this, DrinkWater, InitialOptionKey("WATER"));
+            : new EventOption(this, null, InitialOptionKey("SAMPLE_LOCKED"));
         EventOption barterOption = new(
             this,
             canBarter ? () => ShowPayment(0) : null,
@@ -98,13 +111,16 @@ public sealed class ThingsPotionTasting : ThingsEventModel
         if (canBarter)
             barterOption.ThatWontSaveToChoiceHistory();
 
-        return
+        List<EventOption> options =
         [
             sampleOption,
             new EventOption(this, canBuy ? () => Award(2, true, null) : null,
                 InitialOptionKey(!canPair ? "CANNOT_RECEIVE" : canBuy ? "BUY" : "BUY_LOCKED")),
             barterOption,
         ];
+        if (!canSample && !canBuy && !canBarter)
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        return options;
     }
 
     private Task ShowPayment(int page)
@@ -149,7 +165,6 @@ public sealed class ThingsPotionTasting : ThingsEventModel
         var potions = ReceivablePotions.Take(count).ToArray();
         if (EventOwner.Creature.IsDead
             || (paid && EventOwner.Gold < PairCost)
-            || (!paid && payment == null && !EventOwner.HasOpenPotionSlots)
             || potions.Length != count
             || (payment != null && !EventOwner.Potions.Contains(payment)))
             { await Back(); return; }
@@ -176,11 +191,11 @@ public sealed class ThingsPotionTasting : ThingsEventModel
         return Task.CompletedTask;
     }
 
-    private async Task DrinkWater()
+    private Task Leave()
     {
-        if (IsFinished || _settling) return;
+        if (IsFinished || _settling) return Task.CompletedTask;
         _settling = true;
-        await CreatureCmd.Heal(EventOwner.Creature, WarmWaterHeal);
-        SetEventFinished(L10NLookup("THINGS_POTION_TASTING.pages.WATER.description"));
+        SetEventFinished(L10NLookup("THINGS_POTION_TASTING.pages.LEAVE.description"));
+        return Task.CompletedTask;
     }
 }

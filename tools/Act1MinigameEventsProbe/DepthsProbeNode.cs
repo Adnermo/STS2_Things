@@ -1644,7 +1644,7 @@ public partial class DepthsProbeNode : Node
             "REACH_CORE grants 1 Rare Relic");
         Assert(pCore.Deck.Cards.Count(c => c is Decay) == 1, "REACH_CORE adds 1 Decay curse");
 
-        // 2. Option 2 (CLONE_SAC): cancel returns safely; confirm adds 2 full-fidelity clones & loses 10 Max HP
+        // 2. Option 2 (CLONE_SAC): cancel returns safely; confirm adds 1 full-fidelity clone & loses 10 Max HP
         RunState runClone = SetupTestRun("brood-clone");
         Player pClone = runClone.Players[0];
         CardModel upgradedStrike = pClone.Deck.Cards.First(c => c.IsUpgradable);
@@ -1661,9 +1661,9 @@ public partial class DepthsProbeNode : Node
             await evClone.CurrentOptions[1].Chosen();
         Assert(evClone.IsFinished, "CLONE_SAC finishes event");
         Assert(pClone.Creature.MaxHp == maxHpBefore - ThingsOverstuffedBrood.CloneMaxHpLoss, "CLONE_SAC loses 10 Max HP");
-        Assert(pClone.Deck.Cards.Count == deckBefore + 2, "CLONE_SAC adds 2 copies");
-        Assert(pClone.Deck.Cards.Count(c => c.Id == upgradedStrike.Id && c.IsUpgraded) >= 3,
-            "CLONE_SAC preserves upgrades on both cloned copies");
+        Assert(ThingsOverstuffedBrood.CloneCopies == 1 && pClone.Deck.Cards.Count == deckBefore + 1, "CLONE_SAC adds 1 copy");
+        Assert(pClone.Deck.Cards.Count(c => c.Id == upgradedStrike.Id && c.IsUpgraded) >= 2,
+            "CLONE_SAC preserves upgrades on cloned copy");
 
         // 2b. CLONE_SAC locks when MaxHp <= CloneMaxHpLoss while REACH_CORE remains unlocked (2 options total)
         RunState runCloneLock = SetupTestRun("brood-clone-lock");
@@ -1989,8 +1989,8 @@ public partial class DepthsProbeNode : Node
         Assert(ModelDb.Event<ThingsRelicWorkshop>().IsAllowed(runShop), "ThingsRelicWorkshop allows with transformable starter deck even without tradable relics");
         Assert(!ModelDb.Event<ThingsMedusa>().IsAllowed(runShop), $"ThingsMedusa blocks Gold < {ThingsMedusa.GoldCost} without PetrifiedToad");
         Assert(ModelDb.Event<ThingsSilveredGallery>().IsAllowed(runShop), "ThingsSilveredGallery allows with cloneable deck (DUPLICATE costs Shame, not HP)");
-        Assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(runShop), "ThingsShadowCloakroom allows without ShadowClaimTicket when deck has eligible/swappable cards");
-        Assert(ModelDb.Event<ThingsPotionTasting>().IsAllowed(runShop), "ThingsPotionTasting allows any living player (SAMPLE / WATER have 0 HP cost)");
+        Assert(!ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(runShop), $"ThingsShadowCloakroom blocks Gold < {ThingsShadowCloakroom.DepositCost} (no free CLAIM_LOST)");
+        Assert(ModelDb.Event<ThingsPotionTasting>().IsAllowed(runShop), "ThingsPotionTasting allows living player who can receive potions (SAMPLE has 0 HP/Gold cost)");
         Assert(ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(runShop), "ThingsGrudgeVendingMachine allows any living player (KICK_ONCE has 0 HP cost)");
         Assert(!ModelDb.Event<ThingsGildedPress>().IsAllowed(runShop), $"ThingsGildedPress blocks when MaxHP <= {ThingsGildedPress.SealMaxHpLoss} and Gold < {ThingsGildedPress.MoldGoldCost}");
         Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runShop), $"ThingsReturnsCounter blocks when MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, Gold < {ThingsReturnsCounter.ViewfinderFallbackGold}, and no non-Basic cards");

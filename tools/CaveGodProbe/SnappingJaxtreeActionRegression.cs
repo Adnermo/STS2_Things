@@ -2,7 +2,7 @@
 //   - ThingsSnappingJaxtreeBossEncounter (1x ThingsSnappingJaxtree "闪光贾克斯树 / Snapping Jaxtree")
 //   - ThingsRipeJaxfruitPower ("硕果累累 / Ripe Jaxfruits", non-knockable Combo Turn 1 indicator)
 //   - Combat start (BeforeCombatStart): applies 1 Frail directly to all living players (live on Player T1 vs VINE_SWEEP, expires end of Enemy T1)
-//   - 4-turn deterministic loop: T1 VINE_SWEEP (巨藤砸地 / Vine Slam, 14/16 + 1 Weak) -> T2 FRUIT_BLOOM (BuffIntent only,
+//   - 4-turn deterministic loop: T1 VINE_SWEEP (巨藤砸地 / Vine Slam, 7/8 + 1 Weak) -> T2 FRUIT_BLOOM (BuffIntent only,
 //     blooms 4 fruits) -> T3 CRUSH_ABSORB (HealIntent + BuffIntent, sap-siphons fruits dry -> +24/28*effP heal &
 //     +3/4 permanent Strength) -> T4 OVERDRIVE_SLAM (25/28 + Str)
 //   - Ascension A0/A8/A9 + Dread (+25 HP, +1 starting Strength on v115.0) + 2P/4P multiplayer heal scaling + Overgrowth Boss pool isolation + Spine 4.2 live rig
@@ -380,11 +380,11 @@ public partial class CaveGodProbeNode
             Assert(jax.NextMove.Intents.Any(i => i is SingleAttackIntent) && jax.NextMove.Intents.Any(i => i is DebuffIntent),
                 "Suite 1: T1 displays SingleAttackIntent + DebuffIntent");
 
-            // T1: VINE_SWEEP (14 dmg + 1 Weak active during Player T2; opening 1 Frail expires at end of Enemy T1)
+            // T1: VINE_SWEEP (7 dmg + 1 Weak active during Player T2; opening 1 Frail expires at end of Enemy T1)
             int hpBefore = player.CurrentHp;
             await StepJaxtreeEnemyTurnAsync(state, jax);
-            Assert(hpBefore - player.CurrentHp == 14,
-                $"Suite 1: T1 VINE_SWEEP dealt {hpBefore - player.CurrentHp} dmg (expected 14)");
+            Assert(hpBefore - player.CurrentHp == 7,
+                $"Suite 1: T1 VINE_SWEEP dealt {hpBefore - player.CurrentHp} dmg (expected 7)");
             Assert(player.GetPowerAmount<WeakPower>() == 1,
                 $"Suite 1: T1 applied Weak={player.GetPowerAmount<WeakPower>()} (expected 1, live on Player T2)");
             Assert(player.GetPowerAmount<FrailPower>() == 0,
@@ -445,9 +445,9 @@ public partial class CaveGodProbeNode
             Assert(jax.NextMove.Id == ThingsSnappingJaxtree.VineSweepMoveId,
                 $"Suite 1: T5 loops cleanly to {jax.NextMove.Id}");
             hpBefore = player.CurrentHp;
-            await StepJaxtreeEnemyTurnAsync(state, jax); // T5 VINE_SWEEP: 14+3 = 17
-            Assert(hpBefore - player.CurrentHp == 17,
-                $"Suite 1: T5 Cycle 2 VINE_SWEEP dealt {hpBefore - player.CurrentHp} (expected 17)");
+            await StepJaxtreeEnemyTurnAsync(state, jax); // T5 VINE_SWEEP: 7+3 = 10
+            Assert(hpBefore - player.CurrentHp == 10,
+                $"Suite 1: T5 Cycle 2 VINE_SWEEP dealt {hpBefore - player.CurrentHp} (expected 10)");
             Assert(player.GetPowerAmount<FrailPower>() == 0 && player.GetPowerAmount<WeakPower>() == 1,
                 $"Suite 1: T5 applies Weak=1 without re-applying opening Frail (Frail={player.GetPowerAmount<FrailPower>()}, Weak={player.GetPowerAmount<WeakPower>()})");
 
@@ -486,8 +486,8 @@ public partial class CaveGodProbeNode
             Assert(p9.GetPowerAmount<FrailPower>() == 1, $"Suite 2: A9 combat start applied opening Frail={p9.GetPowerAmount<FrailPower>()} (expected 1)");
 
             int hp = p9.CurrentHp;
-            await StepJaxtreeEnemyTurnAsync(state9, jax9); // T1: 16 dmg + 1 Weak (opening Frail expires)
-            Assert(hp - p9.CurrentHp == 16, $"Suite 2: A9 T1 dealt {hp - p9.CurrentHp} (expected 16)");
+            await StepJaxtreeEnemyTurnAsync(state9, jax9); // T1: 8 dmg + 1 Weak (opening Frail expires)
+            Assert(hp - p9.CurrentHp == 8, $"Suite 2: A9 T1 dealt {hp - p9.CurrentHp} (expected 8)");
             Assert(p9.GetPowerAmount<FrailPower>() == 0 && p9.GetPowerAmount<WeakPower>() == 1,
                 $"Suite 2: A9 T1 cleared opening Frail and applied Weak=1 (Frail={p9.GetPowerAmount<FrailPower>()}, Weak={p9.GetPowerAmount<WeakPower>()})");
 
@@ -587,9 +587,9 @@ public partial class CaveGodProbeNode
                 $"Suite 4: Dread A10 combat start applied opening Frail={dreadPlayer.Creature.GetPowerAmount<FrailPower>()} (expected 1)");
 
             int hp = dreadPlayer.Creature.CurrentHp;
-            await StepJaxtreeEnemyTurnAsync(dreadRoom.CombatState, dreadJax); // T1: 16 + 1 = 17 dmg + 1 Weak (opening Frail expires)
-            Assert(hp - dreadPlayer.Creature.CurrentHp == 17,
-                $"Suite 4: Dread A10 T1 dealt {hp - dreadPlayer.Creature.CurrentHp} (expected 17 = 16 + 1 Str)");
+            await StepJaxtreeEnemyTurnAsync(dreadRoom.CombatState, dreadJax); // T1: 8 + 1 = 9 dmg + 1 Weak (opening Frail expires)
+            Assert(hp - dreadPlayer.Creature.CurrentHp == 9,
+                $"Suite 4: Dread A10 T1 dealt {hp - dreadPlayer.Creature.CurrentHp} (expected 9 = 8 + 1 Str)");
             Assert(dreadPlayer.Creature.GetPowerAmount<FrailPower>() == 0 && dreadPlayer.Creature.GetPowerAmount<WeakPower>() == 1,
                 $"Suite 4: Dread A10 T1 cleared opening Frail and applied Weak=1");
 

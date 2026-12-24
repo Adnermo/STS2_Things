@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -28,13 +27,11 @@ namespace STS2_Things.Events;
 /// Act 3 Journey event: 「半幅星夜 / Half-Finished Starry Night」.
 /// - OVERPAINT: Remove 1 chosen card, pick 1 of 3 Upgraded Uncommon/Rare class cards;
 ///   gain 1-combat event relic 「未干油彩」 (<see cref="ThingsWetOilPaint"/>) that scribbles 2 opening Hand cards.
-/// - SCRAPE_REPAINT: Free Transform of up to 2 chosen cards.
 /// - TAKE_CANVAS: Free 3-card Colorless card reward.
 /// </summary>
 public sealed class ThingsHalfStarryNight : ThingsEventModel
 {
     public const int OverpaintOfferCount = 3;
-    public const int TransformMaxCards = 2;
     public const int ColorlessOfferCount = 3;
 
     private bool _settling;
@@ -48,7 +45,6 @@ public sealed class ThingsHalfStarryNight : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new CardsVar("OfferCount", OverpaintOfferCount),
-        new CardsVar("TransformCount", TransformMaxCards),
         new CardsVar("ColorlessCount", ColorlessOfferCount),
     ];
 
@@ -56,7 +52,7 @@ public sealed class ThingsHalfStarryNight : ThingsEventModel
         runState.Players.Any(static player => !player.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "OVERPAINT", "SCRAPE_REPAINT", "TAKE_CANVAS");
+        DepthsEventDefaults.DescribeOptions(this, "OVERPAINT", "TAKE_CANVAS");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
@@ -78,26 +74,12 @@ public sealed class ThingsHalfStarryNight : ThingsEventModel
                 InitialOptionKey("OVERPAINT_LOCKED"),
                 HoverTipFactory.FromRelic<ThingsWetOilPaint>());
 
-        int transformableCount = EventOwner.Deck.Cards.Count(static c => c.IsTransformable);
-        DynamicVars["TransformCount"].BaseValue = Math.Min(TransformMaxCards, Math.Max(1, transformableCount));
-        EventOption scrapeOption = transformableCount > 0
-            ? new EventOption(
-                this,
-                ScrapeRepaintAsync,
-                InitialOptionKey("SCRAPE_REPAINT"),
-                HoverTipFactory.Static(StaticHoverTip.Transform))
-            : new EventOption(
-                this,
-                null,
-                InitialOptionKey("SCRAPE_REPAINT_LOCKED"),
-                HoverTipFactory.Static(StaticHoverTip.Transform));
-
         EventOption canvasOption = new(
             this,
             TakeCanvasAsync,
             InitialOptionKey("TAKE_CANVAS"));
 
-        return [overpaintOption, scrapeOption, canvasOption];
+        return [overpaintOption, canvasOption];
     }
 
     private bool BeginSettlement()
@@ -184,41 +166,6 @@ public sealed class ThingsHalfStarryNight : ThingsEventModel
             await RelicCmd.Obtain<ThingsWetOilPaint>(player);
 
         Finish("OVERPAINT.description");
-    }
-
-    private async Task ScrapeRepaintAsync()
-    {
-        if (!BeginSettlement())
-            return;
-
-        Player player = EventOwner;
-        int available = player.Deck.Cards.Count(static c => c.IsTransformable);
-        if (available <= 0)
-        {
-            CancelToInitial();
-            return;
-        }
-
-        int count = Math.Min(TransformMaxCards, available);
-        var prefs = new CardSelectorPrefs(CardSelectorPrefs.TransformSelectionPrompt, 1, count)
-        {
-            Cancelable = true,
-            RequireManualConfirmation = true,
-        };
-        List<CardModel> selected = (await CardSelectCmd.FromDeckForTransformation(player, prefs)).ToList();
-        if (selected.Count == 0 || player.Creature.IsDead)
-        {
-            CancelToInitial();
-            return;
-        }
-
-        foreach (CardModel card in selected)
-        {
-            if (player.Deck.Cards.Contains(card) && card.IsTransformable)
-                await CardCmd.TransformToRandom(card, Rng, CardPreviewStyle.EventLayout);
-        }
-
-        Finish("SCRAPE_REPAINT.description");
     }
 
     private async Task TakeCanvasAsync()

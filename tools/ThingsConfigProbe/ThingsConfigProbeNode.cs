@@ -142,6 +142,25 @@ public partial class ThingsConfigProbeNode : Node
                 return;
             }
 
+            if (OS.GetCmdlineUserArgs().Contains("--bugfix-async-only"))
+            {
+                string nativePck = System.Environment.GetEnvironmentVariable("STS2_NEOW_NATIVE_PCK")
+                    ?? throw new InvalidOperationException("STS2_NEOW_NATIVE_PCK must name the native game pack.");
+                Assert(ProjectSettings.LoadResourcePack(nativePck, replaceFiles: false),
+                    "Native localization pack did not load.");
+                SaveManager.Instance.InitSettingsDataForTest();
+                SaveManager.Instance.InitPrefsDataForTest();
+                SaveManager.Instance.SettingsSave.Language = "eng";
+                MegaCrit.Sts2.Core.Localization.LocManager.Initialize();
+                BugFixRegressions.VerifySfxOverridesAndGravetideUid();
+                BugFixRegressions.VerifyCorsairAndSignalmanDepthFailSafe(this);
+                await BugFixRegressions.RunAsync(ActivateSyntheticCombatForPotion, DeactivateSyntheticCombatForPotion);
+                await VerifyPorcelainSealCombatAsync();
+                GD.Print("Things bugfix async probe: PASS");
+                GetTree().Quit(0);
+                return;
+            }
+
             if (OS.GetCmdlineUserArgs().Contains("--bugfix-only"))
             {
                 string nativePck = System.Environment.GetEnvironmentVariable("STS2_NEOW_NATIVE_PCK")
@@ -4470,6 +4489,27 @@ public partial class ThingsConfigProbeNode : Node
             turnStateField.SetValue(manager, turnState);
         }
         manager.StateTracker.SetState(state);
+
+        // On v115.0+, RunState.CreateForTest populates RunModels (e.g. MultiplayerScalingModel)
+        // without running RunManager.InitializeShared; bind _runState and _combatState so enemy
+        // ValueProp.Move Block scaling works identically to a live run.
+        if (state.RunState is RunState concreteRunState &&
+            typeof(RunState).GetProperty("RunModels", BindingFlags.Public | BindingFlags.Instance)
+                ?.GetValue(concreteRunState) is System.Collections.IEnumerable runModels)
+        {
+            foreach (object? rm in runModels)
+            {
+                if (rm == null)
+                    continue;
+                Type rmType = rm.GetType();
+                FieldInfo? runField = rmType.BaseType?.GetField("_runState", BindingFlags.NonPublic | BindingFlags.Instance)
+                    ?? rmType.GetField("_runState", BindingFlags.NonPublic | BindingFlags.Instance);
+                if (runField != null && runField.GetValue(rm) == null)
+                    runField.SetValue(rm, concreteRunState);
+                rmType.GetMethod("OnCombatEntered", BindingFlags.Public | BindingFlags.Instance)
+                    ?.Invoke(rm, [state]);
+            }
+        }
     }
 
     private static void DeactivateSyntheticCombatForPotion()

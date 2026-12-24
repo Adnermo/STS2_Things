@@ -23,14 +23,12 @@ namespace STS2_Things.Events;
 /// <summary>
 /// Act 3 Journey event: 「晒干的月光 / Sun-Dried Moonlight」.
 /// - SCORCH_CARD: Choose 1 card with cost >= 1 -> permanently enchant with 「日炙」 (<see cref="ThingsSunscorched"/>):
-///   cost -1, catches fire (<see cref="ThingsAflame"/>) whenever entering Hand (3-play countdown -> Exhaust).
+///   cost -1, catches fire (<see cref="ThingsAflame"/>) whenever entering Hand (1-play countdown -> Exhaust).
 /// - STEEP_MOONLIGHT: Pay 60 Gold -> choose 1 eligible card -> permanently enchant with 「稳定」 (<see cref="Steady"/>, Retain).
-/// - CUP_GLIMMER: Zero-cost fallback -> heal 18 HP.
 /// </summary>
 public sealed class ThingsSunDriedMoonlight : ThingsEventModel
 {
     public const int MoonlightGoldCost = 60;
-    public const int GlimmerHeal = 18;
 
     private bool _settling;
 
@@ -43,7 +41,6 @@ public sealed class ThingsSunDriedMoonlight : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new GoldVar("MoonlightGold", MoonlightGoldCost),
-        new HealVar("GlimmerHeal", GlimmerHeal),
     ];
 
     private static bool CanSunscorch(CardModel? card) =>
@@ -53,10 +50,13 @@ public sealed class ThingsSunDriedMoonlight : ThingsEventModel
         card != null && ModelDb.Enchantment<Steady>().CanEnchant(card);
 
     public override bool IsAllowed(IRunState runState) =>
-        runState.Players.Any(static player => !player.Creature.IsDead);
+        runState.Players.Any(static p =>
+            !p.Creature.IsDead
+            && (p.Deck.Cards.Any(CanSunscorch)
+                || (p.Gold >= MoonlightGoldCost && p.Deck.Cards.Any(CanSteady))));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "SCORCH_CARD", "STEEP_MOONLIGHT", "CUP_GLIMMER");
+        DepthsEventDefaults.DescribeOptions(this, "SCORCH_CARD", "STEEP_MOONLIGHT");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
@@ -96,12 +96,14 @@ public sealed class ThingsSunDriedMoonlight : ThingsEventModel
                 InitialOptionKey(!hasGold ? "STEEP_MOONLIGHT_NO_GOLD" : "STEEP_MOONLIGHT_NO_CARD"),
                 HoverTipFactory.FromEnchantment<Steady>());
 
-        EventOption glimmerOption = new(
-            this,
-            CupGlimmerAsync,
-            InitialOptionKey("CUP_GLIMMER"));
+        List<EventOption> options = [scorchOption, steepOption];
+        // Zero-softlock fallback when both options are locked (e.g. a co-op peer lacking eligible cards or Gold).
+        if (!canScorch && !(hasGold && canSteady))
+        {
+            options.Add(new EventOption(this, LeaveAsync, InitialOptionKey("LEAVE")));
+        }
 
-        return [scorchOption, steepOption, glimmerOption];
+        return options;
     }
 
     private bool BeginSettlement()
@@ -187,13 +189,13 @@ public sealed class ThingsSunDriedMoonlight : ThingsEventModel
         Finish("STEEP_MOONLIGHT.description");
     }
 
-    private async Task CupGlimmerAsync()
+    private Task LeaveAsync()
     {
-        if (!BeginSettlement())
-            return;
-
-        await CreatureCmd.Heal(EventOwner.Creature, GlimmerHeal);
-        Finish("CUP_GLIMMER.description");
+        if (IsFinished || _settling)
+            return Task.CompletedTask;
+        _settling = true;
+        Finish("ABORTED.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

@@ -127,5 +127,8 @@
   "THINGS_STAR_RAIL_TIMETABLE.flavor": "One page lists exact departures over the fog-sea. The other charts corridors that never keep time.",
   "THINGS_LINGERING_STOPPER.title": "Lingering Stopper",
   "THINGS_LINGERING_STOPPER.description": "At the start of turn [blue]1[/blue] of your next [blue]{Combats}[/blue] {Combats:plural:combat|combats}, trigger [gold]{Potion}[/gold].",
-  "THINGS_LINGERING_STOPPER.flavor": "The flask broke long ago, yet three sharp breaths of alchemy still cling to the cork."
+  "THINGS_LINGERING_STOPPER.flavor": "The flask broke long ago, yet three sharp breaths of alchemy still cling to the cork.",
+  "THINGS_SHOP_STAMP.title": "Merchant's Stamp",
+  "THINGS_SHOP_STAMP.description": "Upon pickup, stamp the [gold]Shop[/gold] seal in your [gold]Misprinted Stamp Book[/gold], then remove this relic.",
+  "THINGS_SHOP_STAMP.flavor": "A heavy brass counter stamp slick with vermilion ink. Pay the fee, press the page, and hand it right back."
 }

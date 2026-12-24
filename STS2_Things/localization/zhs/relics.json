@@ -127,5 +127,8 @@
   "THINGS_STAR_RAIL_TIMETABLE.flavor": "一页印着海上星轨的停靠时刻，另一页绘着长廊里永不准点的星图。",
   "THINGS_LINGERING_STOPPER.title": "余香瓶塞",
   "THINGS_LINGERING_STOPPER.description": "在接下来的[blue]{Combats}[/blue]场战斗中，第[blue]1[/blue]回合开始时触发一次[gold]{Potion}[/gold]。",
-  "THINGS_LINGERING_STOPPER.flavor": "瓶身早就碎了，软木塞里还锁着三口气没散尽的烈香。"
+  "THINGS_LINGERING_STOPPER.flavor": "瓶身早就碎了，软木塞里还锁着三口气没散尽的烈香。",
+  "THINGS_SHOP_STAMP.title": "商铺印章",
+  "THINGS_SHOP_STAMP.description": "拾起时，为[gold]错印的集章册[/gold]盖上[gold]商店[/gold]印章，随后消耗这枚印章（不占遗物栏）。",
+  "THINGS_SHOP_STAMP.flavor": "木柄黄铜章上沾着鲜红的商行印泥。付清工本费，盖完就得还给掌柜。"
 }

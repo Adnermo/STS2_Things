@@ -24,6 +24,7 @@ public enum JourneyMerchantShopSkin
 {
     Vanilla = 0,
     RailwayIceCellar = 1,
+    CorridorSkybridge = 2,
 }
 
 /// <summary>
@@ -54,18 +55,46 @@ public static class JourneyRailIceCellarMerchantPatch
         .. ThingsSfx.JourneyRailIceCellarSfxAssetPaths,
     ];
 
-    /// <summary>
-    /// Pure route-selection rule mirroring <see cref="JourneyRailTreasureChestPatch.ShouldUseRailTreasureChest(bool, bool, int, int)"/>:
-    /// only Journey Railway stations at or past <paramref name="railStartRow"/> mount the Ice-Carriage / Ice-Cellar skin.
-    /// </summary>
-    public static JourneyMerchantShopSkin ResolveMerchantSkin(bool isJourneyAct, bool isRailStation, int coordRow, int railStartRow) =>
-        (isJourneyAct && isRailStation && coordRow >= railStartRow)
-            ? JourneyMerchantShopSkin.RailwayIceCellar
-            : JourneyMerchantShopSkin.Vanilla;
+    public static readonly string[] CorridorPreloadAssetPaths =
+    [
+        NJourneyCorridorShopRoomVisual.BgTexturePath,
+        NJourneyCorridorShopRoomVisual.SkyMaskTexturePath,
+        NJourneyCorridorShopRoomVisual.CloudTileTexturePath,
+        NJourneyCorridorShopVisual.ShopRugPath,
+        NJourneyCorridorShopRoomVisual.BgShaderPath,
+        NJourneyCorridorShopRoomVisual.SkyShaderPath,
+        NJourneyCorridorShopVisual.RugShaderPath,
+        .. ThingsSfx.JourneyCorridorShopSfxAssetPaths,
+    ];
+
+    public static readonly string[] AllPreloadAssetPaths =
+    [
+        .. PreloadAssetPaths,
+        .. CorridorPreloadAssetPaths,
+    ];
 
     /// <summary>
-    /// Resolves whether the active run state is currently visiting a Journey Railway Line merchant room.
-    /// Returns <see cref="JourneyMerchantShopSkin.Vanilla"/> when no active run, map, or coordinate exists.
+    /// Dual-route merchant shop skin selector mirroring
+    /// <see cref="JourneyRailTreasureChestPatch.ResolveChestTheme(bool, bool, int, int)"/> and
+    /// <see cref="JourneyCorridorRestSitePatch.ShouldUseCorridorRestSite(bool, int, int)"/>:
+    /// non-Journey acts stay <see cref="JourneyMerchantShopSkin.Vanilla"/>; Journey Railway stations
+    /// at or past <paramref name="railStartRow"/> mount <see cref="JourneyMerchantShopSkin.RailwayIceCellar"/>;
+    /// all other Journey nodes mount <see cref="JourneyMerchantShopSkin.CorridorSkybridge"/>.
+    /// </summary>
+    public static JourneyMerchantShopSkin ResolveMerchantSkin(bool isJourneyAct, bool isRailStation, int coordRow, int railStartRow)
+    {
+        if (!isJourneyAct)
+            return JourneyMerchantShopSkin.Vanilla;
+
+        return (isRailStation && coordRow >= railStartRow)
+            ? JourneyMerchantShopSkin.RailwayIceCellar
+            : JourneyMerchantShopSkin.CorridorSkybridge;
+    }
+
+    /// <summary>
+    /// Resolves which Act 3 Journey dual-route merchant shop skin applies to the active run state.
+    /// Returns <see cref="JourneyMerchantShopSkin.Vanilla"/> when no active run, map, or coordinate exists
+    /// or outside <see cref="ThingsJourney"/>.
     /// </summary>
     public static JourneyMerchantShopSkin ResolveMerchantSkin(IRunState? state)
     {
@@ -77,7 +106,7 @@ public static class JourneyRailIceCellarMerchantPatch
 
         JourneyRailwayPlan? plan = JourneyRailwayPlan.Resolve(state, state.Map);
         if (plan == null)
-            return JourneyMerchantShopSkin.Vanilla;
+            return JourneyMerchantShopSkin.CorridorSkybridge;
 
         return ResolveMerchantSkin(true, plan.IsRailStation(coord), coord.row, plan.StartRow);
     }
@@ -88,11 +117,24 @@ public static class JourneyRailIceCellarMerchantPatch
     public static bool ShouldUseRailIceCellarSkin(IRunState? state) =>
         ResolveMerchantSkin(state) == JourneyMerchantShopSkin.RailwayIceCellar;
 
+    public static bool ShouldUseCorridorSkybridgeSkin(bool isJourneyAct, bool isRailStation, int coordRow, int railStartRow) =>
+        ResolveMerchantSkin(isJourneyAct, isRailStation, coordRow, railStartRow) == JourneyMerchantShopSkin.CorridorSkybridge;
+
+    public static bool ShouldUseCorridorSkybridgeSkin(IRunState? state) =>
+        ResolveMerchantSkin(state) == JourneyMerchantShopSkin.CorridorSkybridge;
+
     public static NJourneyRailIceCellarShopVisual? GetShopVisual(NMerchantInventory? inventory)
     {
         if (inventory == null || !GodotObject.IsInstanceValid(inventory))
             return null;
         return inventory.GetNodeOrNull<NJourneyRailIceCellarShopVisual>(NJourneyRailIceCellarShopVisual.NodeName);
+    }
+
+    public static NJourneyCorridorShopVisual? GetCorridorShopVisual(NMerchantInventory? inventory)
+    {
+        if (inventory == null || !GodotObject.IsInstanceValid(inventory))
+            return null;
+        return inventory.GetNodeOrNull<NJourneyCorridorShopVisual>(NJourneyCorridorShopVisual.NodeName);
     }
 
     internal static IRunState? TryGetActiveRunState(NMerchantRoom? room)
@@ -129,7 +171,8 @@ public static class JourneyRailIceCellarMerchantPatch
     internal static void ApplyIceCellarSkinIfEligible(NMerchantRoom room)
     {
         IRunState? state = TryGetActiveRunState(room);
-        if (!ShouldUseRailIceCellarSkin(state))
+        JourneyMerchantShopSkin skin = ResolveMerchantSkin(state);
+        if (skin == JourneyMerchantShopSkin.Vanilla)
             return;
 
         Control? sceneContainer = room.GetNodeOrNull<Control>("SceneContainer");
@@ -142,7 +185,8 @@ public static class JourneyRailIceCellarMerchantPatch
         // 1. Non-destructively hide vanilla warm tent Spine & fire/candle nodes inside BgContainer
         foreach (Node child in bgContainer.GetChildren())
         {
-            if (child.Name == NJourneyRailIceCellarRoomVisual.NodeName)
+            if (child.Name == NJourneyRailIceCellarRoomVisual.NodeName
+                || child.Name == NJourneyCorridorShopRoomVisual.NodeName)
                 continue;
             if (child is CanvasItem ci)
                 ci.Visible = false;
@@ -156,30 +200,60 @@ public static class JourneyRailIceCellarMerchantPatch
                 ambient.Visible = false;
         }
 
-        NJourneyRailIceCellarRoomVisual? roomVisual = bgContainer.GetNodeOrNull<NJourneyRailIceCellarRoomVisual>(NJourneyRailIceCellarRoomVisual.NodeName);
-        if (roomVisual == null)
-        {
-            roomVisual = new NJourneyRailIceCellarRoomVisual();
-            bgContainer.AddChild(roomVisual);
-        }
-        roomVisual.ConfigureDeterminism(visualHash, enableAudio: true);
-
-        // 2. Mount subterranean Ice Cellar hold backdrop behind %SlotsContainer & apply Frost-Wool Rug texture
         NMerchantInventory? inventory = room.Inventory ?? room.GetNodeOrNull<NMerchantInventory>("%Inventory");
-        if (inventory == null || !GodotObject.IsInstanceValid(inventory))
-            return;
 
-        ColorRect? backstop = inventory.GetNodeOrNull<ColorRect>("Backstop");
-        TextureRect? slotsRug = inventory.GetNodeOrNull<TextureRect>("%SlotsContainer");
-        NJourneyRailIceCellarShopVisual? shopVisual = GetShopVisual(inventory);
-        if (shopVisual == null)
+        if (skin == JourneyMerchantShopSkin.RailwayIceCellar)
         {
-            shopVisual = new NJourneyRailIceCellarShopVisual();
-            inventory.AddChild(shopVisual);
-            int targetIdx = backstop != null ? backstop.GetIndex() + 1 : 0;
-            inventory.MoveChild(shopVisual, targetIdx);
+            NJourneyRailIceCellarRoomVisual? roomVisual = bgContainer.GetNodeOrNull<NJourneyRailIceCellarRoomVisual>(NJourneyRailIceCellarRoomVisual.NodeName);
+            if (roomVisual == null)
+            {
+                roomVisual = new NJourneyRailIceCellarRoomVisual();
+                bgContainer.AddChild(roomVisual);
+            }
+            roomVisual.ConfigureDeterminism(visualHash, enableAudio: true);
+
+            if (inventory == null || !GodotObject.IsInstanceValid(inventory))
+                return;
+
+            ColorRect? backstop = inventory.GetNodeOrNull<ColorRect>("Backstop");
+            TextureRect? slotsRug = inventory.GetNodeOrNull<TextureRect>("%SlotsContainer");
+            NJourneyRailIceCellarShopVisual? shopVisual = GetShopVisual(inventory);
+            if (shopVisual == null)
+            {
+                shopVisual = new NJourneyRailIceCellarShopVisual();
+                inventory.AddChild(shopVisual);
+                int targetIdx = backstop != null ? backstop.GetIndex() + 1 : 0;
+                inventory.MoveChild(shopVisual, targetIdx);
+            }
+            shopVisual.BindInventoryNodes(backstop, slotsRug, roomVisual, visualHash, enableSfx: true, inventory: inventory);
         }
-        shopVisual.BindInventoryNodes(backstop, slotsRug, roomVisual, visualHash, enableSfx: true, inventory: inventory);
+        else if (skin == JourneyMerchantShopSkin.CorridorSkybridge)
+        {
+            JourneySkyMood mood = JourneyCorridorRestSitePatch.PickDeterministicCorridorMood(state);
+
+            NJourneyCorridorShopRoomVisual? corridorRoom = bgContainer.GetNodeOrNull<NJourneyCorridorShopRoomVisual>(NJourneyCorridorShopRoomVisual.NodeName);
+            if (corridorRoom == null)
+            {
+                corridorRoom = new NJourneyCorridorShopRoomVisual();
+                bgContainer.AddChild(corridorRoom);
+            }
+            corridorRoom.ConfigureDeterminism(visualHash, mood, enableAudio: true);
+
+            if (inventory == null || !GodotObject.IsInstanceValid(inventory))
+                return;
+
+            ColorRect? backstop = inventory.GetNodeOrNull<ColorRect>("Backstop");
+            TextureRect? slotsRug = inventory.GetNodeOrNull<TextureRect>("%SlotsContainer");
+            NJourneyCorridorShopVisual? corridorShop = GetCorridorShopVisual(inventory);
+            if (corridorShop == null)
+            {
+                corridorShop = new NJourneyCorridorShopVisual();
+                inventory.AddChild(corridorShop);
+                int targetIdx = backstop != null ? backstop.GetIndex() + 1 : 0;
+                inventory.MoveChild(corridorShop, targetIdx);
+            }
+            corridorShop.BindInventoryNodes(backstop, slotsRug, corridorRoom, visualHash, mood, enableSfx: true);
+        }
     }
 }
 
@@ -199,7 +273,7 @@ internal static class JourneyRailIceCellarRoomReadyPatch
         }
         catch (Exception ex)
         {
-            Log.Warn($"STS2_Things: Ice-Cellar merchant room presentation setup failed: {ex.GetType().Name}: {ex.Message}");
+            Log.Warn($"STS2_Things: Journey merchant room presentation setup failed: {ex.GetType().Name}: {ex.Message}");
         }
     }
 }
@@ -215,7 +289,7 @@ internal static class JourneyRailIceCellarAssetPreloadPatch
     private static void Postfix(ref IEnumerable<string> __result)
     {
         __result = __result
-            .Concat(JourneyRailIceCellarMerchantPatch.PreloadAssetPaths)
+            .Concat(JourneyRailIceCellarMerchantPatch.AllPreloadAssetPaths)
             .Distinct(StringComparer.Ordinal);
     }
 }
@@ -229,10 +303,11 @@ internal static class JourneyRailIceCellarInventoryOpenPatch
         try
         {
             JourneyRailIceCellarMerchantPatch.GetShopVisual(__instance)?.OnInventoryOpened();
+            JourneyRailIceCellarMerchantPatch.GetCorridorShopVisual(__instance)?.OnInventoryOpened();
         }
         catch (Exception ex)
         {
-            Log.Warn($"STS2_Things: Ice-Cellar merchant inventory open visual failed: {ex.GetType().Name}: {ex.Message}");
+            Log.Warn($"STS2_Things: Journey merchant inventory open visual failed: {ex.GetType().Name}: {ex.Message}");
         }
     }
 }
@@ -246,10 +321,11 @@ internal static class JourneyRailIceCellarInventoryClosePatch
         try
         {
             JourneyRailIceCellarMerchantPatch.GetShopVisual(__instance)?.OnInventoryClosed();
+            JourneyRailIceCellarMerchantPatch.GetCorridorShopVisual(__instance)?.OnInventoryClosed();
         }
         catch (Exception ex)
         {
-            Log.Warn($"STS2_Things: Ice-Cellar merchant inventory close visual failed: {ex.GetType().Name}: {ex.Message}");
+            Log.Warn($"STS2_Things: Journey merchant inventory close visual failed: {ex.GetType().Name}: {ex.Message}");
         }
     }
 }
@@ -263,10 +339,11 @@ internal static class JourneyRailIceCellarPurchasePatch
         try
         {
             JourneyRailIceCellarMerchantPatch.GetShopVisual(__instance)?.OnSlotPurchased(__instance, status, entry);
+            JourneyRailIceCellarMerchantPatch.GetCorridorShopVisual(__instance)?.OnSlotPurchased(__instance, status, entry);
         }
         catch (Exception ex)
         {
-            Log.Warn($"STS2_Things: Ice-Cellar merchant purchase visual failed: {ex.GetType().Name}: {ex.Message}");
+            Log.Warn($"STS2_Things: Journey merchant purchase visual failed: {ex.GetType().Name}: {ex.Message}");
         }
     }
 }

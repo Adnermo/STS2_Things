@@ -22,7 +22,7 @@
 
 v0.107.1 与 v0.111 两套目标均已编译包含原版 F2 分类补丁；两个版本均支持使用原版反馈分类选择「琐事 Bug（上传本局）」。无需额外创建窗口。目前未安装到本机游戏进行 F2 实际交互验收，UI 行为仅经源代码核实和双版本编译检查。
 
-上报失败时，玩家的 JSON 保存在 Godot user://mod_data/STS2_Things/bug_reports/pending-report.json；成功则保留 last-receipt.json。局内概要也保存在同目录 current-run.json 和 last-run.json。局内记录不自动联网。
+上报失败时，玩家的 JSON 保存在 Godot user://mod_data/STS2_Things/bug_reports/pending-report.json；成功则保留 last-receipt.json，并将新上传报告记录到 tracked-reports.json（不追溯历史旧 .sent.json）。局内概要也保存在同目录 current-run.json 和 last-run.json。局内记录不自动联网；仅当本地 tracked-reports.json 存在未闭环的新提交报告时，主菜单启动阶段才会向 https://reports.adnermo.online/api/reports/status 发起一次只读状态查询（仅凭 128 位随机 client_report_id 令牌返回 fixed/replied/open/closed 与版本号/可选 player_reply，绝不返回 developer_note 或载荷），以原生弹窗向提交者致谢并本地标已读。
 
 ## 隐私与防滥用
 

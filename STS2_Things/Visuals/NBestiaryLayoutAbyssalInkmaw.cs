@@ -68,6 +68,7 @@ public sealed partial class NBestiaryLayoutAbyssalInkmaw : NBestiaryLayout
     private int _activeRigKind;
     private Node2D? _primaryNode;
     private MegaSprite? _primarySprite;
+    private NThingsChristmasHat? _christmasHat;
     private bool _primaryReady;
 
     private Node2D? _beamNode;
@@ -242,6 +243,29 @@ public sealed partial class NBestiaryLayoutAbyssalInkmaw : NBestiaryLayout
         };
 
         (_primaryNode, _primarySprite) = CreateSpineChild(_stageAnchor, skelPath, nodeName, visible: true);
+        if (_primarySprite != null && _primaryNode != null && ThingsChristmasHatCatalog.IsSeasonActive())
+        {
+            ThingsChristmasHatSpec rawSpec = kind switch
+            {
+                RigCrushingTentacle => ThingsChristmasHatCatalog.AbyssalMajorTentacleSpec(isLeft: true),
+                RigInkTentacle => ThingsChristmasHatCatalog.AbyssalMajorTentacleSpec(isLeft: false),
+                RigSmallTentacle => ThingsChristmasHatCatalog.AbyssalSmallTentacleSpec(isLeft: true),
+                _ => ThingsChristmasHatCatalog.AbyssalInkmawHeadSpec,
+            };
+            float rigScale = kind switch
+            {
+                RigCrushingTentacle or RigInkTentacle => MajorTentacleScale,
+                RigSmallTentacle => SmallTentacleScale,
+                _ => BodyScale,
+            };
+            ThingsChristmasHatSpec scaledSpec = rawSpec with
+            {
+                VisualOffsetX = rawSpec.VisualOffsetX * rigScale,
+                VisualOffsetY = rawSpec.VisualOffsetY * rigScale,
+                HatWidthPx = rawSpec.HatWidthPx * rigScale,
+            };
+            _christmasHat = NThingsChristmasHat.CreateForSpine(_stageAnchor, _primaryNode, _primarySprite, scaledSpec);
+        }
         if (_primarySprite != null)
         {
             MegaSprite captured = _primarySprite;
@@ -297,6 +321,13 @@ public sealed partial class NBestiaryLayoutAbyssalInkmaw : NBestiaryLayout
         }
         _beamNode = null;
         _beamSprite = null;
+
+        if (_christmasHat != null && GodotObject.IsInstanceValid(_christmasHat))
+        {
+            _christmasHat.GetParent()?.RemoveChild(_christmasHat);
+            _christmasHat.QueueFreeSafely();
+        }
+        _christmasHat = null;
 
         if (_primaryNode != null && GodotObject.IsInstanceValid(_primaryNode))
         {

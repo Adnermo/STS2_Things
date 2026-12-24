@@ -6,14 +6,12 @@ using Godot;
 using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
-using MegaCrit.Sts2.Core.Entities.Gold;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Extensions;
 using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
-using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
@@ -29,15 +27,11 @@ namespace STS2_Things.Events;
 /// Act 3 Journey event: 「失物招领行李架 / Lost &amp; Found Luggage Rack」.
 /// - SWAP_SUITCASE: Trade 1 owned tradable Common/Uncommon relic for a choice between 2 pre-rolled offers
 ///   (1 Shop relic + 1 Rare relic, falling back to Uncommon) via SELECT_RELIC -> CHOOSE_OFFER.
-/// - OPEN_PARCEL: Randomly Downgrade 1 Upgraded card (or pay 40 Gold if none) to pick 1 of 3 Upgraded
-///   Uncommon/Rare cards from other characters' pools.
-/// - CHECK_COAT: Procure 1 random out-of-combat potion + gain 30 Gold (or 65 Gold if potion cannot be procured).
+/// - OPEN_PARCEL: Pick 1 of 3 Upgraded Uncommon/Rare cards from other characters' pools, then choose
+///   1 Upgraded card in your Deck to Downgrade.
 /// </summary>
 public sealed class ThingsLuggageRack : ThingsEventModel
 {
-    public const int ParcelGold = 40;
-    public const int PocketGold = 30;
-    public const int FullGold = 65;
     public const int CrossClassChoiceCount = 3;
     public const int PageSize = 3;
 
@@ -69,20 +63,23 @@ public sealed class ThingsLuggageRack : ThingsEventModel
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new GoldVar("ParcelGold", ParcelGold),
-        new GoldVar("PocketGold", PocketGold),
-        new GoldVar("FullGold", FullGold),
         new IntVar("ChoiceCount", CrossClassChoiceCount),
         new StringVar("SelectedRelic"),
         new StringVar("ShopOffer"),
         new StringVar("RareOffer"),
     ];
 
+    private static bool HasEligibleTradableRelic(Player player) =>
+        player.Relics.Any(static r => r.IsTradable && r.Rarity is RelicRarity.Common or RelicRarity.Uncommon);
+
     public override bool IsAllowed(IRunState runState) =>
-        runState.Players.Any(static p => !p.Creature.IsDead);
+        runState.Players.Any(static p =>
+            !p.Creature.IsDead
+            && (HasEligibleTradableRelic(p)
+                || (p.Deck.Cards.Any(static c => c.IsUpgraded) && GetCrossClassCandidates(p).Count > 0)));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "SWAP_SUITCASE", "OPEN_PARCEL", "CHECK_COAT");
+        DepthsEventDefaults.DescribeOptions(this, "SWAP_SUITCASE", "OPEN_PARCEL");
 
     public override void OnRoomEnter()
     {
@@ -173,15 +170,6 @@ public sealed class ThingsLuggageRack : ThingsEventModel
         ((StringVar)DynamicVars["RareOffer"]).StringValue = _rareOffer?.Title.GetFormattedText() ?? string.Empty;
     }
 
-    private bool CanReceiveRandomPotion(Player player)
-    {
-        if (!player.HasOpenPotionSlots)
-            return false;
-
-        PotionModel? sample = GetPlayerPotionOptions().FirstOrDefault();
-        return sample != null && Hook.ShouldProcurePotion(player.RunState, null, sample.ToMutable(), player);
-    }
-
     private static List<CardModel> GetCrossClassCandidates(Player player) =>
         ModelDb.AllCharacters
             .Where(ch => ch.Id != player.Character.Id)
@@ -213,28 +201,25 @@ public sealed class ThingsLuggageRack : ThingsEventModel
 
         bool hasCrossClass = GetCrossClassCandidates(EventOwner).Count > 0;
         bool hasUpgraded = EventOwner.Deck.Cards.Any(static c => c.IsUpgraded);
-        bool canPayGold = EventOwner.Gold >= ParcelGold;
-        EventOption parcelOption = hasCrossClass && hasUpgraded
+        bool canParcel = hasCrossClass && hasUpgraded;
+        EventOption parcelOption = canParcel
             ? new EventOption(
                 this,
-                () => OpenParcelAsync(useDowngradeCost: true),
+                OpenParcelAsync,
                 InitialOptionKey("OPEN_PARCEL"))
-            : hasCrossClass && canPayGold
-                ? new EventOption(
-                    this,
-                    () => OpenParcelAsync(useDowngradeCost: false),
-                    InitialOptionKey("OPEN_PARCEL_GOLD"))
-                : new EventOption(
-                    this,
-                    null,
-                    InitialOptionKey("OPEN_PARCEL_LOCKED"));
+            : new EventOption(
+                this,
+                null,
+                InitialOptionKey("OPEN_PARCEL_LOCKED"));
 
-        bool canPotion = CanReceiveRandomPotion(EventOwner);
-        EventOption coatOption = canPotion
-            ? new EventOption(this, CheckCoatWithPotionAsync, InitialOptionKey("CHECK_COAT"))
-            : new EventOption(this, CheckCoatGoldOnlyAsync, InitialOptionKey("CHECK_COAT_GOLD"));
+        List<EventOption> options = [swapOption, parcelOption];
+        // Zero-softlock fallback when both options are locked (e.g. a co-op peer or exhausted relic grab bags).
+        if (!canSwap && !canParcel)
+        {
+            options.Add(new EventOption(this, LeaveAsync, InitialOptionKey("LEAVE")));
+        }
 
-        return [swapOption, parcelOption, coatOption];
+        return options;
     }
 
     private bool BeginSettlement()
@@ -401,19 +386,13 @@ public sealed class ThingsLuggageRack : ThingsEventModel
         return Task.CompletedTask;
     }
 
-    private async Task OpenParcelAsync(bool useDowngradeCost)
+    private async Task OpenParcelAsync()
     {
         if (!BeginSettlement())
             return;
 
         Player player = EventOwner;
-        if (useDowngradeCost && !player.Deck.Cards.Any(static c => c.IsUpgraded))
-        {
-            CancelToInitial();
-            return;
-        }
-
-        if (!useDowngradeCost && player.Gold < ParcelGold)
+        if (!player.Deck.Cards.Any(static c => c.IsUpgraded))
         {
             CancelToInitial();
             return;
@@ -443,7 +422,7 @@ public sealed class ThingsLuggageRack : ThingsEventModel
             return;
         }
 
-        var prefs = new CardSelectorPrefs(L10NLookup($"{Id.Entry}.parcelPrompt"), 1)
+        var parcelPrefs = new CardSelectorPrefs(L10NLookup($"{Id.Entry}.parcelPrompt"), 1)
         {
             Cancelable = true,
             RequireManualConfirmation = true,
@@ -452,7 +431,7 @@ public sealed class ThingsLuggageRack : ThingsEventModel
             new BlockingPlayerChoiceContext(),
             _parcelOfferedCards,
             player,
-            prefs)).FirstOrDefault();
+            parcelPrefs)).FirstOrDefault();
 
         if (chosen == null || player.Creature.IsDead)
         {
@@ -460,67 +439,46 @@ public sealed class ThingsLuggageRack : ThingsEventModel
             return;
         }
 
-        if (useDowngradeCost)
+        if (!player.Deck.Cards.Any(static c => c.IsUpgraded))
         {
-            List<CardModel> upgraded = player.Deck.Cards.Where(static c => c.IsUpgraded).ToList();
-            if (upgraded.Count == 0)
-            {
-                CancelToInitial();
-                return;
-            }
-
-            CardModel? downgraded = Rng.NextItem(upgraded);
-            if (downgraded != null)
-            {
-                CardCmd.Downgrade(downgraded);
-                CardCmd.Preview(downgraded, 1.2f, CardPreviewStyle.EventLayout);
-            }
+            CancelToInitial();
+            return;
         }
-        else
+
+        var downgradePrefs = new CardSelectorPrefs(L10NLookup($"{Id.Entry}.downgradePrompt"), 1, 1)
         {
-            if (player.Gold < ParcelGold)
-            {
-                CancelToInitial();
-                return;
-            }
+            Cancelable = true,
+            RequireManualConfirmation = true,
+        };
+        CardModel? downgraded = (await CardSelectCmd.FromDeckGeneric(
+            player,
+            downgradePrefs,
+            static c => c.IsUpgraded)).FirstOrDefault();
 
-            await PlayerCmd.LoseGold(ParcelGold, player, GoldLossType.Spent);
+        if (downgraded == null
+            || player.Creature.IsDead
+            || !player.Deck.Cards.Contains(downgraded)
+            || !downgraded.IsUpgraded)
+        {
+            CancelToInitial();
+            return;
         }
+
+        CardCmd.Downgrade(downgraded);
+        CardCmd.Preview(downgraded, 1.2f, CardPreviewStyle.EventLayout);
 
         CardPileAddResult added = await CardPileCmd.Add(chosen, PileType.Deck);
         CardCmd.PreviewCardPileAdd(added, 1.3f, CardPreviewStyle.EventLayout);
         Finish("OPEN_PARCEL.description");
     }
 
-    private async Task CheckCoatWithPotionAsync()
+    private Task LeaveAsync()
     {
-        if (!BeginSettlement())
-            return;
-
-        Player player = EventOwner;
-        PotionModel? potion = CanReceiveRandomPotion(player)
-            ? ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(player, Rng)
-            : null;
-        if (potion != null)
-        {
-            await PotionCmd.TryToProcure(potion.ToMutable(), player);
-            await PlayerCmd.GainGold(PocketGold, player);
-        }
-        else
-        {
-            await PlayerCmd.GainGold(FullGold, player);
-        }
-
-        Finish("CHECK_COAT.description");
-    }
-
-    private async Task CheckCoatGoldOnlyAsync()
-    {
-        if (!BeginSettlement())
-            return;
-
-        await PlayerCmd.GainGold(FullGold, EventOwner);
-        Finish("CHECK_COAT.description");
+        if (IsFinished || _settling)
+            return Task.CompletedTask;
+        _settling = true;
+        Finish("ABORTED.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

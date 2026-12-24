@@ -344,5 +344,20 @@
   "THINGS_CFG_GLOBAL_STAT_TITLE": "全部遭遇总缩放",
   "THINGS_CFG_GLOBAL_STAT_HINT": "拖动滑块或点击预设，一键统一调整全部 10 位 Boss 与 45 组遭遇的血量、攻击和格挡倍率（之后仍可单独微调）",
   "THINGS_CFG_GLOBAL_STAT_RESET": "恢复 100%",
-  "THINGS_CFG_GLOBAL_STAT_CUSTOM": "自定义 ({0}%–{1}%)"
+  "THINGS_CFG_GLOBAL_STAT_CUSTOM": "自定义 ({0}%–{1}%)",
+  "THINGS_BUG_FIX_NOTICE.title": "Bug 修复致谢",
+  "THINGS_BUG_FIX_NOTICE.body": "{Body}",
+  "THINGS_BUG_FIX_NOTICE.intro": "感谢你之前的 F2 反馈！以下问题已有进展：",
+  "THINGS_BUG_FIX_NOTICE.fixed_current": "您提交的 Bug 已在此版本（[gold]v{Version}[/gold]）修复，感谢您的支持！",
+  "THINGS_BUG_FIX_NOTICE.fixed_current_no_version": "您提交的 Bug 已在此版本修复，感谢您的支持！",
+  "THINGS_BUG_FIX_NOTICE.fixed_newer": "您提交的 Bug 已在 [gold]v{Version}[/gold] 修复，更新模组后即可生效，感谢您的支持！",
+  "THINGS_BUG_FIX_NOTICE.replied": "关于你之前提交的反馈，作者回复了你：",
+  "THINGS_BUG_FIX_NOTICE.multi_fixed_current": "[gold]v{Version} 已修复[/gold]",
+  "THINGS_BUG_FIX_NOTICE.multi_fixed_current_no_version": "[gold]此版本已修复[/gold]",
+  "THINGS_BUG_FIX_NOTICE.multi_fixed_newer": "[gold]v{Version} 已修复[/gold]（更新生效）",
+  "THINGS_BUG_FIX_NOTICE.multi_replied": "[gold]作者回复[/gold]",
+  "THINGS_BUG_FIX_NOTICE.excerpt": "[color=#B8C0CC]原反馈：「{Excerpt}」[/color]",
+  "THINGS_BUG_FIX_NOTICE.author_reply": "[gold]作者回复：[/gold]{Reply}",
+  "THINGS_BUG_FIX_NOTICE.more_count": "……以及另外 [gold]{Count}[/gold] 条已有进展的反馈，再次感谢您的支持！",
+  "THINGS_BUG_FIX_NOTICE.confirm": "我知道了"
 }

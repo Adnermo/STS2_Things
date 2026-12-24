@@ -54,7 +54,7 @@ public partial class NJourneyRailIceCellarRoomVisual : Node2D
         new(1404.2f, 298.7f),
     ];
     private static readonly Vector2 TrunkLantern = new(1628.3f, 520.5f);
-    private static readonly Vector2 FloorPitCenter = new(1243.8f, 779.5f);
+    private static readonly Vector2 FloorPitCenter = new(923.8f, 789.9f);
 
     // 5 frosted arched window centers & horizontal span (in 1920x1080 screen coords) for dynamic moving
     // moonlit floor shafts & subtle warm sconce reflections kissing the frosted glass!
@@ -75,14 +75,14 @@ public partial class NJourneyRailIceCellarRoomVisual : Node2D
         new(1468f, 184f),
     ];
 
-    // Exact corner highlights of the glowing glacier ice blocks inside the open square floor ice-cellar pit
+    // Exact corner highlights of the glowing glacier ice blocks inside the relocated open floor ice-cellar pit
     private static readonly Vector2[] FloorPitSparkles =
     [
-        new(1134f, 760f),
-        new(1188f, 798f),
-        new(1244f, 748f),
-        new(1296f, 792f),
-        new(1352f, 766f),
+        new(828f, 776f),
+        new(876f, 808f),
+        new(924f, 762f),
+        new(974f, 802f),
+        new(1022f, 780f),
     ];
 
     private const int PitMistCount = 14;

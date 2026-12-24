@@ -64,6 +64,8 @@ public sealed class ThingsCombatPropMonster : ThingsMonsterModel
 
     public override DamageSfxType TakeDamageSfxType => _propSpec?.DamageSfxType ?? DamageSfxType.Stone;
 
+    public override bool HasDeathSfx => false;
+
     public override LocString Title => _propSpec != null
         ? new LocString("monsters", _propSpec.LocKey + ".name")
         : new LocString("monsters", "THINGS_COMBAT_PROP.name");

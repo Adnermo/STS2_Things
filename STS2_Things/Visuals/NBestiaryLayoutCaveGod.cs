@@ -76,6 +76,7 @@ public sealed partial class NBestiaryLayoutCaveGod : NBestiaryLayout
     private Control? _stageClip;
     private Node2D? _spineNode;
     private MegaSprite? _spineSprite;
+    private NThingsChristmasHat? _christmasHat;
     private NCreature? _creature;
     private MonsterModel? _activeModel;
 
@@ -256,6 +257,40 @@ public sealed partial class NBestiaryLayoutCaveGod : NBestiaryLayout
         _spineSprite = new MegaSprite(_spineNode);
         _spineSprite.SetSkeletonDataRes(new MegaSkeletonDataResource(skelData));
         this.RunWhenSpineReady(_spineSprite, OnSpineReady);
+
+        if (ThingsChristmasHatCatalog.IsSeasonActive())
+        {
+            _christmasHat = NThingsChristmasHat.CreateDynamic(
+                _stageClip,
+                ComputeBestiaryChristmasHatPose,
+                ThingsChristmasHatVariant.ClassicLeft,
+                nodeName: "CaveGodBestiaryChristmasHat",
+                insertAfterSibling: _spineNode);
+        }
+    }
+
+    private ThingsChristmasHatDynamicPose? ComputeBestiaryChristmasHatPose()
+    {
+        if (!_spineReady || _activeModel is not ThingsCaveGodBody ||
+            _spineNode == null || !GodotObject.IsInstanceValid(_spineNode) || !_spineNode.Visible ||
+            _spineSprite == null || !GodotObject.IsInstanceValid(_spineSprite.BoundObject))
+        {
+            return null;
+        }
+
+        Transform2D? headXf = _spineSprite.GetGlobalBoneTransform("head");
+        if (!headXf.HasValue)
+            return null;
+
+        float gScale = MathF.Max(0.1f, _spineNode.GlobalScale.Length() * 0.70710678f);
+        ThingsChristmasHatSpec spec = ThingsChristmasHatCatalog.CaveGodHeadSpec;
+        Vector2 pos = headXf.Value.Origin + new Vector2(spec.VisualOffsetX * gScale, spec.VisualOffsetY * gScale);
+        return new ThingsChristmasHatDynamicPose(
+            GlobalPosition: pos,
+            GlobalRotationRad: Mathf.DegToRad(spec.BaseTiltDeg),
+            HatWidthPx: spec.HatWidthPx * gScale,
+            Visible: true,
+            Modulate: _spineNode.Modulate);
     }
 
     private void OnSpineReady(MegaAnimationState state)

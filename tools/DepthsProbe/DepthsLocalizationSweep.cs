@@ -84,7 +84,7 @@ public partial class DepthsProbeNode
                 reuseUpgraded.UpdateDynamicVarPreview(CardPreviewMode.Upgrade, null, reuse.DynamicVars);
                 string reusePreview = reuseUpgraded.GetDescriptionForUpgradePreview();
                 Assert(reuseUpgraded.EnergyCost.Canonical == 1
-                    && (reusePreview.Contains("[green]燃料+[/green]") || reusePreview.Contains("[green]Fuel+[/green]"))
+                    && (reusePreview.Contains("[gold]燃料[green]+[/green][/gold]") || reusePreview.Contains("[gold]Fuel[green]+[/green][/gold]"))
                     && reuseUpgraded.HoverTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Fuel && t.Card.IsUpgraded),
                     $"Reuse+ must stay 1-cost, highlight Fuel+ in upgrade preview, and expose Fuel+ hover tip ({lang}): {reusePreview}");
 
@@ -118,7 +118,7 @@ public partial class DepthsProbeNode
                 geneReprogUpgraded.UpdateDynamicVarPreview(CardPreviewMode.Upgrade, null, geneReprog.DynamicVars);
                 string geneReprogPreview = geneReprogUpgraded.GetDescriptionForUpgradePreview();
                 Assert(geneReprogUpgraded.EnergyCost.GetWithModifiers(CostModifiers.None) == 2
-                    && (geneReprogPreview.Contains("[green]已升级的") || geneReprogPreview.Contains("[green]Upgraded [/green]")),
+                    && (geneReprogPreview.Contains("[green][gold]升级过[/gold]的[/green]") || geneReprogPreview.Contains("[green] [gold]Upgraded[/gold][/green]")),
                     $"Gene Reprogramming+ must stay 2-cost and highlight upgraded branch in preview ({lang}): {geneReprogPreview}");
 
                 var computeRealloc = ModelDb.Card<ThingsComputeReallocation>();

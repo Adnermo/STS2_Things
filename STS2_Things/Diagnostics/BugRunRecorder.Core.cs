@@ -24,7 +24,9 @@ internal static class BugRunRecorder
 
     private static readonly FieldInfo? RunManagerStartTimeField = AccessTools.Field(typeof(RunManager), "_startTime");
     private static readonly System.Net.Http.HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(18) };
+    private static readonly System.Net.Http.HttpClient StatusClient = new() { Timeout = TimeSpan.FromSeconds(6) };
     private static readonly Uri Endpoint = new("https://reports.adnermo.online/api/reports");
+    private static readonly Uri DefaultStatusEndpoint = new("https://reports.adnermo.online/api/reports/status");
     private static readonly BugSubmissionGuard SubmissionGuard = new();
     private static readonly object ChecksumGate = new();
     private static readonly List<TrackedLocalChecksum> RecentChecksums = [];
@@ -47,7 +49,8 @@ internal static class BugRunRecorder
     [ThreadStatic] private static bool _drainingRuntimeErrors;
 
     internal static ReportSubmission? LastSubmission { get; private set; }
-    private static string DataDir => Path.Combine(OS.GetUserDataDir(), "mod_data", "STS2_Things", "bug_reports");
+    internal static string DataDir => Path.Combine(OS.GetUserDataDir(), "mod_data", "STS2_Things", "bug_reports");
+    internal static System.Net.Http.HttpClient StatusHttpClient => StatusClient;
     private static BugReportStore Store => _store ??= new(DataDir);
     private static BugReportOutbox Outbox => _outbox ??= new(DataDir, Client, ReportEndpoint(), msg => Log.Warn(msg));
 
@@ -64,10 +67,58 @@ internal static class BugRunRecorder
         return Endpoint;
     }
 
+    internal static Uri StatusEndpoint() => ResolveStatusEndpoint(
+        OS.GetUserDataDir(),
+        System.Environment.GetEnvironmentVariable("STS2_THINGS_REPORT_STATUS_TEST_URL"),
+        System.Environment.GetEnvironmentVariable("STS2_THINGS_REPORT_TEST_URL"));
+
+    internal static Uri ResolveStatusEndpoint(string userDataDir, string? statusTestUrl, string? reportTestUrl)
+    {
+        if (userDataDir.Contains("ReportTest", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Uri.TryCreate(statusTestUrl, UriKind.Absolute, out var statusUri)
+                && statusUri.Scheme == "http"
+                && statusUri.Host == "127.0.0.1")
+            {
+                return statusUri;
+            }
+            if (Uri.TryCreate(reportTestUrl, UriKind.Absolute, out var reportUri)
+                && reportUri.Scheme == "http"
+                && reportUri.Host == "127.0.0.1")
+            {
+                string trimmedPath = reportUri.AbsolutePath.TrimEnd('/');
+                if (trimmedPath.EndsWith("/status", StringComparison.OrdinalIgnoreCase))
+                    return reportUri;
+                var builder = new UriBuilder(reportUri)
+                {
+                    Path = trimmedPath + "/status",
+                    Query = string.Empty,
+                    Fragment = string.Empty,
+                };
+                return builder.Uri;
+            }
+        }
+        return DefaultStatusEndpoint;
+    }
+
+    internal static Task<IReadOnlyList<BugFixNotificationItem>> CheckBugFixNotificationsAsync(
+        string? dataDirOverride = null,
+        Uri? endpointOverride = null,
+        System.Net.Http.HttpClient? clientOverride = null,
+        string? currentModVersionOverride = null,
+        CancellationToken cancellationToken = default) =>
+        BugReportFeedbackInbox.CheckForNotificationsAsync(
+            dataDirOverride ?? DataDir,
+            clientOverride ?? StatusClient,
+            endpointOverride ?? StatusEndpoint(),
+            currentModVersionOverride ?? STS2_ThingsInit.ModVersion,
+            cancellationToken);
+
     internal static void Initialize()
     {
         if (_ready) return;
 
+        BugReportFeedbackInbox.RegisterOutboxHook();
         BugRuntimeFaults.HarmonyOwnerResolver = BugHarmonyInspector.ResolveOwnersForFrames;
         BugRuntimeFaults.BeginHarmonyResolutionBatch = BugHarmonyInspector.BeginOwnerResolutionBatch;
         BugFileFingerprints.PrimeDeferred(BugHarmonyInspector.CollectAllFingerprintPaths);

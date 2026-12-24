@@ -213,6 +213,7 @@ func _initialize() -> void:
 	_verify_wav_loop("res://music/depths/depths_a2_explore.wav", 1000000)
 	_verify_wav_loop("res://music/journey/journey_rest_site_theme.wav", 9000000)
 	_verify_wav_loop("res://sfx/journey/ice_cellar_ambience.wav", 400000)
+	_verify_wav_loop("res://sfx/journey/corridor_shop_ambience.wav", 400000)
 	for region in ["overgrowth", "underdocks", "hive", "things_depths", "glory", "things_journey"]:
 		for state in ["locked", "unlocked"]:
 			_verify_texture(
@@ -319,6 +320,12 @@ func _initialize() -> void:
 		"res://sfx/journey/ice_cellar_rug_close-02.wav",
 		"res://sfx/journey/ice_cellar_ice_break-01.wav",
 		"res://sfx/journey/ice_cellar_ice_break-02.wav",
+		"res://sfx/journey/corridor_shop_rug_open-01.wav",
+		"res://sfx/journey/corridor_shop_rug_open-02.wav",
+		"res://sfx/journey/corridor_shop_rug_close-01.wav",
+		"res://sfx/journey/corridor_shop_rug_close-02.wav",
+		"res://sfx/journey/corridor_shop_purchase-01.wav",
+		"res://sfx/journey/corridor_shop_purchase-02.wav",
 		"res://sfx/monsters/train_turret_aim-01.wav",
 		"res://sfx/monsters/train_turret_aim-02.wav",
 		"res://sfx/origin_fogmog/origin_fogmog_attack-01.wav",
@@ -381,6 +388,19 @@ func _initialize() -> void:
 	var corridor_chest_shader := ResourceLoader.load("res://shaders/vfx/journey_corridor_chest.gdshader")
 	if not (corridor_chest_shader is Shader):
 		_fail("Missing or invalid res://shaders/vfx/journey_corridor_chest.gdshader")
+	# Christmas Hats (seasonal non-Factory monster hats)
+	_verify_texture("res://images/vfx/christmas_hat/santa_hat_left_base.png", Vector2i(262, 197))
+	_verify_texture("res://images/vfx/christmas_hat/santa_hat_left_tail.png", Vector2i(132, 113))
+	_verify_texture("res://images/vfx/christmas_hat/santa_hat_right_base.png", Vector2i(239, 224))
+	_verify_texture("res://images/vfx/christmas_hat/santa_hat_right_tail.png", Vector2i(122, 122))
+	_verify_texture("res://images/vfx/christmas_hat/santa_hat_perky_base.png", Vector2i(206, 267))
+	_verify_texture("res://images/vfx/christmas_hat/santa_hat_perky_tail.png", Vector2i(133, 115))
+	# Stamp Book rework relic & rest-site icon
+	_verify_texture("res://images/relics/things_shop_stamp.png", Vector2i(256, 256))
+	_verify_texture("res://images/relics/things_shop_stamp_packed.png", Vector2i(85, 85))
+	_verify_texture("res://images/atlases/relic_atlas.sprites/things_shop_stamp.tres", Vector2i(85, 85))
+	_verify_texture("res://images/atlases/relic_outline_atlas.sprites/things_shop_stamp.tres", Vector2i(85, 85))
+	_verify_texture("res://images/ui/rest_site/option_things_stamp_book.png", Vector2i(256, 169))
 	_verify_texture("res://images/rooms/journey_rail_ice_cellar/ice_cellar_carriage_bg.png", Vector2i(2560, 1200))
 	_verify_texture("res://images/rooms/journey_rail_ice_cellar/window_vista_far.png", Vector2i(3840, 480))
 	_verify_texture("res://images/rooms/journey_rail_ice_cellar/window_vista_near.png", Vector2i(3072, 480))
@@ -401,6 +421,18 @@ func _initialize() -> void:
 	var ice_rug_shader := ResourceLoader.load("res://shaders/vfx/journey_rail_ice_cellar_rug.gdshader")
 	if not (ice_rug_shader is Shader):
 		_fail("Missing or invalid res://shaders/vfx/journey_rail_ice_cellar_rug.gdshader")
+	_verify_texture("res://images/rooms/journey_corridor_skybridge/corridor_shop_room_bg.png", Vector2i(2560, 1200))
+	_verify_texture("res://images/rooms/journey_corridor_skybridge/corridor_shop_sky_mask.png", Vector2i(2560, 1200))
+	_verify_texture("res://images/rooms/journey_corridor_skybridge/corridor_shop_rug.png", Vector2i(1920, 1075))
+	var corridor_shop_bg_shader := ResourceLoader.load("res://shaders/vfx/journey_corridor_shop_bg.gdshader")
+	if not (corridor_shop_bg_shader is Shader):
+		_fail("Missing or invalid res://shaders/vfx/journey_corridor_shop_bg.gdshader")
+	var corridor_shop_sky_shader := ResourceLoader.load("res://shaders/vfx/journey_corridor_shop_sky.gdshader")
+	if not (corridor_shop_sky_shader is Shader):
+		_fail("Missing or invalid res://shaders/vfx/journey_corridor_shop_sky.gdshader")
+	var corridor_shop_rug_shader := ResourceLoader.load("res://shaders/vfx/journey_corridor_shop_rug.gdshader")
+	if not (corridor_shop_rug_shader is Shader):
+		_fail("Missing or invalid res://shaders/vfx/journey_corridor_shop_rug.gdshader")
 	_verify_texture(
 		"res://images/rooms/journey_train/journey_train_parallel_turret_base.png",
 		Vector2i(512, 288),

@@ -570,6 +570,7 @@ public partial class DepthsProbeNode : Node
             "things_clockwork_finch",
             "things_clockwork_finch_overclocked",
             "things_gilded_pass",
+            "things_shop_stamp",
             "things_overrun_ticket",
             "things_star_rail_timetable",
         })
@@ -594,6 +595,7 @@ public partial class DepthsProbeNode : Node
             ModelDb.Relic<ThingsClockworkFinch>(),
             ModelDb.Relic<ThingsClockworkFinchOverclocked>(),
             ModelDb.Relic<ThingsGildedPass>(),
+            ModelDb.Relic<ThingsShopStamp>(),
             ModelDb.Relic<ThingsOverrunTicket>(),
             ModelDb.Relic<ThingsStarRailTimetable>(),
         ];
@@ -644,6 +646,7 @@ public partial class DepthsProbeNode : Node
             "res://images/ui/rest_site/option_things_forge_star.png",
             "res://images/ui/rest_site/option_things_wind_finch.png",
             "res://images/ui/rest_site/option_things_overclock_finch.png",
+            "res://images/ui/rest_site/option_things_stamp_book.png",
         })
         {
             Assert(ResourceLoader.Exists(restIconPath), $"RestSite option icon exists in PCK: {restIconPath}");
@@ -818,6 +821,7 @@ public partial class DepthsProbeNode : Node
                 ModelDb.Relic<ThingsClockworkFinch>().ToMutable(),
                 ModelDb.Relic<ThingsClockworkFinchOverclocked>().ToMutable(),
                 ModelDb.Relic<ThingsGildedPass>().ToMutable(),
+                ModelDb.Relic<ThingsShopStamp>().ToMutable(),
             ];
             foreach (RelicModel r in relics)
             {
@@ -998,14 +1002,13 @@ public partial class DepthsProbeNode : Node
 
             // Luggage Rack prompts & secondary pages
             AssertEventLoc(lugEv, "parcelPrompt");
+            AssertEventLoc(lugEv, "downgradePrompt");
             AssertEventLoc(lugEv, "pages.INITIAL.options.SWAP_SUITCASE_LOCKED.title");
             AssertEventLoc(lugEv, "pages.INITIAL.options.SWAP_SUITCASE_LOCKED.description");
-            AssertEventLoc(lugEv, "pages.INITIAL.options.OPEN_PARCEL_GOLD.title");
-            AssertEventLoc(lugEv, "pages.INITIAL.options.OPEN_PARCEL_GOLD.description");
             AssertEventLoc(lugEv, "pages.INITIAL.options.OPEN_PARCEL_LOCKED.title");
             AssertEventLoc(lugEv, "pages.INITIAL.options.OPEN_PARCEL_LOCKED.description");
-            AssertEventLoc(lugEv, "pages.INITIAL.options.CHECK_COAT_GOLD.title");
-            AssertEventLoc(lugEv, "pages.INITIAL.options.CHECK_COAT_GOLD.description");
+            AssertEventLoc(lugEv, "pages.INITIAL.options.LEAVE.title");
+            AssertEventLoc(lugEv, "pages.INITIAL.options.LEAVE.description");
             AssertEventLoc(lugEv, "pages.SELECT_RELIC.description");
             AssertEventLoc(lugEv, "pages.SELECT_RELIC.options.PICK.title", l => l.Add("Relic", sampleCommon.Title.GetFormattedText()));
             AssertEventLoc(lugEv, "pages.SELECT_RELIC.options.PICK.description", l => l.Add("Relic", sampleCommon.Title.GetFormattedText()));
@@ -1022,19 +1025,13 @@ public partial class DepthsProbeNode : Node
             AssertEventLoc(lugEv, "pages.CHOOSE_OFFER.options.BACK.description");
             AssertEventLoc(lugEv, "pages.SWAP_SUITCASE.description");
             AssertEventLoc(lugEv, "pages.OPEN_PARCEL.description");
-            AssertEventLoc(lugEv, "pages.CHECK_COAT.description");
             AssertEventLoc(lugEv, "pages.ABORTED.description");
 
-            // After-Hours Galley prompt & pages
-            AssertEventLoc(galleyEv, "espressoPrompt");
+            // After-Hours Galley pages
             AssertEventLoc(galleyEv, "pages.INITIAL.options.PACK_CLOCHE_LOCKED.title");
             AssertEventLoc(galleyEv, "pages.INITIAL.options.PACK_CLOCHE_LOCKED.description");
-            AssertEventLoc(galleyEv, "pages.INITIAL.options.SIP_ESPRESSO_HEAL.title");
-            AssertEventLoc(galleyEv, "pages.INITIAL.options.SIP_ESPRESSO_HEAL.description");
             AssertEventLoc(galleyEv, "pages.PACK_CLOCHE.description");
             AssertEventLoc(galleyEv, "pages.STEAL_STEW.description");
-            AssertEventLoc(galleyEv, "pages.SIP_ESPRESSO.description");
-            AssertEventLoc(galleyEv, "pages.SIP_ESPRESSO_HEAL.description");
             AssertEventLoc(galleyEv, "pages.ABORTED.description");
 
             // Coal Tender multi-stage pages & loss line
@@ -1075,11 +1072,23 @@ public partial class DepthsProbeNode : Node
             AssertEventLoc(freightEv, "pages.OPENED.description");
             AssertEventLoc(freightEv, "pages.OPENED.options.TAKE_RELIC.title");
             AssertEventLoc(freightEv, "pages.OPENED.options.TAKE_RELIC.description");
-            AssertEventLoc(freightEv, "pages.OPENED.options.TAKE_MANIFEST.title");
-            AssertEventLoc(freightEv, "pages.OPENED.options.TAKE_MANIFEST.description");
+            AssertEventLoc(freightEv, "pages.OPENED.options.LEAVE_CURSED.title");
+            AssertEventLoc(freightEv, "pages.OPENED.options.LEAVE_CURSED.description");
             AssertEventLoc(freightEv, "pages.TAKE_RELIC.description");
-            AssertEventLoc(freightEv, "pages.TAKE_MANIFEST.description");
+            AssertEventLoc(freightEv, "pages.LEAVE_CURSED.description");
             AssertEventLoc(freightEv, "pages.ABORTED.description");
+
+            // New locked & fallback keys across updated Journey events
+            AssertEventLoc(instances[1], "pages.INITIAL.options.TAKE_POTION.title");
+            AssertEventLoc(instances[1], "pages.INITIAL.options.TAKE_POTION.description");
+            AssertEventLoc(instances[1], "pages.TAKE_POTION.description");
+            AssertEventLoc(instances[8], "pages.INITIAL.options.WALK_THRESHOLD_LOCKED.title");
+            AssertEventLoc(instances[8], "pages.INITIAL.options.WALK_THRESHOLD_LOCKED.description");
+            AssertEventLoc(instances[9], "pages.INITIAL.options.SCOOP_NEW_MOON_LOCKED.title");
+            AssertEventLoc(instances[9], "pages.INITIAL.options.SCOOP_NEW_MOON_LOCKED.description");
+            var scaleEv = BeginEventForPlayer<ThingsWeightlessScale>(np, newLocRun);
+            AssertEventLoc(scaleEv, "pages.INITIAL.options.LIGHT_PAN_LOCKED.title");
+            AssertEventLoc(scaleEv, "pages.INITIAL.options.LIGHT_PAN_LOCKED.description");
 
             // Backward Clock locked & finish pages
             AssertEventLoc(clockEv, "pages.INITIAL.options.REWIND_CLOCK_LOCKED.title");
@@ -1105,23 +1114,23 @@ public partial class DepthsProbeNode : Node
                 AssertTextClean(qc.GetDescriptionForPile(PileType.Deck), $"{qc.Id.Entry} deck desc ({lang})");
             }
             var stampCardProg = (ThingsStampBookQuest)questCardsLoc[^1];
-            stampCardProg.HasRailStamp = true;
-            stampCardProg.HasCorridorStamp = true;
-            AssertTextClean(stampCardProg.GetDescriptionForPile(PileType.Deck), $"ThingsStampBookQuest 2/3 desc ({lang})");
+            stampCardProg.HasRestStamp = true;
+            AssertTextClean(stampCardProg.GetDescriptionForPile(PileType.Deck), $"ThingsStampBookQuest 1/2 desc ({lang})");
 
-            // Verify all 3 custom RestSite options in both languages
+            // Verify all 4 custom RestSite options in both languages
             RestSiteOption[] questRestOpts =
             [
                 new ThingsForgeStarBlankRestSiteOption(np),
                 new ThingsWindFinchRestSiteOption(np),
                 new ThingsOverclockFinchRestSiteOption(np),
+                new ThingsStampBookRestSiteOption(np),
             ];
             foreach (RestSiteOption ro in questRestOpts)
             {
                 AssertTextClean(ro.Title.GetFormattedText(), $"OPTION_{ro.OptionId}.name ({lang})");
                 AssertTextClean(ro.Description.GetFormattedText(), $"OPTION_{ro.OptionId}.description ({lang})");
             }
-            foreach (string optKey in new[] { "OPTION_THINGS_FORGE_STAR", "OPTION_THINGS_WIND_FINCH", "OPTION_THINGS_OVERCLOCK_FINCH" })
+            foreach (string optKey in new[] { "OPTION_THINGS_FORGE_STAR", "OPTION_THINGS_WIND_FINCH", "OPTION_THINGS_OVERCLOCK_FINCH", "OPTION_THINGS_STAMP_BOOK" })
             {
                 AssertTextClean(new LocString("rest_site_ui", $"{optKey}.name").GetFormattedText(), $"rest_site_ui {optKey}.name ({lang})");
                 AssertTextClean(new LocString("rest_site_ui", $"{optKey}.description").GetFormattedText(), $"rest_site_ui {optKey}.description ({lang})");
@@ -1216,11 +1225,10 @@ public partial class DepthsProbeNode : Node
             AssertEventLoc(mailEv, "pages.OPEN_MAIL.description");
             AssertEventLoc(mailEv, "pages.ABORTED.description");
 
-            AssertEventLoc(starEv, "pages.INITIAL.options.SHATTER_SCRAP_GOLD.title");
-            AssertEventLoc(starEv, "pages.INITIAL.options.SHATTER_SCRAP_GOLD.description");
+            AssertEventLoc(starEv, "pages.INITIAL.options.SHATTER_SCRAP_LOCKED.title");
+            AssertEventLoc(starEv, "pages.INITIAL.options.SHATTER_SCRAP_LOCKED.description");
             AssertEventLoc(starEv, "pages.TAKE_BLANK.description");
             AssertEventLoc(starEv, "pages.SHATTER_SCRAP.description");
-            AssertEventLoc(starEv, "pages.SHATTER_SCRAP_GOLD.description");
             AssertEventLoc(starEv, "pages.ABORTED.description");
 
             AssertEventLoc(finchEv, "pages.TAKE_FINCH.description");
@@ -1374,30 +1382,29 @@ public partial class DepthsProbeNode : Node
         p1.Creature.SetCurrentHpInternal(20);
         int expectedHeal = ThingsCrackedArmillary.ComputeDaylightHeal(p1);
         var ev1 = BeginEventForPlayer<ThingsCrackedArmillary>(p1, run1);
-        Assert(ev1.CurrentOptions.Count == 3, "CrackedArmillary has 3 options");
+        Assert(ev1.CurrentOptions.Count == 2
+            && ev1.CurrentOptions[0].TextKey.EndsWith(".DAYLIGHT", StringComparison.Ordinal)
+            && ev1.CurrentOptions[1].TextKey.EndsWith(".NIGHTFALL", StringComparison.Ordinal),
+            "CrackedArmillary exposes 2 options (DAYLIGHT, NIGHTFALL)");
         await ev1.CurrentOptions[0].Chosen();
         Assert(ev1.IsFinished, "Armillary Daylight finishes");
         Assert(p1.Creature.CurrentHp == 20 + expectedHeal, $"Armillary Daylight healed exact {expectedHeal}");
         Assert(p1.Deck.Cards.Any(c => c.Type == CardType.Attack && c.IsUpgraded), "Armillary Daylight upgraded an Attack");
 
-        // Option 2: Nightfall removes 1 card and grants 1 Potion (or 40G if belt full)
+        // Option 2: Nightfall deals fixed 10 unblockable damage and grants ThingsEccentricRing (Turn 2 +1 Energy & +1 Draw)
+        Assert(ThingsCrackedArmillary.NightfallDamage == 10,
+            $"CrackedArmillary.NightfallDamage == 10 (got {ThingsCrackedArmillary.NightfallDamage})");
         RunState run2 = SetupTestRun("arm-2");
         Player p2 = run2.Players[0];
-        int deckBefore = p2.Deck.Cards.Count;
+        int hpBefore2 = p2.Creature.CurrentHp;
         var ev2 = BeginEventForPlayer<ThingsCrackedArmillary>(p2, run2);
-        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0)))
-            await ev2.CurrentOptions[1].Chosen();
-        Assert(ev2.IsFinished && p2.Deck.Cards.Count == deckBefore - 1 && p2.Potions.Any(),
-            "Armillary Nightfall removed 1 card and granted a potion");
-
-        // Option 3: Take Ring -> ThingsEccentricRing grants Turn 2 +1 Energy & +1 Draw
-        RunState run3 = SetupTestRun("arm-3");
-        Player p3 = run3.Players[0];
-        var ev3 = BeginEventForPlayer<ThingsCrackedArmillary>(p3, run3);
-        await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && p3.Relics.Any(r => r is ThingsEccentricRing), "Armillary grants ThingsEccentricRing");
-        var ring = p3.Relics.OfType<ThingsEccentricRing>().First();
-        var (combat, _, cp) = StartSimpleCombat(run3);
+        await ev2.CurrentOptions[1].Chosen();
+        Assert(ev2.IsFinished, "Armillary Nightfall finishes");
+        Assert(p2.Creature.CurrentHp == hpBefore2 - ThingsCrackedArmillary.NightfallDamage,
+            $"Armillary Nightfall dealt exact {ThingsCrackedArmillary.NightfallDamage} damage");
+        Assert(p2.Relics.Any(r => r is ThingsEccentricRing), "Armillary Nightfall grants ThingsEccentricRing");
+        var ring = p2.Relics.OfType<ThingsEccentricRing>().First();
+        var (combat, _, cp) = StartSimpleCombat(run2);
         SetTurnNumber(combat, cp, 1);
         Assert(ring.ModifyHandDraw(cp, 5m) == 5m, "EccentricRing does not add draw on Turn 1");
         SetTurnNumber(combat, cp, 2);
@@ -1406,25 +1413,42 @@ public partial class DepthsProbeNode : Node
         await ring.AfterSideTurnStart(CombatSide.Player, [cp.Creature], combat);
         Assert(cp.PlayerCombatState.Energy == energyBefore + 1, "EccentricRing adds +1 energy on Turn 2");
         DeactivateSyntheticCombat();
+
+        // Option 2 lethal protection -> kills player and finishes via NIGHTFALL.loss without granting relic
+        RunState run3 = SetupTestRun("arm-3-lethal");
+        Player p3 = run3.Players[0];
+        p3.Creature.SetCurrentHpInternal(5);
+        var ev3 = BeginEventForPlayer<ThingsCrackedArmillary>(p3, run3);
+        await ev3.CurrentOptions[1].Chosen();
+        Assert(p3.Creature.IsDead && ev3.IsFinished && !p3.Relics.Any(r => r is ThingsEccentricRing),
+            "Armillary lethal Nightfall kills player and finishes via NIGHTFALL.loss without granting EccentricRing");
+        AssertTextClean(ev3.Description!.GetFormattedText(), "CrackedArmillary NIGHTFALL.loss text");
     }
 
     private async Task VerifyFadedMilestoneAsync()
     {
-        // Option 1 locked with 0 potions; unlocks when holding >=1 potion, discards old and refills all slots with >=1 Rare
+        // Bare starter deck (0 potions, 0 upgraded cards) -> both primaries locked and 3rd fallback TAKE_POTION appears
         RunState run1 = SetupTestRun("mile-1");
         Player p1 = run1.Players[0];
         var evLocked = BeginEventForPlayer<ThingsFadedMilestone>(p1, run1);
-        Assert(evLocked.CurrentOptions[0].IsLocked, "FadedMilestone Repack locked with 0 potions");
+        Assert(evLocked.CurrentOptions.Count == 3
+            && evLocked.CurrentOptions[0].IsLocked
+            && evLocked.CurrentOptions[1].IsLocked
+            && !evLocked.CurrentOptions[2].IsLocked
+            && evLocked.CurrentOptions[2].TextKey.EndsWith(".TAKE_POTION", StringComparison.Ordinal),
+            "FadedMilestone exposes conditional TAKE_POTION fallback only when both primary options are locked");
 
+        // With >= 1 potion -> 2 options only (no fallback), REPACK discards old and refills all slots with >= 1 Rare
         await PotionCmd.TryToProcure(ModelDb.Potion<BlockPotion>().ToMutable(), p1);
         var ev1 = BeginEventForPlayer<ThingsFadedMilestone>(p1, run1);
-        Assert(!ev1.CurrentOptions[0].IsLocked, "FadedMilestone Repack unlocked with >=1 potion");
+        Assert(ev1.CurrentOptions.Count == 2 && !ev1.CurrentOptions[0].IsLocked,
+            "FadedMilestone exposes 2 options (REPACK, CARVE_NAME) when holding >= 1 potion");
         await ev1.CurrentOptions[0].Chosen();
         Assert(ev1.IsFinished, "FadedMilestone Repack finishes");
         Assert(p1.Potions.Count() == p1.MaxPotionCount, $"Repack filled all {p1.MaxPotionCount} potion slots");
         Assert(p1.Potions.Any(pot => pot.Rarity == PotionRarity.Rare), "Repack guaranteed at least 1 Rare potion");
 
-        // Option 2: Downgrade 1 upgraded card -> +140 Gold +15 HP
+        // Option 2: With upgraded card -> 2 options only, Downgrade 1 upgraded card -> +140 Gold +15 HP
         RunState run2 = SetupTestRun("mile-2");
         Player p2 = run2.Players[0];
         p2.Creature.SetCurrentHpInternal(40);
@@ -1432,22 +1456,24 @@ public partial class DepthsProbeNode : Node
         CardModel upg = p2.Deck.Cards[0];
         CardCmd.Upgrade(upg);
         var ev2 = BeginEventForPlayer<ThingsFadedMilestone>(p2, run2);
-        Assert(!ev2.CurrentOptions[1].IsLocked, "CarveName unlocked with upgraded card");
+        Assert(ev2.CurrentOptions.Count == 2 && !ev2.CurrentOptions[1].IsLocked,
+            "FadedMilestone exposes 2 options and unlocks CarveName with upgraded card");
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0)))
             await ev2.CurrentOptions[1].Chosen();
         Assert(ev2.IsFinished && !upg.IsUpgraded, "CarveName downgraded chosen card");
         Assert(p2.Gold == goldBefore + ThingsFadedMilestone.CarveGold, "CarveName granted +140 Gold");
         Assert(p2.Creature.CurrentHp == 40 + ThingsFadedMilestone.CarveHeal, "CarveName healed +15 HP");
 
-        // Option 3: Zero-cost rations -> +60 Gold +10 HP
+        // Conditional fallback Option 3 (TAKE_POTION): grants 1 random potion cleanly when both primaries locked
         RunState run3 = SetupTestRun("mile-3");
         Player p3 = run3.Players[0];
-        p3.Creature.SetCurrentHpInternal(40);
-        int g3 = p3.Gold;
         var ev3 = BeginEventForPlayer<ThingsFadedMilestone>(p3, run3);
+        Assert(ev3.CurrentOptions.Count == 3
+            && ev3.CurrentOptions[2].TextKey.EndsWith(".TAKE_POTION", StringComparison.Ordinal),
+            "FadedMilestone exposes TAKE_POTION when !canRepack && !hasUpgraded");
         await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && p3.Gold == g3 + ThingsFadedMilestone.RationsGold && p3.Creature.CurrentHp == 50,
-            "TakeRations granted +60G and +10HP");
+        Assert(ev3.IsFinished && p3.Potions.Count() == 1,
+            "TakePotion fallback granted 1 random potion cleanly");
     }
 
     private async Task VerifyHalfStarryNightAndWetPaintAsync()
@@ -1457,6 +1483,10 @@ public partial class DepthsProbeNode : Node
         Player p1 = run1.Players[0];
         int deckBefore = p1.Deck.Cards.Count;
         var ev1 = BeginEventForPlayer<ThingsHalfStarryNight>(p1, run1);
+        Assert(ev1.CurrentOptions.Count == 2
+            && ev1.CurrentOptions[0].TextKey.EndsWith(".OVERPAINT", StringComparison.Ordinal)
+            && ev1.CurrentOptions[1].TextKey.EndsWith(".TAKE_CANVAS", StringComparison.Ordinal),
+            "HalfStarryNight exposes 2 options (OVERPAINT, TAKE_CANVAS)");
         var sel = new ProbeCardSelector(0);
         using (ProbeRuntimeApi.UseSelector(sel))
             await ev1.CurrentOptions[0].Chosen();
@@ -1478,24 +1508,14 @@ public partial class DepthsProbeNode : Node
         Assert(paint.IsUsedUp && paint.RemainingCombats == 0, "WetOilPaint expires cleanly after 1 combat");
         DeactivateSyntheticCombat();
 
-        // Option 2: Transform up to 2 cards
+        // Option 2: Colorless 3-card reward
         RunState run2 = SetupTestRun("star-2");
         Player p2 = run2.Players[0];
-        var origIds = p2.Deck.Cards.Take(2).Select(c => c.Id).ToArray();
         var ev2 = BeginEventForPlayer<ThingsHalfStarryNight>(p2, run2);
-        using (ProbeRuntimeApi.UseSelector(new ProbeMultiCardSelector(2)))
-            await ev2.CurrentOptions[1].Chosen();
-        Assert(ev2.IsFinished, "ScrapeRepaint finished cleanly");
-        Assert(p2.Deck.Cards.Count == 10, "ScrapeRepaint kept deck size stable after transforming 2 cards");
-
-        // Option 3: Colorless 3-card reward
-        RunState run3 = SetupTestRun("star-3");
-        Player p3 = run3.Players[0];
-        var ev3 = BeginEventForPlayer<ThingsHalfStarryNight>(p3, run3);
         var csel = new ProbeCardSelector(0);
         using (ProbeRuntimeApi.UseSelector(csel))
-            await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished, "TakeCanvas finished cleanly");
+            await ev2.CurrentOptions[1].Chosen();
+        Assert(ev2.IsFinished, "TakeCanvas finished cleanly");
     }
 
     private async Task VerifyCorridorLanternAndRelicsAsync()
@@ -1505,6 +1525,10 @@ public partial class DepthsProbeNode : Node
         RunState run1 = SetupTestRun("lant-1");
         Player p1 = run1.Players[0];
         var ev1 = BeginEventForPlayer<ThingsCorridorLantern>(p1, run1);
+        Assert(ev1.CurrentOptions.Count == 2
+            && ev1.CurrentOptions[0].TextKey.EndsWith(".TEMPER_CARDS", StringComparison.Ordinal)
+            && ev1.CurrentOptions[1].TextKey.EndsWith(".BURN_OLD_PAGE", StringComparison.Ordinal),
+            "CorridorLantern exposes 2 options (TEMPER_CARDS, BURN_OLD_PAGE) on normal deck");
         using (ProbeRuntimeApi.UseSelector(new ProbeMultiCardSelector(2)))
             await ev1.CurrentOptions[0].Chosen();
         Assert(ev1.IsFinished && p1.Deck.Cards.Count(c => c.IsUpgraded) == 2, "TemperCards upgraded 2 chosen cards");
@@ -1575,6 +1599,7 @@ public partial class DepthsProbeNode : Node
         Player p2 = run2.Players[0];
         int deckBefore = p2.Deck.Cards.Count;
         var ev2 = BeginEventForPlayer<ThingsCorridorLantern>(p2, run2);
+        Assert(ev2.CurrentOptions.Count == 2, "CorridorLantern has 2 options when removable cards exist");
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0)))
             await ev2.CurrentOptions[1].Chosen();
         Assert(ev2.IsFinished && p2.Deck.Cards.Count == deckBefore - 1, "BurnOldPage removed 1 card");
@@ -1590,25 +1615,45 @@ public partial class DepthsProbeNode : Node
         Assert(wick.RemainingCombats == 1 && !wick.IsUsedUp, "EverlitWick decrements to 1 combat left");
         DeactivateSyntheticCombat();
 
-        // Option 3: Warm Hands heals 20% MaxHP
+        // Partial-lock check (0 upgradable, still removable): WARM_HANDS must NOT appear
+        RunState runPartial = SetupTestRun("lant-partial");
+        Player pPartial = runPartial.Players[0];
+        foreach (CardModel c in pPartial.Deck.Cards.Where(c => c.IsUpgradable))
+            CardCmd.Upgrade(c);
+        var evPartial = BeginEventForPlayer<ThingsCorridorLantern>(pPartial, runPartial);
+        Assert(evPartial.CurrentOptions.Count == 2
+            && evPartial.CurrentOptions[0].IsLocked
+            && !evPartial.CurrentOptions[1].IsLocked,
+            "CorridorLantern does NOT expose WarmHands when only TEMPER_CARDS is locked");
+
+        // Option 3: Warm Hands ONLY appears when BOTH primary options are locked (0 upgradable & 0 removable)
         RunState run3 = SetupTestRun("lant-3");
         Player p3 = run3.Players[0];
+        foreach (CardModel c in p3.Deck.Cards.Where(c => c.IsRemovable).ToArray())
+            await CardPileCmd.RemoveFromDeck(c);
         p3.Creature.SetCurrentHpInternal(20);
         int expectedHeal = ThingsCorridorLantern.ComputeWarmHeal(p3);
         var ev3 = BeginEventForPlayer<ThingsCorridorLantern>(p3, run3);
+        Assert(ev3.CurrentOptions.Count == 3
+            && ev3.CurrentOptions[0].IsLocked
+            && ev3.CurrentOptions[1].IsLocked
+            && !ev3.CurrentOptions[2].IsLocked
+            && ev3.CurrentOptions[2].TextKey.EndsWith(".WARM_HANDS", StringComparison.Ordinal),
+            "CorridorLantern exposes WarmHands fallback only when both primary options are locked");
         await ev3.CurrentOptions[2].Chosen();
         Assert(ev3.IsFinished && p3.Creature.CurrentHp == 20 + expectedHeal, $"WarmHands healed {expectedHeal}");
     }
 
     private async Task VerifyDraftyWindowAndPermafrostAsync()
     {
-        // Verify EXACTLY 2 options (no Leave option!)
+        // Verify EXACTLY 2 options (no Leave option!) and fixed FrostDamage == 12
+        Assert(ThingsDraftyWindow.FrostDamage == 12,
+            $"ThingsDraftyWindow.FrostDamage == 12 (got {ThingsDraftyWindow.FrostDamage})");
         RunState run1 = SetupTestRun("win-1");
         Player p1 = run1.Players[0];
         CardModel strike = p1.Deck.Cards.First(c => c is StrikeIronclad);
         CardCmd.Upgrade(strike);
         int hpBefore = p1.Creature.CurrentHp;
-        int expectedDmg = ThingsDraftyWindow.ComputeFrostDamage(p1);
         int deckBefore = p1.Deck.Cards.Count;
         var ev1 = BeginEventForPlayer<ThingsDraftyWindow>(p1, run1);
         Assert(ev1.CurrentOptions.Count == 2, $"DraftyWindow has EXACTLY 2 options (got {ev1.CurrentOptions.Count})");
@@ -1616,21 +1661,31 @@ public partial class DepthsProbeNode : Node
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => ReferenceEquals(c, strike))))
             await ev1.CurrentOptions[0].Chosen();
         Assert(ev1.IsFinished, "FrostRubbing finished");
-        Assert(p1.Creature.CurrentHp == hpBefore - expectedDmg, $"FrostRubbing dealt {expectedDmg} damage (15% current HP)");
-        Assert(p1.Deck.Cards.Count == deckBefore + 1 && p1.Deck.Cards[^1].IsUpgraded && p1.Deck.Cards[^1].Id == strike.Id,
-            "FrostRubbing duplicated chosen card with Upgrade preserved and zero Curse");
+        Assert(p1.Creature.CurrentHp == hpBefore - ThingsDraftyWindow.FrostDamage,
+            $"FrostRubbing dealt fixed {ThingsDraftyWindow.FrostDamage} damage");
+        CardModel duplicatedCopy = p1.Deck.Cards[^1];
+        Assert(p1.Deck.Cards.Count == deckBefore + 1
+            && duplicatedCopy.IsUpgraded
+            && duplicatedCopy.Id == strike.Id
+            && duplicatedCopy.Enchantment is ThingsPermafrost
+            && strike.Enchantment == null,
+            "FrostRubbing duplicated chosen card with Upgrade preserved and enchanted the copy with ThingsPermafrost");
 
-        // Option 2: Permanently enchant 1 chosen card with ThingsPermafrost (冻结) + 1 Uncommon Relic
+        // Option 2: Permanently enchant 1 chosen card with ThingsPermafrost (永冻) + 120 Gold (no Uncommon Relic)
+        Assert(ThingsDraftyWindow.FallbackGold == 120,
+            $"ThingsDraftyWindow.FallbackGold == 120 (got {ThingsDraftyWindow.FallbackGold})");
         RunState run2 = SetupTestRun("win-2");
         Player p2 = run2.Players[0];
         int relicsBefore = p2.Relics.Count;
+        int goldBefore2 = p2.Gold;
         CardModel target = p2.Deck.Cards.First(c => c is DefendIronclad);
         var ev2 = BeginEventForPlayer<ThingsDraftyWindow>(p2, run2);
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => ReferenceEquals(c, target))))
             await ev2.CurrentOptions[1].Chosen();
         Assert(ev2.IsFinished, "SealInFrost finished");
         Assert(target.Enchantment is ThingsPermafrost, "Chosen deck card permanently enchanted with ThingsPermafrost");
-        Assert(p2.Relics.Count == relicsBefore + 1, "SealInFrost granted an Uncommon Relic");
+        Assert(p2.Gold == goldBefore2 + ThingsDraftyWindow.FallbackGold && p2.Relics.Count == relicsBefore,
+            $"SealInFrost granted +{ThingsDraftyWindow.FallbackGold} Gold with no Uncommon Relic");
 
         // Verify ThingsPermafrost survives native SerializableCard save/load
         SerializableCard saved = target.ToSerializable();
@@ -1733,15 +1788,17 @@ public partial class DepthsProbeNode : Node
         Assert(cp1.PlayerCombatState.Energy == e1 + 2, "EclipseGnomon does NOT grant Energy on Turn 3");
         DeactivateSyntheticCombat();
 
-        // Option 2: Lose 15% Max HP -> obtain ThingsBlurSundial (every 12 cards played -> +1 Blur)
+        // Option 2: Lose fixed 12 Max HP -> obtain ThingsBlurSundial (every 12 cards played -> +1 Blur)
+        Assert(ThingsEclipsedSundial.BlurMaxHpLoss == 12,
+            $"ThingsEclipsedSundial.BlurMaxHpLoss == 12 (got {ThingsEclipsedSundial.BlurMaxHpLoss})");
         RunState run2 = SetupTestRun("sun-2", 1, withAct3Map: true);
         Player p2 = run2.Players[0];
         int maxHpBefore = p2.Creature.MaxHp;
-        int expectedLoss = ThingsEclipsedSundial.ComputeMaxHpLoss(p2);
         var ev2 = BeginEventForPlayer<ThingsEclipsedSundial>(p2, run2);
         await ev2.CurrentOptions[1].Chosen();
         Assert(ev2.IsFinished, "EclipsedSundial Option 2 finished");
-        Assert(p2.Creature.MaxHp == maxHpBefore - expectedLoss, $"Option 2 reduced Max HP by {expectedLoss} (15%)");
+        Assert(p2.Creature.MaxHp == maxHpBefore - ThingsEclipsedSundial.BlurMaxHpLoss,
+            $"Option 2 reduced Max HP by fixed {ThingsEclipsedSundial.BlurMaxHpLoss}");
         var dial = p2.Relics.OfType<ThingsBlurSundial>().FirstOrDefault();
         Assert(dial != null && dial.DisplayAmount == 0, "Option 2 granted ThingsBlurSundial at counter 0");
 
@@ -1769,17 +1826,16 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyMisfiledCatalogAsync()
     {
-        // Option 2: Sign Debt -> +160 Gold, Upgrade 1 card, add Debt Curse
+        // Option 2: Sign Debt -> +160 Gold + Debt Curse (NO card upgrade)
         RunState run1 = SetupTestRun("cat-1");
         Player p1 = run1.Players[0];
         int goldBefore = p1.Gold;
         var ev1 = BeginEventForPlayer<ThingsMisfiledCatalog>(p1, run1);
         Assert(ev1.IsShared && ev1.CurrentOptions.Count == 2, "MisfiledCatalog is shared with 2 initial options");
-        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0)))
-            await ev1.CurrentOptions[1].Chosen();
+        await ev1.CurrentOptions[1].Chosen();
         Assert(ev1.IsFinished, "SignDebt finished");
         Assert(p1.Gold == goldBefore + ThingsMisfiledCatalog.DebtGoldGain, "SignDebt granted +160 Gold");
-        Assert(p1.Deck.Cards.Any(c => c.IsUpgraded), "SignDebt upgraded 1 chosen card");
+        Assert(p1.Deck.Cards.All(c => !c.IsUpgraded), "SignDebt does NOT upgrade any card");
         Assert(p1.Deck.Cards.Any(c => c is Debt), "SignDebt added Debt curse to Deck");
 
         // Option 1 Resume flow: verify post-combat Resume page offers TEAR_OUT_PAGE (removes 1 card) and LEAVE_AFTER
@@ -1811,54 +1867,55 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyAstrolabeForkAsync()
     {
-        // Verify works in 2-player multiplayer AND 1-player
+        // Option 1: Lantern Road -> 1 random Potion with NO 35% Heal (works in 2-player multiplayer AND 1-player)
         RunState run1 = SetupTestRun("fork-1", playerCount: 2);
         Player p1 = run1.Players[0];
         p1.Creature.SetCurrentHpInternal(20);
-        int expectedHeal = ThingsAstrolabeFork.ComputeLanternHeal(p1);
         var ev1 = BeginEventForPlayer<ThingsAstrolabeFork>(p1, run1);
         Assert(ev1.IsShared && ev1.CurrentOptions.Count == 3, "AstrolabeFork is shared with 3 options");
         await ev1.CurrentOptions[0].Chosen();
-        Assert(ev1.IsFinished && p1.Creature.CurrentHp == 20 + expectedHeal && p1.Potions.Any(),
-            "AstrolabeFork LanternRoad healed 35% MaxHP and granted Potion");
+        Assert(ev1.IsFinished && p1.Creature.CurrentHp == 20 && p1.Potions.Any(),
+            "AstrolabeFork LanternRoad granted Potion with NO heal");
 
-        // Option 2: Workshop Passage -> -12% Current HP + Uncommon Relic + Upgrade 1 card
+        // Option 2: Workshop Passage -> fixed 20 HP damage + Uncommon Relic + Upgrade 1 card
+        Assert(ThingsAstrolabeFork.WorkshopDamage == 20,
+            $"ThingsAstrolabeFork.WorkshopDamage == 20 (got {ThingsAstrolabeFork.WorkshopDamage})");
         RunState run2 = SetupTestRun("fork-2", playerCount: 1);
         Player p2 = run2.Players[0];
         int hpBefore = p2.Creature.CurrentHp;
-        int dmg = ThingsAstrolabeFork.ComputeWorkshopDamage(p2);
         int relBefore = p2.Relics.Count;
         var ev2 = BeginEventForPlayer<ThingsAstrolabeFork>(p2, run2);
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0)))
             await ev2.CurrentOptions[1].Chosen();
-        Assert(ev2.IsFinished && p2.Creature.CurrentHp == hpBefore - dmg, "WorkshopPassage dealt 12% current HP");
+        Assert(ev2.IsFinished && p2.Creature.CurrentHp == hpBefore - ThingsAstrolabeFork.WorkshopDamage,
+            $"WorkshopPassage dealt fixed {ThingsAstrolabeFork.WorkshopDamage} HP");
         Assert(p2.Relics.Count == relBefore + 1 && p2.Deck.Cards.Any(c => c.IsUpgraded),
             "WorkshopPassage granted Uncommon Relic and upgraded 1 chosen card");
 
-        // Option 3: Library Gallery -> Remove 1 card + 75 Gold
+        // Option 3: Library Gallery -> 75 Gold with NO card removal
         RunState run3 = SetupTestRun("fork-3", playerCount: 2);
         Player p3 = run3.Players[1];
         int deckBefore = p3.Deck.Cards.Count;
         int goldBefore = p3.Gold;
         var ev3 = BeginEventForPlayer<ThingsAstrolabeFork>(p3, run3);
-        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0)))
-            await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && p3.Deck.Cards.Count == deckBefore - 1 && p3.Gold == goldBefore + ThingsAstrolabeFork.LibraryGold,
-            "LibraryGallery removed 1 card and granted 75 Gold");
+        await ev3.CurrentOptions[2].Chosen();
+        Assert(ev3.IsFinished && p3.Deck.Cards.Count == deckBefore && p3.Gold == goldBefore + ThingsAstrolabeFork.LibraryGold,
+            $"LibraryGallery granted {ThingsAstrolabeFork.LibraryGold} Gold with NO card removal");
     }
 
     private async Task VerifyDawnDuskLineAndMarksAsync()
     {
-        // Option 1: Step into Sunlight -> -10% Current HP, obtain ThingsSolarMark
+        // Option 1: Step into Sunlight -> lose fixed 12 Max HP, obtain ThingsSolarMark
+        Assert(ThingsDawnDuskLine.ThresholdMaxHpLoss == 12,
+            $"ThingsDawnDuskLine.ThresholdMaxHpLoss == 12 (got {ThingsDawnDuskLine.ThresholdMaxHpLoss})");
         RunState run1 = SetupTestRun("dawn-1");
         Player p1 = run1.Players[0];
-        int hpBefore = p1.Creature.CurrentHp;
-        int expectedDmg = ThingsDawnDuskLine.ComputeLightDamage(p1);
+        int maxHpBefore = p1.Creature.MaxHp;
         var ev1 = BeginEventForPlayer<ThingsDawnDuskLine>(p1, run1);
         Assert(ev1.CurrentOptions.Count == 3, "DawnDuskLine exposes 3 options");
         await ev1.CurrentOptions[0].Chosen();
-        Assert(ev1.IsFinished && p1.Creature.CurrentHp == hpBefore - expectedDmg,
-            $"DawnDuskLine Option 1 dealt {expectedDmg} damage (10% current HP)");
+        Assert(ev1.IsFinished && p1.Creature.MaxHp == maxHpBefore - ThingsDawnDuskLine.ThresholdMaxHpLoss,
+            $"DawnDuskLine Option 1 reduced Max HP by fixed {ThingsDawnDuskLine.ThresholdMaxHpLoss}");
         var solar = p1.Relics.OfType<ThingsSolarMark>().FirstOrDefault();
         Assert(solar != null, "DawnDuskLine Option 1 granted ThingsSolarMark");
 
@@ -1927,15 +1984,14 @@ public partial class DepthsProbeNode : Node
         Assert(c4.Affliction == null, "SolarMark does NOT ignite cards drawn on even Turn 2");
         DeactivateSyntheticCombat();
 
-        // Option 2: Retreat into Moonlight -> -10% Current HP, obtain ThingsLunarMark
+        // Option 2: Retreat into Moonlight -> lose fixed 12 Max HP, obtain ThingsLunarMark
         RunState run2 = SetupTestRun("dawn-2");
         Player p2 = run2.Players[0];
-        int hp2Before = p2.Creature.CurrentHp;
-        int expectedDmg2 = ThingsDawnDuskLine.ComputeLightDamage(p2);
+        int maxHp2Before = p2.Creature.MaxHp;
         var ev2 = BeginEventForPlayer<ThingsDawnDuskLine>(p2, run2);
         await ev2.CurrentOptions[1].Chosen();
-        Assert(ev2.IsFinished && p2.Creature.CurrentHp == hp2Before - expectedDmg2,
-            $"DawnDuskLine Option 2 dealt {expectedDmg2} damage (10% current HP)");
+        Assert(ev2.IsFinished && p2.Creature.MaxHp == maxHp2Before - ThingsDawnDuskLine.ThresholdMaxHpLoss,
+            $"DawnDuskLine Option 2 reduced Max HP by fixed {ThingsDawnDuskLine.ThresholdMaxHpLoss}");
         var lunar = p2.Relics.OfType<ThingsLunarMark>().FirstOrDefault();
         Assert(lunar != null, "DawnDuskLine Option 2 granted ThingsLunarMark");
 
@@ -1993,7 +2049,7 @@ public partial class DepthsProbeNode : Node
         Assert(m1.Affliction == null, "Redrawn LunarMark Frozen card shatters cleanly on next in-Hand play");
         DeactivateSyntheticCombat();
 
-        // Option 3: Walk the Seam -> upgrades 1 random Attack + 1 random Skill at zero cost
+        // Option 3: Walk the Seam -> upgrades 1 random Attack + 1 random Skill at zero cost; locks when 0 upgradable (no heal fallback)
         RunState run3 = SetupTestRun("dawn-3");
         Player p3 = run3.Players[0];
         var ev3 = BeginEventForPlayer<ThingsDawnDuskLine>(p3, run3);
@@ -2002,6 +2058,16 @@ public partial class DepthsProbeNode : Node
         Assert(p3.Deck.Cards.Count(c => c.IsUpgraded && c.Type == CardType.Attack) == 1
             && p3.Deck.Cards.Count(c => c.IsUpgraded && c.Type == CardType.Skill) == 1,
             "DawnDuskLine Option 3 upgraded 1 Attack and 1 Skill");
+
+        RunState run4 = SetupTestRun("dawn-4-lock");
+        Player p4 = run4.Players[0];
+        foreach (CardModel c in p4.Deck.Cards.Where(c => c.IsUpgradable))
+            CardCmd.Upgrade(c);
+        var ev4 = BeginEventForPlayer<ThingsDawnDuskLine>(p4, run4);
+        Assert(ev4.CurrentOptions.Count == 3
+            && ev4.CurrentOptions[2].IsLocked
+            && ev4.CurrentOptions[2].TextKey.EndsWith(".WALK_THRESHOLD_LOCKED", StringComparison.Ordinal),
+            "DawnDuskLine locks WALK_THRESHOLD with WALK_THRESHOLD_LOCKED when 0 upgradable cards remain");
     }
 
     private async Task VerifyMoonphaseWellAndDialAsync()
@@ -2009,31 +2075,50 @@ public partial class DepthsProbeNode : Node
         RunState run1 = SetupTestRun("well-1");
         Player p1 = run1.Players[0];
 
+        // Common + Uncommon tradable relics alone must leave AWAIT_FULL_MOON LOCKED (Rare-only!)
         RelicModel commonRelic = ModelDb.AllRelics.First(r => r.IsTradable && r.Rarity == RelicRarity.Common).ToMutable();
         RelicModel uncommonRelic = ModelDb.AllRelics.First(r => r.IsTradable && r.Rarity == RelicRarity.Uncommon).ToMutable();
-        RelicModel rareRelic = ModelDb.AllRelics.First(r => r.IsTradable && r.Rarity == RelicRarity.Rare).ToMutable();
         p1.AddRelicInternal(commonRelic);
         p1.AddRelicInternal(uncommonRelic);
-        p1.AddRelicInternal(rareRelic);
+
+        var evNoRare = BeginEventForPlayer<ThingsMoonphaseWell>(p1, run1);
+        Assert(evNoRare.CurrentOptions.Count == 3
+            && evNoRare.CurrentOptions[0].IsLocked
+            && evNoRare.TargetRelic == null,
+            "MoonphaseWell locks AWAIT_FULL_MOON when owning only Common/Uncommon tradable relics");
+
+        // Adding tradable Rare relics unlocks AWAIT_FULL_MOON and restricts rerolls to Rare relics only
+        RelicModel[] rareRelics = ModelDb.AllRelics
+            .Where(r => r.IsTradable && r.Rarity == RelicRarity.Rare)
+            .Take(3)
+            .Select(r => r.ToMutable())
+            .ToArray();
+        Assert(rareRelics.Length == 3, "Found 3 distinct tradable Rare relics for MoonphaseWell test");
+        foreach (RelicModel r in rareRelics)
+            p1.AddRelicInternal(r);
 
         var ev1 = BeginEventForPlayer<ThingsMoonphaseWell>(p1, run1);
-        Assert(ev1.CurrentOptions.Count == 3 && !ev1.CurrentOptions[0].IsLocked, "MoonphaseWell INITIAL has 3 options with Option 1 unlocked");
-        Assert(ReferenceEquals(ev1.TargetRelic, rareRelic),
-            $"MoonphaseWell initial target MUST pick highest-rarity tradable relic (Rare: {rareRelic.Id.Entry}, got {ev1.TargetRelic?.Id.Entry})");
+        Assert(ev1.CurrentOptions.Count == 3 && !ev1.CurrentOptions[0].IsLocked,
+            "MoonphaseWell INITIAL has 3 options with Option 1 unlocked when owning Rare tradable relics");
+        Assert(ev1.TargetRelic != null && ev1.TargetRelic.Rarity == RelicRarity.Rare && rareRelics.Contains(ev1.TargetRelic),
+            $"MoonphaseWell initial target MUST be an owned Rare tradable relic (got {ev1.TargetRelic?.Id.Entry}, {ev1.TargetRelic?.Rarity})");
         Assert(ev1.CurrentRerollDamage == 5, "Initial reroll HP cost is 5");
 
         // Open OFFER_PAGE
         await ev1.CurrentOptions[0].Chosen();
         Assert(!ev1.IsFinished && ev1.CurrentOptions.Count == 3, "Option 1 opens OFFER_PAGE with 3 options (Confirm, Switch, Back)");
-        Assert(!ev1.CurrentOptions[1].IsLocked, "Switch Relic option unlocked with multiple tradable relics");
+        Assert(!ev1.CurrentOptions[1].IsLocked, "Switch Relic option unlocked with multiple Rare tradable relics");
 
-        // Reroll #1: -5 HP, switches to a different tradable relic, next cost = 8
+        // Reroll #1: -5 HP, switches to a different Rare tradable relic, next cost = 8
         int hpBeforeReroll1 = p1.Creature.CurrentHp;
         RelicModel before1 = ev1.TargetRelic!;
         await ev1.CurrentOptions[1].Chosen();
         Assert(!ev1.IsFinished, "Reroll #1 stays on OFFER_PAGE");
         Assert(p1.Creature.CurrentHp == hpBeforeReroll1 - 5, "Reroll #1 dealt exactly 5 HP");
-        Assert(ev1.TargetRelic != null && !ReferenceEquals(ev1.TargetRelic, before1), "Reroll #1 switched to a DIFFERENT owned relic");
+        Assert(ev1.TargetRelic != null
+            && ev1.TargetRelic.Rarity == RelicRarity.Rare
+            && !ReferenceEquals(ev1.TargetRelic, before1),
+            "Reroll #1 switched to a DIFFERENT owned Rare relic");
         Assert(ev1.CurrentRerollDamage == 8, "Reroll #1 escalated next reroll HP cost to 8 (+3)");
 
         // Back to INITIAL preserves current target relic and escalated cost (no free reset!)
@@ -2048,14 +2133,18 @@ public partial class DepthsProbeNode : Node
         RelicModel before2 = ev1.TargetRelic!;
         await ev1.CurrentOptions[1].Chosen();
         Assert(p1.Creature.CurrentHp == hpBeforeReroll2 - 8, "Reroll #2 dealt exactly 8 HP");
-        Assert(ev1.TargetRelic != null && !ReferenceEquals(ev1.TargetRelic, before2), "Reroll #2 switched to a DIFFERENT owned relic");
+        Assert(ev1.TargetRelic != null
+            && ev1.TargetRelic.Rarity == RelicRarity.Rare
+            && !ReferenceEquals(ev1.TargetRelic, before2),
+            "Reroll #2 switched to a DIFFERENT owned Rare relic");
         Assert(ev1.CurrentRerollDamage == 11, "Reroll #2 escalated next reroll HP cost to 11 (+3)");
 
-        // Confirm trade: removes current target relic and grants ThingsFullMoonDial!
+        // Confirm trade: removes current target Rare relic and grants ThingsFullMoonDial!
         RelicModel sacrificed = ev1.TargetRelic!;
         await ev1.CurrentOptions[0].Chosen();
         Assert(ev1.IsFinished, "Confirm trade finished MoonphaseWell");
-        Assert(!p1.Relics.Contains(sacrificed), "Confirm trade removed the exact reflected relic");
+        Assert(!p1.Relics.Contains(sacrificed) && p1.Relics.Contains(commonRelic) && p1.Relics.Contains(uncommonRelic),
+            "Confirm trade removed the exact reflected Rare relic and left Common/Uncommon relics untouched");
         var dial = p1.Relics.OfType<ThingsFullMoonDial>().FirstOrDefault();
         Assert(dial != null, "Confirm trade granted ThingsFullMoonDial");
 
@@ -2084,7 +2173,7 @@ public partial class DepthsProbeNode : Node
             "FullMoonDial repeats full burst on Turn 6");
         DeactivateSyntheticCombat();
 
-        // Option 2: Scoop New-Moon Water -> Remove 1 chosen card + heal 15% Max HP
+        // Option 2: Scoop New-Moon Water -> Remove 1 chosen card + heal 15% Max HP; locks when 0 removable
         RunState run2 = SetupTestRun("well-2");
         Player p2 = run2.Players[0];
         p2.Creature.SetCurrentHpInternal(20);
@@ -2096,24 +2185,44 @@ public partial class DepthsProbeNode : Node
         Assert(ev2.IsFinished && p2.Deck.Cards.Count == deck2Before - 1 && p2.Creature.CurrentHp == 20 + expectedHeal,
             $"ScoopNewMoon removed 1 card and healed {expectedHeal} HP (15% Max HP)");
 
-        // Option 3: Shatter Reflection -> Transform chosen Basic cards into Upgraded cards
+        RunState run2Lock = SetupTestRun("well-2-lock");
+        Player p2Lock = run2Lock.Players[0];
+        foreach (CardModel c in p2Lock.Deck.Cards.Where(c => c.IsRemovable).ToArray())
+            await CardPileCmd.RemoveFromDeck(c);
+        var ev2Lock = BeginEventForPlayer<ThingsMoonphaseWell>(p2Lock, run2Lock);
+        Assert(ev2Lock.CurrentOptions[1].IsLocked
+            && ev2Lock.CurrentOptions[1].TextKey.EndsWith(".SCOOP_NEW_MOON_LOCKED", StringComparison.Ordinal),
+            "ScoopNewMoon locks with SCOOP_NEW_MOON_LOCKED when 0 removable cards remain");
+
+        // Option 3: Shatter Reflection -> Transform 1 chosen card of ANY rarity into a random Upgraded card
         RunState run3 = SetupTestRun("well-3");
         Player p3 = run3.Players[0];
-        int upgradedBefore = p3.Deck.Cards.Count(c => c.IsUpgraded);
+        CardModel nonBasicCard = run3.CreateCard<PommelStrike>(p3);
+        await CardPileCmd.Add(nonBasicCard, PileType.Deck);
+        int deck3Before = p3.Deck.Cards.Count;
+        HashSet<CardModel> beforeCards3 = p3.Deck.Cards.ToHashSet();
         var ev3 = BeginEventForPlayer<ThingsMoonphaseWell>(p3, run3);
-        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0)))
+        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => ReferenceEquals(c, nonBasicCard))))
             await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && p3.Deck.Cards.Count(c => c.IsUpgraded) > upgradedBefore,
-            "ShatterReflection transformed Basic card into an Upgraded card");
+        List<CardModel> added3 = p3.Deck.Cards.Where(c => !beforeCards3.Contains(c)).ToList();
+        Assert(ev3.IsFinished
+            && p3.Deck.Cards.Count == deck3Before
+            && !p3.Deck.Cards.Contains(nonBasicCard)
+            && added3.Count == 1
+            && (added3[0].IsUpgraded || !added3[0].IsUpgradable),
+            "ShatterReflection transformed 1 chosen non-Basic card into a random Upgraded card");
     }
 
     private async Task VerifyTwinLecternsAndCardsAsync()
     {
-        // Option 1: Free Daylight+
+        // Option 1: Free Daylight+ (2 options total, no TAKE_BOTH)
         RunState run1 = SetupTestRun("twin-1");
         Player p1 = run1.Players[0];
         var ev1 = BeginEventForPlayer<ThingsTwinLecterns>(p1, run1);
-        Assert(ev1.CurrentOptions.Count == 3, "TwinLecterns exposes 3 options");
+        Assert(ev1.CurrentOptions.Count == 2
+            && ev1.CurrentOptions[0].TextKey.EndsWith(".TAKE_DAYLIGHT", StringComparison.Ordinal)
+            && ev1.CurrentOptions[1].TextKey.EndsWith(".TAKE_NIGHTFALL", StringComparison.Ordinal),
+            "TwinLecterns exposes 2 options (TAKE_DAYLIGHT, TAKE_NIGHTFALL)");
         await ev1.CurrentOptions[0].Chosen();
         Assert(ev1.IsFinished && p1.Deck.Cards.Any(c => c is ThingsDaylight { IsUpgraded: true }),
             "TwinLecterns Option 1 granted free ThingsDaylight+");
@@ -2126,20 +2235,16 @@ public partial class DepthsProbeNode : Node
         Assert(ev2.IsFinished && p2.Deck.Cards.Any(c => c is ThingsNightfall { IsUpgraded: true }),
             "TwinLecterns Option 2 granted free ThingsNightfall+");
 
-        // Option 3: Lose 10% Max HP -> obtain BOTH Daylight+ and Nightfall+
+        // Real combat test of Daylight+ & Nightfall+ alternating triggers (created directly on a fresh run)
         RunState run3 = SetupTestRun("twin-3");
         Player p3 = run3.Players[0];
-        int maxHpBefore = p3.Creature.MaxHp;
-        int expectedLoss = ThingsTwinLecterns.ComputeMaxHpLoss(p3);
-        var ev3 = BeginEventForPlayer<ThingsTwinLecterns>(p3, run3);
-        await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && p3.Creature.MaxHp == maxHpBefore - expectedLoss,
-            $"TwinLecterns Option 3 reduced Max HP by {expectedLoss} (10%)");
-        Assert(p3.Deck.Cards.Any(c => c is ThingsDaylight { IsUpgraded: true })
-            && p3.Deck.Cards.Any(c => c is ThingsNightfall { IsUpgraded: true }),
-            "TwinLecterns Option 3 granted BOTH Daylight+ and Nightfall+");
+        CardModel createdDaylight = run3.CreateCard<ThingsDaylight>(p3);
+        CardCmd.Upgrade(createdDaylight);
+        await CardPileCmd.Add(createdDaylight, PileType.Deck);
+        CardModel createdNightfall = run3.CreateCard<ThingsNightfall>(p3);
+        CardCmd.Upgrade(createdNightfall);
+        await CardPileCmd.Add(createdNightfall, PileType.Deck);
 
-        // Real combat test of Daylight+ & Nightfall+ alternating triggers!
         var (combat, _, cp) = StartSimpleCombat(run3);
         Creature enemy = combat.Enemies[0];
         enemy.SetMaxHpInternal(60);
@@ -2188,7 +2293,9 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifySunDriedMoonlightAndSunscorchedAsync()
     {
-        // Option 1: Bake Over Sun-Embers -> permanently enchant cost>=1 card with ThingsSunscorched (-1 cost + Aflame on draw)
+        // Option 1: Bake Over Sun-Embers -> permanently enchant cost>=1 card with ThingsSunscorched (-1 cost + Aflame(1) on draw)
+        Assert(ThingsSunscorched.DefaultTicks == 1,
+            $"ThingsSunscorched.DefaultTicks == 1 (got {ThingsSunscorched.DefaultTicks})");
         RunState run1 = SetupTestRun("dry-1");
         Player p1 = run1.Players[0];
         CardModel strike = p1.Deck.Cards.First(c => c is StrikeIronclad);
@@ -2196,7 +2303,10 @@ public partial class DepthsProbeNode : Node
         Assert(baseCost >= 1, "Strike starts at cost >= 1");
 
         var ev1 = BeginEventForPlayer<ThingsSunDriedMoonlight>(p1, run1);
-        Assert(ev1.CurrentOptions.Count == 3, "SunDriedMoonlight exposes 3 options");
+        Assert(ev1.CurrentOptions.Count == 2
+            && ev1.CurrentOptions[0].TextKey.EndsWith(".SCORCH_CARD", StringComparison.Ordinal)
+            && ev1.CurrentOptions[1].TextKey.EndsWith(".STEEP_MOONLIGHT", StringComparison.Ordinal),
+            "SunDriedMoonlight exposes 2 options (SCORCH_CARD, STEEP_MOONLIGHT) when unlocked");
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => ReferenceEquals(c, strike))))
             await ev1.CurrentOptions[0].Chosen();
         Assert(ev1.IsFinished && strike.Enchantment is ThingsSunscorched, "Option 1 enchanted chosen card with ThingsSunscorched");
@@ -2210,8 +2320,9 @@ public partial class DepthsProbeNode : Node
         Assert(saved.Enchantment != null && saved.Enchantment.Id == ModelDb.Enchantment<ThingsSunscorched>().Id,
             "ThingsSunscorched serializes natively into SerializableCard");
 
-        // Real combat test of ThingsSunscorched: draws Aflame(3), no forced Retain, extinguishes on self-play,
-        // re-ignites fresh (3) after extinguishing, keeps Amount across Discard/Draw without decrementing outside Hand, and exhausts on hitting 0
+        // Real combat test of ThingsSunscorched: draws Aflame(1), no forced Retain, extinguishes on self-play,
+        // re-ignites fresh (1) after extinguishing, keeps Amount=1 across Discard/Draw without decrementing outside Hand,
+        // and exhausts on the 1st other card play while in Hand!
         var (_, _, cp) = StartSimpleCombat(run1);
         CardModel scorched = cp.PlayerCombatState!.AllCards.First(c => c.Enchantment is ThingsSunscorched);
         var ench = (ThingsSunscorched)scorched.Enchantment!;
@@ -2219,7 +2330,7 @@ public partial class DepthsProbeNode : Node
 
         await CardPileCmd.Add(scorched, PileType.Hand);
         await ench.AfterCardDrawn(new ThrowingPlayerChoiceContext(), scorched, fromHandDraw: true);
-        Assert(scorched.Affliction is ThingsAflame { Amount: ThingsSunscorched.DefaultTicks } && ench.TicksRemaining == ThingsSunscorched.DefaultTicks,
+        Assert(scorched.Affliction is ThingsAflame { Amount: 1 } && ench.TicksRemaining == 1,
             $"Sunscorched card becomes Aflame({ThingsSunscorched.DefaultTicks}) on draw");
         await ench.BeforeFlush(new ThrowingPlayerChoiceContext(), cp);
         Assert(!scorched.ShouldRetainThisTurn, "Sunscorched Aflame card does NOT force Retain at end of turn");
@@ -2228,34 +2339,30 @@ public partial class DepthsProbeNode : Node
         await ench.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(scorched));
         Assert(scorched.Affliction == null && ench.TicksRemaining == 0, "Playing Sunscorched card extinguishes Aflame");
 
-        // Redraw after extinguishing -> re-ignites fresh at Amount=3
+        // Redraw after extinguishing -> re-ignites fresh at Amount=1
         await CardPileCmd.Add(scorched, PileType.Discard);
         await CardPileCmd.Add(scorched, PileType.Hand);
         await ench.AfterCardDrawn(new ThrowingPlayerChoiceContext(), scorched, fromHandDraw: true);
-        Assert(scorched.Affliction is ThingsAflame { Amount: ThingsSunscorched.DefaultTicks },
-            "Sunscorched card catches fire fresh at Amount=3 on redraw after extinguishing");
-
-        // 1st other play -> 3 -> 2; cycle through Discard/Draw -> keeps exact Amount=2 without decrementing or resetting to 3
-        await ench.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(other));
-        Assert(scorched.Affliction is ThingsAflame { Amount: 2 } && ench.TicksRemaining == 2,
-            "Sunscorched decrements 3 -> 2 on 1st other play");
-        await CardPileCmd.Add(scorched, PileType.Discard);
-        Assert(scorched.Affliction is ThingsAflame { Amount: 2 }, "Sunscorched keeps Amount=2 in Discard");
-        await ench.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(other));
-        Assert(scorched.Affliction is ThingsAflame { Amount: 2 }, "Sunscorched does NOT decrement while in Discard");
-        await CardPileCmd.Add(scorched, PileType.Draw);
-        Assert(scorched.Affliction is ThingsAflame { Amount: 2 }, "Sunscorched keeps Amount=2 in Draw");
-        await CardPileCmd.Add(scorched, PileType.Hand);
-        await ench.AfterCardDrawn(new ThrowingPlayerChoiceContext(), scorched, fromHandDraw: true);
-        Assert(scorched.Affliction is ThingsAflame { Amount: 2 } && ench.TicksRemaining == 2,
-            "Redrawn Sunscorched card preserves exact Amount=2 (does NOT reset to 3)");
-
-        await ench.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(other));
         Assert(scorched.Affliction is ThingsAflame { Amount: 1 } && ench.TicksRemaining == 1,
-            "Sunscorched resumes countdown 2 -> 1 in Hand");
+            "Sunscorched card catches fire fresh at Amount=1 on redraw after extinguishing");
+
+        // Cycle through Discard/Draw -> keeps Amount=1 without decrementing outside Hand
+        await CardPileCmd.Add(scorched, PileType.Discard);
+        Assert(scorched.Affliction is ThingsAflame { Amount: 1 }, "Sunscorched keeps Amount=1 in Discard");
+        await ench.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(other));
+        Assert(scorched.Affliction is ThingsAflame { Amount: 1 } && scorched.Pile?.Type == PileType.Discard,
+            "Sunscorched does NOT decrement or exhaust while in Discard");
+        await CardPileCmd.Add(scorched, PileType.Draw);
+        Assert(scorched.Affliction is ThingsAflame { Amount: 1 }, "Sunscorched keeps Amount=1 in Draw");
+        await CardPileCmd.Add(scorched, PileType.Hand);
+        await ench.AfterCardDrawn(new ThrowingPlayerChoiceContext(), scorched, fromHandDraw: true);
+        Assert(scorched.Affliction is ThingsAflame { Amount: 1 } && ench.TicksRemaining == 1,
+            "Redrawn Sunscorched card preserves exact Amount=1");
+
+        // 1st other card play while in Hand -> Exhausts cleanly!
         await ench.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(other));
         Assert(scorched.Pile?.Type == PileType.Exhaust && scorched.Affliction == null && ench.TicksRemaining == 0,
-            "Sunscorched card Exhausts cleanly after 3rd other in-Hand play");
+            "Sunscorched card Exhausts cleanly after 1st other in-Hand play");
         DeactivateSyntheticCombat();
 
         // Option 2: Hang in the Moonlight -> -60 Gold, enchant 1 card with vanilla Steady (Retain); locked if <60 Gold
@@ -2263,25 +2370,35 @@ public partial class DepthsProbeNode : Node
         Player p2 = run2.Players[0];
         p2.Gold = 30;
         var evLowGold = BeginEventForPlayer<ThingsSunDriedMoonlight>(p2, run2);
-        Assert(evLowGold.CurrentOptions[1].IsLocked, "SteepMoonlight locks when Gold < 60");
+        Assert(evLowGold.CurrentOptions.Count == 2 && evLowGold.CurrentOptions[1].IsLocked,
+            "SteepMoonlight locks when Gold < 60 with 2 options total");
 
         p2.Gold = 100;
         CardModel defend = p2.Deck.Cards.First(c => c is DefendIronclad);
         var ev2 = BeginEventForPlayer<ThingsSunDriedMoonlight>(p2, run2);
-        Assert(!ev2.CurrentOptions[1].IsLocked, "SteepMoonlight unlocks when Gold >= 60");
+        Assert(ev2.CurrentOptions.Count == 2 && !ev2.CurrentOptions[1].IsLocked, "SteepMoonlight unlocks when Gold >= 60");
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => ReferenceEquals(c, defend))))
             await ev2.CurrentOptions[1].Chosen();
         Assert(ev2.IsFinished && p2.Gold == 40 && defend.Enchantment is Steady && defend.Keywords.Contains(CardKeyword.Retain),
             "SteepMoonlight deducted 60 Gold and enchanted card with Steady (Retain)");
 
-        // Option 3: Cup a Wisp of Glow -> Heal 18 HP
-        RunState run3 = SetupTestRun("dry-3");
+        // Conditional LEAVE fallback ONLY appears when BOTH options are locked (no CUP_GLIMMER heal)
+        RunState run3 = SetupTestRun("dry-3-leave");
         Player p3 = run3.Players[0];
-        p3.Creature.SetCurrentHpInternal(30);
+        p3.Gold = 0;
+        foreach (CardModel c in p3.Deck.Cards.Where(c => ModelDb.Enchantment<Steady>().CanEnchant(c)))
+            CardCmd.Enchant<Steady>(c, 1m);
+        Assert(p3.Deck.Cards.All(c => !ModelDb.Enchantment<ThingsSunscorched>().CanEnchant(c)),
+            "All cards in deck are already enchanted and ineligible for Sunscorched");
         var ev3 = BeginEventForPlayer<ThingsSunDriedMoonlight>(p3, run3);
+        Assert(ev3.CurrentOptions.Count == 3
+            && ev3.CurrentOptions[0].IsLocked
+            && ev3.CurrentOptions[1].IsLocked
+            && !ev3.CurrentOptions[2].IsLocked
+            && ev3.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "SunDriedMoonlight exposes conditional LEAVE fallback when both options are locked");
         await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && p3.Creature.CurrentHp == 30 + ThingsSunDriedMoonlight.GlimmerHeal,
-            "CupGlimmer healed 18 HP cleanly at zero cost");
+        Assert(ev3.IsFinished, "SunDriedMoonlight conditional LEAVE finishes cleanly");
     }
 
     private static (CombatState Combat, CombatRoom Room, Player Player, Creature AstrolabeCreature, ThingsTwinAstrolabe Astrolabe)
@@ -2527,6 +2644,7 @@ public partial class DepthsProbeNode : Node
 
         var (run, journey, map) = SetupJourneyActRun("train-ev-route");
         run.Players[0].Gold = 200; // Satisfy ThingsTrainAuction.IsAllowed(Gold >= 15)
+        CardCmd.Upgrade(run.Players[0].Deck.Cards[0]); // Satisfy ThingsLuggageRack.IsAllowed(upgraded card or tradable Common/Uncommon relic)
         JourneyRailwayPlan plan = map.RailwayPlan;
 
         // Non-rail Corridor node -> MUST return false
@@ -2585,12 +2703,31 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyLuggageRackAsync()
     {
-        // 1. SWAP_SUITCASE: locked with 0 Common/Uncommon tradable relics; unlocked with owned -> SELECT_RELIC -> CHOOSE_OFFER -> BACK -> confirm trade
+        // 0. IsAllowed gating: requires a tradable Common/Uncommon relic OR >= 1 upgraded card
+        RunState runGate = SetupTestRun("lug-gate");
+        Player pg = runGate.Players[0];
+        Assert(!ModelDb.Event<ThingsLuggageRack>().IsAllowed(runGate),
+            "LuggageRack.IsAllowed is false on bare starter deck (0 tradable Common/Uncommon relics, 0 upgraded cards)");
+        pg.AddRelicInternal(ModelDb.AllRelics.First(r => r.IsTradable && r.Rarity == RelicRarity.Common).ToMutable());
+        Assert(ModelDb.Event<ThingsLuggageRack>().IsAllowed(runGate),
+            "LuggageRack.IsAllowed is true when owning a tradable Common/Uncommon relic");
+
+        RunState runGateUpg = SetupTestRun("lug-gate-upg");
+        CardCmd.Upgrade(runGateUpg.Players[0].Deck.Cards[0]);
+        Assert(ModelDb.Event<ThingsLuggageRack>().IsAllowed(runGateUpg),
+            "LuggageRack.IsAllowed is true when owning >= 1 upgraded card");
+
+        // 1. SWAP_SUITCASE: locked with 0 Common/Uncommon tradable relics (both locked -> LEAVE fallback);
+        //    unlocked with owned -> 2 options -> SELECT_RELIC -> CHOOSE_OFFER -> BACK -> confirm trade
         RunState run1 = SetupTestRun("lug-1");
         Player p1 = run1.Players[0];
         var evLocked = BeginEventForPlayer<ThingsLuggageRack>(p1, run1);
-        Assert(evLocked.CurrentOptions.Count == 3 && evLocked.CurrentOptions[0].IsLocked,
-            "LuggageRack locks SWAP_SUITCASE when owning no tradable Common/Uncommon relic");
+        Assert(evLocked.CurrentOptions.Count == 3
+            && evLocked.CurrentOptions[0].IsLocked
+            && evLocked.CurrentOptions[1].IsLocked
+            && !evLocked.CurrentOptions[2].IsLocked
+            && evLocked.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "LuggageRack locks both SWAP_SUITCASE and OPEN_PARCEL on bare deck and shows conditional LEAVE fallback");
 
         RelicModel ownedCommon = ModelDb.AllRelics
             .First(r => r.IsTradable && r.Rarity == RelicRarity.Common)
@@ -2602,7 +2739,8 @@ public partial class DepthsProbeNode : Node
         p1.AddRelicInternal(ownedUncommon);
 
         var ev1 = BeginEventForPlayer<ThingsLuggageRack>(p1, run1);
-        Assert(!ev1.CurrentOptions[0].IsLocked, "SWAP_SUITCASE unlocks when owning tradable Common/Uncommon relics");
+        Assert(ev1.CurrentOptions.Count == 2 && !ev1.CurrentOptions[0].IsLocked && ev1.CurrentOptions[1].IsLocked,
+            "LuggageRack exposes 2 options (SWAP_SUITCASE unlocked, OPEN_PARCEL_LOCKED) when owning tradable Common/Uncommon relics");
         Assert(ev1.ShopOffer != null && ev1.ShopOffer.Rarity == RelicRarity.Shop,
             $"LuggageRack rolled a Shop offer (got {ev1.ShopOffer?.Id.Entry}, {ev1.ShopOffer?.Rarity})");
         Assert(ev1.RareOffer != null && ev1.RareOffer.Rarity is RelicRarity.Rare or RelicRarity.Uncommon,
@@ -2632,7 +2770,7 @@ public partial class DepthsProbeNode : Node
 
         // SELECT_RELIC -> BACK -> INITIAL
         await ev1.CurrentOptions[2].Chosen();
-        Assert(!ev1.IsFinished && ev1.CurrentOptions.Count == 3
+        Assert(!ev1.IsFinished && ev1.CurrentOptions.Count == 2
             && ev1.CurrentOptions[0].TextKey.EndsWith(".SWAP_SUITCASE", StringComparison.Ordinal),
             "BACK from SELECT_RELIC returns cleanly to INITIAL");
 
@@ -2665,32 +2803,52 @@ public partial class DepthsProbeNode : Node
         Assert(ev1b.IsFinished && !p1b.Relics.Contains(ownedShopTrade) && p1b.Relics.Any(r => r.Id == expectedShopOffer.Id),
             $"SWAP_SUITCASE TAKE_SHOP traded owned relic for Shop offer {expectedShopOffer.Id.Entry}");
 
-        // 2. OPEN_PARCEL: downgrades 1 random upgraded card & adds 1 of 3 cross-class Upgraded Uncommon/Rare cards
+        // 2. OPEN_PARCEL: pick 1 of 3 cross-class Upgraded Uncommon/Rare cards, then choose 1 Upgraded card in Deck to Downgrade
         RunState run2 = SetupTestRun("lug-2");
         Player p2 = run2.Players[0];
-        CardModel upgradedCard = p2.Deck.Cards[0];
-        CardCmd.Upgrade(upgradedCard);
+        CardModel upgradedKeep = p2.Deck.Cards[0];
+        CardModel upgradedVictim = p2.Deck.Cards[1];
+        CardCmd.Upgrade(upgradedKeep);
+        CardCmd.Upgrade(upgradedVictim);
         int deck2Before = p2.Deck.Cards.Count;
         int gold2Before = p2.Gold;
         var ev2 = BeginEventForPlayer<ThingsLuggageRack>(p2, run2);
-        Assert(!ev2.CurrentOptions[1].IsLocked && ev2.CurrentOptions[1].TextKey.EndsWith(".OPEN_PARCEL", StringComparison.Ordinal),
-            "OPEN_PARCEL unlocked when owning >= 1 upgraded card");
+        Assert(ev2.CurrentOptions.Count == 2
+            && !ev2.CurrentOptions[1].IsLocked
+            && ev2.CurrentOptions[1].TextKey.EndsWith(".OPEN_PARCEL", StringComparison.Ordinal),
+            "OPEN_PARCEL unlocked with 2 options total when owning >= 1 upgraded card");
 
-        // Cancel preserves upgraded card and stays on INITIAL
+        // Cancel on step 1 (cross-class grid) preserves upgraded cards and stays on INITIAL
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(-1)))
             await ev2.CurrentOptions[1].Chosen();
-        Assert(!ev2.IsFinished && upgradedCard.IsUpgraded && p2.Deck.Cards.Count == deck2Before,
-            "OPEN_PARCEL cancel keeps upgraded card intact and returns to INITIAL");
+        Assert(!ev2.IsFinished && upgradedKeep.IsUpgraded && upgradedVictim.IsUpgraded && p2.Deck.Cards.Count == deck2Before,
+            "OPEN_PARCEL cancel on step 1 keeps upgraded cards intact and returns to INITIAL");
 
-        var parcelSel = new ProbeCardSelector(0);
+        // Cancel on step 2 (downgrade picker) preserves upgraded cards and stays on INITIAL
+        var cancelStep2Sel = new ProbeSequenceCardSelector(
+            offers => [offers[0]],
+            _ => []);
+        using (ProbeRuntimeApi.UseSelector(cancelStep2Sel))
+            await ev2.CurrentOptions[1].Chosen();
+        Assert(!ev2.IsFinished && upgradedKeep.IsUpgraded && upgradedVictim.IsUpgraded && p2.Deck.Cards.Count == deck2Before,
+            "OPEN_PARCEL cancel on step 2 (downgrade) keeps upgraded cards intact and returns to INITIAL");
+
+        // Confirm step 1 (cross-class offer 0) + step 2 (explicitly choose upgradedVictim to downgrade)
+        var parcelSel = new ProbeSequenceCardSelector(
+            offers => [offers[0]],
+            deckOffers => deckOffers.Where(c => ReferenceEquals(c, upgradedVictim)).ToList());
         using (ProbeRuntimeApi.UseSelector(parcelSel))
             await ev2.CurrentOptions[1].Chosen();
         Assert(ev2.IsFinished, "OPEN_PARCEL finishes cleanly");
-        Assert(!upgradedCard.IsUpgraded, "OPEN_PARCEL downgraded the upgraded card in Deck");
-        Assert(p2.Gold == gold2Before, "OPEN_PARCEL spent 0 Gold when paying by downgrade");
-        Assert(parcelSel.LastOffered.Count == ThingsLuggageRack.CrossClassChoiceCount,
-            $"OPEN_PARCEL offered {ThingsLuggageRack.CrossClassChoiceCount} cards (got {parcelSel.LastOffered.Count})");
-        foreach (CardModel offerCard in parcelSel.LastOffered)
+        Assert(upgradedKeep.IsUpgraded && !upgradedVictim.IsUpgraded,
+            "OPEN_PARCEL downgraded exact player-chosen upgraded card and left other upgraded card untouched");
+        Assert(p2.Gold == gold2Before, "OPEN_PARCEL spent 0 Gold");
+        Assert(parcelSel.OfferedHistory.Count == 2,
+            $"OPEN_PARCEL prompted 2 selections (cross-class + downgrade, got {parcelSel.OfferedHistory.Count})");
+        IReadOnlyList<CardModel> crossClassOffers = parcelSel.OfferedHistory[0];
+        Assert(crossClassOffers.Count == ThingsLuggageRack.CrossClassChoiceCount,
+            $"OPEN_PARCEL offered {ThingsLuggageRack.CrossClassChoiceCount} cross-class cards (got {crossClassOffers.Count})");
+        foreach (CardModel offerCard in crossClassOffers)
         {
             Assert(offerCard.Pool.Id != p2.Character.CardPool.Id,
                 $"OPEN_PARCEL card {offerCard.Id.Entry} is cross-class");
@@ -2699,69 +2857,43 @@ public partial class DepthsProbeNode : Node
             Assert(offerCard.IsUpgraded || !offerCard.IsUpgradable,
                 $"OPEN_PARCEL card {offerCard.Id.Entry} is Upgraded");
         }
-        Assert(p2.Deck.Cards.Count == deck2Before + 1 && ReferenceEquals(p2.Deck.Cards[^1], parcelSel.LastOffered[0]),
+        Assert(parcelSel.OfferedHistory[1].Count == 2
+            && parcelSel.OfferedHistory[1].Contains(upgradedKeep)
+            && parcelSel.OfferedHistory[1].Contains(upgradedVictim),
+            "OPEN_PARCEL downgrade picker offered strictly the 2 upgraded deck cards");
+        Assert(p2.Deck.Cards.Count == deck2Before + 1 && ReferenceEquals(p2.Deck.Cards[^1], crossClassOffers[0]),
             "OPEN_PARCEL added chosen cross-class upgraded card to Deck");
 
-        // 3. OPEN_PARCEL_GOLD (spends 40G when 0 upgraded cards) & OPEN_PARCEL_LOCKED (< 40G & 0 upgraded)
+        // 3. OPEN_PARCEL_LOCKED even with plenty of Gold when 0 upgraded cards exist (no OPEN_PARCEL_GOLD / CHECK_COAT)
         RunState run3 = SetupTestRun("lug-3");
         Player p3 = run3.Players[0];
-        p3.Gold = 20;
+        p3.Gold = 200;
+        p3.AddRelicInternal(ModelDb.AllRelics.First(r => r.IsTradable && r.Rarity == RelicRarity.Common).ToMutable());
         var ev3Locked = BeginEventForPlayer<ThingsLuggageRack>(p3, run3);
-        Assert(ev3Locked.CurrentOptions[1].IsLocked, "OPEN_PARCEL locked with 0 upgraded cards and < 40 Gold");
-
-        p3.Gold = 100;
-        int deck3Before = p3.Deck.Cards.Count;
-        var ev3 = BeginEventForPlayer<ThingsLuggageRack>(p3, run3);
-        Assert(!ev3.CurrentOptions[1].IsLocked && ev3.CurrentOptions[1].TextKey.EndsWith(".OPEN_PARCEL_GOLD", StringComparison.Ordinal),
-            "OPEN_PARCEL_GOLD offered when 0 upgraded cards and Gold >= 40");
-        var parcelGoldSel = new ProbeCardSelector(0);
-        using (ProbeRuntimeApi.UseSelector(parcelGoldSel))
-            await ev3.CurrentOptions[1].Chosen();
-        Assert(ev3.IsFinished && p3.Gold == 100 - ThingsLuggageRack.ParcelGold,
-            $"OPEN_PARCEL_GOLD spent exactly {ThingsLuggageRack.ParcelGold} Gold");
-        Assert(p3.Deck.Cards.Count == deck3Before + 1 && parcelGoldSel.LastOffered.Count == ThingsLuggageRack.CrossClassChoiceCount,
-            "OPEN_PARCEL_GOLD added chosen cross-class card from 3 offers");
-        Assert(p3.Deck.Cards[^1].Pool.Id != p3.Character.CardPool.Id && (p3.Deck.Cards[^1].IsUpgraded || !p3.Deck.Cards[^1].IsUpgradable),
-            "OPEN_PARCEL_GOLD added card is cross-class and Upgraded");
-
-        // 4. CHECK_COAT (potion + 30G) & CHECK_COAT_GOLD (65G when potion belt full)
-        RunState run4 = SetupTestRun("lug-4");
-        Player p4 = run4.Players[0];
-        int g4 = p4.Gold;
-        var ev4 = BeginEventForPlayer<ThingsLuggageRack>(p4, run4);
-        Assert(ev4.CurrentOptions[2].TextKey.EndsWith(".CHECK_COAT", StringComparison.Ordinal),
-            "CHECK_COAT offered when player has open potion slot");
-        await ev4.CurrentOptions[2].Chosen();
-        Assert(ev4.IsFinished && p4.Potions.Count() == 1 && p4.Gold == g4 + ThingsLuggageRack.PocketGold,
-            $"CHECK_COAT procured 1 Potion and gained +{ThingsLuggageRack.PocketGold} Gold");
-
-        RunState run5 = SetupTestRun("lug-5");
-        Player p5 = run5.Players[0];
-        while (p5.HasOpenPotionSlots)
-            await PotionCmd.TryToProcure(ModelDb.Potion<BlockPotion>().ToMutable(), p5);
-        int g5 = p5.Gold;
-        var ev5 = BeginEventForPlayer<ThingsLuggageRack>(p5, run5);
-        Assert(ev5.CurrentOptions[2].TextKey.EndsWith(".CHECK_COAT_GOLD", StringComparison.Ordinal),
-            "CHECK_COAT_GOLD offered when potion belt is full");
-        await ev5.CurrentOptions[2].Chosen();
-        Assert(ev5.IsFinished && p5.Gold == g5 + ThingsLuggageRack.FullGold,
-            $"CHECK_COAT_GOLD gained +{ThingsLuggageRack.FullGold} Gold");
+        Assert(ev3Locked.CurrentOptions.Count == 2
+            && !ev3Locked.CurrentOptions[0].IsLocked
+            && ev3Locked.CurrentOptions[1].IsLocked
+            && ev3Locked.CurrentOptions[1].TextKey.EndsWith(".OPEN_PARCEL_LOCKED", StringComparison.Ordinal),
+            "OPEN_PARCEL stays locked as OPEN_PARCEL_LOCKED with 0 upgraded cards even at 200 Gold");
     }
 
     private async Task VerifyAfterHoursGalleyAndRelicsAsync()
     {
-        // 1. PACK_CLOCHE: locked with 0 potions; discards randomly rolled {TargetPotion}, obtains ThingsSilverCloche -> Turn 1 adds 0-cost universal dish
+        // 1. PACK_CLOCHE: 2 options total (PACK_CLOCHE, STEAL_STEW); locked with 0 potions; discards randomly rolled {TargetPotion},
+        //    obtains ThingsSilverCloche -> Turn 1 adds 0-cost universal dish
         RunState run1 = SetupTestRun("gal-1");
         Player p1 = run1.Players[0];
         var evLocked = BeginEventForPlayer<ThingsAfterHoursGalley>(p1, run1);
-        Assert(evLocked.CurrentOptions.Count == 3 && evLocked.CurrentOptions[0].IsLocked,
-            "AfterHoursGalley locks PACK_CLOCHE with 0 potions");
+        Assert(evLocked.CurrentOptions.Count == 2
+            && evLocked.CurrentOptions[0].IsLocked
+            && !evLocked.CurrentOptions[1].IsLocked,
+            "AfterHoursGalley exposes 2 options and locks PACK_CLOCHE with 0 potions");
 
         await PotionCmd.TryToProcure(ModelDb.Potion<BlockPotion>().ToMutable(), p1);
         await PotionCmd.TryToProcure(ModelDb.Potion<BlockPotion>().ToMutable(), p1);
         var ev1 = BeginEventForPlayer<ThingsAfterHoursGalley>(p1, run1);
-        Assert(!ev1.CurrentOptions[0].IsLocked && ev1.TargetPotion != null,
-            "AfterHoursGalley unlocks PACK_CLOCHE and rolls TargetPotion");
+        Assert(ev1.CurrentOptions.Count == 2 && !ev1.CurrentOptions[0].IsLocked && ev1.TargetPotion != null,
+            "AfterHoursGalley exposes 2 options, unlocks PACK_CLOCHE, and rolls TargetPotion");
         PotionModel rolledPotion = ev1.TargetPotion!;
         int potCountBefore = p1.Potions.Count();
         await ev1.CurrentOptions[0].Chosen();
@@ -2842,36 +2974,6 @@ public partial class DepthsProbeNode : Node
         SetTurnNumber(combat2, cp2, 1);
         Assert(stomach.ModifyHandDraw(cp2, 5m) == 5m, "Used-up ThingsStuffedStomach no longer reduces Turn 1 draw");
         DeactivateSyntheticCombat();
-
-        // 3. SIP_ESPRESSO (upgrades 1 Skill) & SIP_ESPRESSO_HEAL (heals 15 HP when no upgradable Skill)
-        RunState run3 = SetupTestRun("gal-3");
-        Player p3 = run3.Players[0];
-        var ev3 = BeginEventForPlayer<ThingsAfterHoursGalley>(p3, run3);
-        Assert(ev3.CurrentOptions[2].TextKey.EndsWith(".SIP_ESPRESSO", StringComparison.Ordinal),
-            "SIP_ESPRESSO offered when deck has upgradable Skill");
-        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(-1)))
-            await ev3.CurrentOptions[2].Chosen();
-        Assert(!ev3.IsFinished && p3.Deck.Cards.All(c => !c.IsUpgraded),
-            "SIP_ESPRESSO cancel returns to INITIAL with 0 upgrades");
-
-        var skillSel = new ProbeCardSelector(0);
-        using (ProbeRuntimeApi.UseSelector(skillSel))
-            await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && skillSel.LastOffered.Count > 0 && skillSel.LastOffered.All(c => c.Type == CardType.Skill),
-            "SIP_ESPRESSO only offered Skill cards");
-        Assert(skillSel.LastOffered[0].IsUpgraded, "SIP_ESPRESSO upgraded the chosen Skill card");
-
-        RunState run4 = SetupTestRun("gal-4");
-        Player p4 = run4.Players[0];
-        foreach (CardModel c in p4.Deck.Cards.Where(c => c.Type == CardType.Skill && c.IsUpgradable))
-            CardCmd.Upgrade(c);
-        p4.Creature.SetCurrentHpInternal(30);
-        var ev4 = BeginEventForPlayer<ThingsAfterHoursGalley>(p4, run4);
-        Assert(ev4.CurrentOptions[2].TextKey.EndsWith(".SIP_ESPRESSO_HEAL", StringComparison.Ordinal),
-            "SIP_ESPRESSO_HEAL offered when no upgradable Skill exists");
-        await ev4.CurrentOptions[2].Chosen();
-        Assert(ev4.IsFinished && p4.Creature.CurrentHp == 30 + ThingsAfterHoursGalley.EspressoHeal,
-            $"SIP_ESPRESSO_HEAL healed exact {ThingsAfterHoursGalley.EspressoHeal} HP");
     }
 
     private async Task VerifyCoalTenderAsync()
@@ -2994,7 +3096,9 @@ public partial class DepthsProbeNode : Node
         Assert(evLocked.CurrentOptions.Count == 2 && evLocked.CurrentOptions[0].IsLocked && !evLocked.CurrentOptions[1].IsLocked,
             "OpenSeaWindow locks LET_WIND_TAKE when only Basic cards exist and keeps HOLD_CORNERS unlocked");
 
-        // 2. Add 4 non-Basic transformable cards -> only non-Basic selectable, max 3 transformed AND upgraded
+        // 2. Add 4 non-Basic transformable cards -> only non-Basic selectable, max 2 transformed AND upgraded
+        Assert(ThingsOpenSeaWindow.MaxTransformCards == 2,
+            $"ThingsOpenSeaWindow.MaxTransformCards == 2 (got {ThingsOpenSeaWindow.MaxTransformCards})");
         CardModel nb1 = run1.CreateCard<PommelStrike>(p1);
         CardModel nb2 = run1.CreateCard<ShrugItOff>(p1);
         CardModel nb3 = run1.CreateCard<Anger>(p1);
@@ -3013,7 +3117,7 @@ public partial class DepthsProbeNode : Node
 
         int deckBefore = p1.Deck.Cards.Count;
         HashSet<CardModel> cardsBefore = p1.Deck.Cards.ToHashSet();
-        var multiSel = new ProbeMultiCardSelector(4); // asks for 4, capped by maxSelect == 3
+        var multiSel = new ProbeMultiCardSelector(4); // asks for 4, capped by maxSelect == 2
         using (ProbeRuntimeApi.UseSelector(multiSel))
             await ev1.CurrentOptions[0].Chosen();
 
@@ -3022,13 +3126,13 @@ public partial class DepthsProbeNode : Node
             "LET_WIND_TAKE strictly offers only non-Basic transformable cards");
         Assert(multiSel.LastMaxSelect == ThingsOpenSeaWindow.MaxTransformCards,
             $"LET_WIND_TAKE caps maxSelect at {ThingsOpenSeaWindow.MaxTransformCards} (got {multiSel.LastMaxSelect})");
-        Assert(p1.Deck.Cards.Count == deckBefore, "LET_WIND_TAKE preserves deck size after transforming 3 cards");
-        Assert(!p1.Deck.Cards.Contains(nb1) && !p1.Deck.Cards.Contains(nb2) && !p1.Deck.Cards.Contains(nb3) && p1.Deck.Cards.Contains(nb4),
-            "LET_WIND_TAKE transformed the 3 selected cards and left the 4th untouched");
+        Assert(p1.Deck.Cards.Count == deckBefore, "LET_WIND_TAKE preserves deck size after transforming 2 cards");
+        Assert(!p1.Deck.Cards.Contains(nb1) && !p1.Deck.Cards.Contains(nb2) && p1.Deck.Cards.Contains(nb3) && p1.Deck.Cards.Contains(nb4),
+            "LET_WIND_TAKE transformed the 2 selected cards and left the 3rd and 4th untouched");
         List<CardModel> transformedCards = p1.Deck.Cards.Where(c => !cardsBefore.Contains(c)).ToList();
-        Assert(transformedCards.Count == 3, $"LET_WIND_TAKE produced 3 transformed cards (got {transformedCards.Count})");
-        Assert(transformedCards.All(c => c.IsUpgraded || !c.IsUpgradable) && transformedCards.Count(c => c.IsUpgraded) == 3,
-            "LET_WIND_TAKE upgraded all 3 transformed cards");
+        Assert(transformedCards.Count == 2, $"LET_WIND_TAKE produced 2 transformed cards (got {transformedCards.Count})");
+        Assert(transformedCards.All(c => c.IsUpgraded || !c.IsUpgradable) && transformedCards.Count(c => c.IsUpgraded) == 2,
+            "LET_WIND_TAKE upgraded both transformed cards");
 
         // 3. HOLD_CORNERS: cancelable 1-card removal
         RunState run2 = SetupTestRun("sea-2");
@@ -3048,7 +3152,7 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyUnclaimedFreightAndRelicsAsync()
     {
-        // 1. Page 1 PRY_SEAL -> Page 2 OPENED -> TAKE_RELIC (obtains offered contraband relic + adds 1 Curse)
+        // 1. Page 1 PRY_SEAL -> Page 2 OPENED -> TAKE_RELIC (obtains offered contraband relic with NO Curse)
         RunState run1 = SetupTestRun("freight-1");
         Player p1 = run1.Players[0];
         int cursesBefore = p1.Deck.Cards.Count(c => c.Type == CardType.Curse);
@@ -3064,31 +3168,31 @@ public partial class DepthsProbeNode : Node
         await ev1.CurrentOptions[0].Chosen();
         Assert(!ev1.IsFinished && ev1.CurrentOptions.Count == 2
             && ev1.CurrentOptions[0].TextKey.EndsWith(".TAKE_RELIC", StringComparison.Ordinal)
-            && ev1.CurrentOptions[1].TextKey.EndsWith(".TAKE_MANIFEST", StringComparison.Ordinal),
-            "PRY_SEAL transitions to Page 2 OPENED (TAKE_RELIC / TAKE_MANIFEST)");
+            && ev1.CurrentOptions[1].TextKey.EndsWith(".LEAVE_CURSED", StringComparison.Ordinal),
+            "PRY_SEAL transitions to Page 2 OPENED (TAKE_RELIC / LEAVE_CURSED)");
 
         await ev1.CurrentOptions[0].Chosen();
         Assert(ev1.IsFinished, "TAKE_RELIC finishes UnclaimedFreight");
         Assert(p1.Relics.Any(r => r.Id == offered.Id),
             $"TAKE_RELIC obtained offered contraband relic {offered.Id.Entry}");
-        Assert(p1.Deck.Cards.Count(c => c.Type == CardType.Curse) == cursesBefore + 1,
-            "TAKE_RELIC added 1 random Curse to Deck");
+        Assert(p1.Deck.Cards.Count(c => c.Type == CardType.Curse) == cursesBefore,
+            "TAKE_RELIC added NO Curse to Deck");
 
-        // 2. Page 1 PRY_SEAL -> Page 2 OPENED -> TAKE_MANIFEST (+55G, no Curse, no Relic)
+        // 2. Page 1 PRY_SEAL -> Page 2 OPENED -> LEAVE_CURSED (0 Gold, 0 Relic, adds 1 random Curse)
         RunState run2 = SetupTestRun("freight-2");
         Player p2 = run2.Players[0];
         int g2 = p2.Gold;
-        int d2 = p2.Deck.Cards.Count;
+        int curses2Before = p2.Deck.Cards.Count(c => c.Type == CardType.Curse);
         int r2 = p2.Relics.Count;
         var ev2 = BeginEventForPlayer<ThingsUnclaimedFreight>(p2, run2);
         await ev2.CurrentOptions[0].Chosen();
-        Assert(!ev2.IsFinished && ev2.CurrentOptions.Count == 2, "UnclaimedFreight Page 2 ready for TAKE_MANIFEST");
+        Assert(!ev2.IsFinished && ev2.CurrentOptions.Count == 2, "UnclaimedFreight Page 2 ready for LEAVE_CURSED");
         await ev2.CurrentOptions[1].Chosen();
         Assert(ev2.IsFinished
-            && p2.Gold == g2 + ThingsUnclaimedFreight.ManifestGold
-            && p2.Deck.Cards.Count == d2
-            && p2.Relics.Count == r2,
-            $"TAKE_MANIFEST gained +{ThingsUnclaimedFreight.ManifestGold} Gold with no Curse or Relic");
+            && p2.Gold == g2
+            && p2.Relics.Count == r2
+            && p2.Deck.Cards.Count(c => c.Type == CardType.Curse) == curses2Before + 1,
+            "LEAVE_CURSED granted 0 Gold, 0 Relic, and added 1 random Curse to Deck");
 
         // 3. Runtime test: ThingsBallastSleeper (+250G on pickup, -1 Energy on Turn 1 of combat)
         RunState run3 = SetupTestRun("freight-ballast");
@@ -3549,7 +3653,7 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyStarBlankQuestAndRelicsAsync()
     {
-        // 1. Option 2 (SHATTER_SCRAP) upgrades 1 Attack + 1 Skill
+        // 1. Option 2 (SHATTER_SCRAP) randomly upgrades up to 2 cards of any type
         RunState run1 = SetupTestRun("star-scrap", withAct3Map: true);
         Player p1 = run1.Players[0];
         var ev1 = BeginEventForPlayer<ThingsStarBlank>(p1, run1);
@@ -3559,25 +3663,20 @@ public partial class DepthsProbeNode : Node
             "ThingsStarBlank exposes TAKE_BLANK and SHATTER_SCRAP");
         await ev1.CurrentOptions[1].Chosen();
         Assert(ev1.IsFinished, "SHATTER_SCRAP finishes cleanly");
-        Assert(p1.Deck.Cards.Count(c => c.IsUpgraded && c.Type == CardType.Attack) == 1,
-            "SHATTER_SCRAP upgraded 1 Attack card");
-        Assert(p1.Deck.Cards.Count(c => c.IsUpgraded && c.Type == CardType.Skill) == 1,
-            "SHATTER_SCRAP upgraded 1 Skill card");
         Assert(p1.Deck.Cards.Count(c => c.IsUpgraded) == 2,
-            "SHATTER_SCRAP upgraded exactly 2 cards total");
+            "SHATTER_SCRAP randomly upgraded exactly 2 cards of any type");
 
-        // 2. When all cards upgraded, Option 2 switches to SHATTER_SCRAP_GOLD (+50G)
-        RunState run2 = SetupTestRun("star-scrap-gold", withAct3Map: true);
+        // 2. When all cards upgraded, Option 2 locks as SHATTER_SCRAP_LOCKED (no SHATTER_SCRAP_GOLD)
+        RunState run2 = SetupTestRun("star-scrap-locked", withAct3Map: true);
         Player p2 = run2.Players[0];
         foreach (CardModel c in p2.Deck.Cards.Where(c => c.IsUpgradable))
             CardCmd.Upgrade(c);
-        int gold2Before = p2.Gold;
         var ev2 = BeginEventForPlayer<ThingsStarBlank>(p2, run2);
-        Assert(ev2.CurrentOptions[1].TextKey.EndsWith(".SHATTER_SCRAP_GOLD", StringComparison.Ordinal),
-            "ThingsStarBlank switches Option 2 to SHATTER_SCRAP_GOLD when 0 upgradable cards remain");
-        await ev2.CurrentOptions[1].Chosen();
-        Assert(ev2.IsFinished && p2.Gold == gold2Before + ThingsStarBlank.FallbackGold,
-            $"SHATTER_SCRAP_GOLD gained exact +{ThingsStarBlank.FallbackGold} Gold");
+        Assert(ev2.CurrentOptions.Count == 2
+            && !ev2.CurrentOptions[0].IsLocked
+            && ev2.CurrentOptions[1].IsLocked
+            && ev2.CurrentOptions[1].TextKey.EndsWith(".SHATTER_SCRAP_LOCKED", StringComparison.Ordinal),
+            "ThingsStarBlank locks Option 2 as SHATTER_SCRAP_LOCKED when 0 upgradable cards remain");
 
         // 3. Option 1 (TAKE_BLANK) adds ThingsStarBlankQuest & random ThingsForgeStarBlankRestSiteOption at RestSite
         static bool IsStarRelic(RelicModel r) => r is ThingsStarBlade or ThingsStarAegis or ThingsStarMirror;
@@ -3990,14 +4089,21 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyStampBookQuestAndGildedPassAsync()
     {
-        // 1. IsAllowed: false on Glory Act, true on ThingsJourney early node with reachable Rail + Corridor + Rest/Shop
+        // 1. IsAllowed: false on Glory Act, true on ThingsJourney early map with reachable RestSite+Shop, false on pre-Boss node
         RunState gloryRun = SetupTestRun("stamp-glory", withAct3Map: true);
         Assert(!ModelDb.Event<ThingsStampBookEvent>().IsAllowed(gloryRun),
             "ThingsStampBookEvent.IsAllowed is false on Glory Act");
 
+        var (preBossRun, _, preBossMap) = SetupJourneyActRun("stamp-preboss");
+        MapPoint preBossPt = preBossMap.GetAllMapPoints()
+            .First(mp => mp.PointType != MapPointType.Boss && mp.Children.All(c => c.PointType == MapPointType.Boss));
+        preBossRun.AddVisitedMapCoord(preBossPt.coord);
+        Assert(!ModelDb.Event<ThingsStampBookEvent>().IsAllowed(preBossRun),
+            "ThingsStampBookEvent.IsAllowed is false when RestSite + Shop are no longer reachable ahead");
+
         var (jRun, _, _) = SetupJourneyActRun("stamp-journey-allow");
         Assert(ModelDb.Event<ThingsStampBookEvent>().IsAllowed(jRun),
-            "ThingsStampBookEvent.IsAllowed is true on ThingsJourney early map");
+            "ThingsStampBookEvent.IsAllowed is true on ThingsJourney early map with reachable RestSite + Shop");
 
         // 2. Option 2 (TEAR_PAGE): cancel works and confirm removes 1 card cleanly
         Player jp = jRun.Players[0];
@@ -4018,8 +4124,12 @@ public partial class DepthsProbeNode : Node
         Assert(evTear.IsFinished && jp.Deck.Cards.Count == deckBeforeTear - 1,
             "TEAR_PAGE removed 1 card and finished cleanly");
 
-        // 3. Option 1 (TAKE_BOOK) adds ThingsStampBookQuest (0/3); visiting Rail -> Corridor -> Rest/Shop -> 3/3 -> ThingsGildedPass (NO 30% heal!)
-        var (runBook, _, mapBook) = SetupJourneyActRun("stamp-book-quest");
+        // 3a. Order A (Rest Site first -> Shop second):
+        //     TAKE_BOOK -> 0/2 -> RestSite Stamp (1/2, removed from RestSite) -> Shop ThingsShopStamp (150G in RelicEntries[2])
+        //     -> consumed without occupying relic bar -> 2/2 completes quest & grants ThingsGildedPass (NO 30% heal)
+        Assert(ThingsStampBookQuest.TargetStamps == 2 && ThingsShopStamp.ShopStampCost == 150,
+            $"StampBook target=2 & ShopStampCost=150 (got {ThingsStampBookQuest.TargetStamps} / {ThingsShopStamp.ShopStampCost})");
+        var (runBook, _, _) = SetupJourneyActRun("stamp-book-quest");
         Player bp = runBook.Players[0];
         bp.Creature.SetCurrentHpInternal(40);
         int hpBeforeQuest = bp.Creature.CurrentHp;
@@ -4028,43 +4138,99 @@ public partial class DepthsProbeNode : Node
         await evBook.CurrentOptions[0].Chosen();
         Assert(evBook.IsFinished, "TAKE_BOOK finishes cleanly");
         ThingsStampBookQuest? maybeBook = bp.Deck.Cards.OfType<ThingsStampBookQuest>().FirstOrDefault();
-        Assert(maybeBook != null && maybeBook.DynamicVars["Stamps"].IntValue == 0
-            && !maybeBook.HasRailStamp && !maybeBook.HasCorridorStamp && !maybeBook.HasServiceStamp,
-            "TAKE_BOOK added ThingsStampBookQuest at 0/3 stamps");
+        Assert(maybeBook != null
+            && maybeBook.DynamicVars["Stamps"].IntValue == 0
+            && maybeBook.DynamicVars["Target"].IntValue == ThingsStampBookQuest.TargetStamps
+            && !maybeBook.HasRestStamp
+            && !maybeBook.HasShopStamp
+            && ThingsStampBookQuest.NeedsRestStamp(bp)
+            && ThingsStampBookQuest.NeedsShopStamp(bp),
+            "TAKE_BOOK added ThingsStampBookQuest at 0/2 stamps");
         ThingsStampBookQuest book = maybeBook!;
+        Assert(!ModelDb.Event<ThingsStampBookEvent>().IsAllowed(runBook),
+            "ThingsStampBookEvent.IsAllowed is false once player owns ThingsStampBookQuest");
 
-        JourneyRailwayPlan plan = mapBook.RailwayPlan;
-        MapPoint railPt = mapBook.GetAllMapPoints().First(mp =>
-            plan.IsRailStation(mp.coord) && mp.coord.row >= plan.StartRow
-            && mp.PointType is not (MapPointType.RestSite or MapPointType.Shop or MapPointType.Boss));
-        MapPoint corridorPt = mapBook.GetAllMapPoints().First(mp =>
-            !plan.IsRailStation(mp.coord)
-            && mp.PointType is not (MapPointType.RestSite or MapPointType.Shop or MapPointType.Boss));
-        MapPoint servicePt = mapBook.GetAllMapPoints().First(mp =>
-            mp.PointType is MapPointType.RestSite or MapPointType.Shop);
+        // Rest Site flow: ThingsStampBookRestSiteOption appears, sets HasRestStamp=true (1/2), and disappears afterward
+        List<RestSiteOption> restOpts1 = RestSiteOption.Generate(bp);
+        ThingsStampBookRestSiteOption? stampRestOpt = restOpts1.OfType<ThingsStampBookRestSiteOption>().SingleOrDefault();
+        Assert(stampRestOpt != null && stampRestOpt.OptionId == "THINGS_STAMP_BOOK",
+            "RestSiteOption.Generate includes ThingsStampBookRestSiteOption (OptionId == THINGS_STAMP_BOOK)");
+        bool restSelected = await stampRestOpt!.OnSelect();
+        Assert(restSelected
+            && book.HasRestStamp
+            && !book.HasShopStamp
+            && book.DynamicVars["Stamps"].IntValue == 1
+            && bp.Deck.Cards.Contains(book)
+            && bp.GetRelic<ThingsGildedPass>() == null
+            && !ThingsStampBookQuest.NeedsRestStamp(bp)
+            && ThingsStampBookQuest.NeedsShopStamp(bp),
+            "RestSite Stamp option progresses StampBook to 1/2 (HasRestStamp=true)");
 
-        runBook.AddVisitedMapCoord(railPt.coord);
-        await Hook.AfterRoomEntered(runBook, new EventRoom(ModelDb.Event<ThingsLuggageRack>()));
-        Assert(book.HasRailStamp && !book.HasCorridorStamp && !book.HasServiceStamp
-            && book.DynamicVars["Stamps"].IntValue == 1 && bp.Deck.Cards.Contains(book),
-            "Visiting non-service Railway station progresses StampBook to 1/3");
+        SerializableCard savedBook = book.ToSerializable();
+        var restoredBook = (ThingsStampBookQuest)CardModel.FromSerializable(savedBook);
+        Assert(restoredBook.HasRestStamp && !restoredBook.HasShopStamp && restoredBook.DynamicVars["Stamps"].IntValue == 1,
+            "ThingsStampBookQuest preserves HasRestStamp/HasShopStamp through Save/Load");
 
-        runBook.AddVisitedMapCoord(corridorPt.coord);
-        await Hook.AfterRoomEntered(runBook, new EventRoom(ModelDb.Event<ThingsCrackedArmillary>()));
-        Assert(book.HasRailStamp && book.HasCorridorStamp && !book.HasServiceStamp
-            && book.DynamicVars["Stamps"].IntValue == 2 && bp.Deck.Cards.Contains(book),
-            "Visiting non-service Corridor node progresses StampBook to 2/3");
+        Assert(!RestSiteOption.Generate(bp).OfType<ThingsStampBookRestSiteOption>().Any(),
+            "ThingsStampBookRestSiteOption is no longer offered after stamping at RestSite");
 
-        runBook.AddVisitedMapCoord(servicePt.coord);
-        AbstractRoom serviceRoom = servicePt.PointType == MapPointType.RestSite ? new RestSiteRoom() : new MerchantRoom();
-        await Hook.AfterRoomEntered(runBook, serviceRoom);
-        Assert(book.HasRailStamp && book.HasCorridorStamp && book.HasServiceStamp
-            && book.DynamicVars["Stamps"].IntValue == 3,
-            "Visiting RestSite/Shop completes StampBook at 3/3");
+        // Shop flow: MerchantInventory.CreateForNormalMerchant puts ThingsShopStamp in RelicEntries[2] at base Cost == 150
+        MerchantInventory shopInvA = MerchantInventory.CreateForNormalMerchant(bp);
+        Assert(shopInvA.RelicEntries.Count == 3, $"Normal merchant has 3 relic entries (got {shopInvA.RelicEntries.Count})");
+        MerchantRelicEntry stampEntryA = shopInvA.RelicEntries[2];
+        Assert(stampEntryA.Model is ThingsShopStamp && stampEntryA.Cost == ThingsShopStamp.ShopStampCost,
+            $"Shop slot 3 rolled ThingsShopStamp at exact Cost={ThingsShopStamp.ShopStampCost} (got {stampEntryA.Model?.Id.Entry}, cost={stampEntryA.Cost})");
+
+        await RelicCmd.Obtain(stampEntryA.Model!, bp);
+        Assert(book.HasRestStamp && book.HasShopStamp && book.DynamicVars["Stamps"].IntValue == 2,
+            "Purchasing ThingsShopStamp completes StampBook at 2/2");
+        Assert(!bp.Relics.Any(r => r is ThingsShopStamp),
+            "ThingsShopStamp is immediately removed from player Relics (does NOT occupy relic bar)");
         Assert(!bp.Deck.Cards.Contains(book), "Completed StampBook removed from Deck");
         Assert(bp.GetRelic<ThingsGildedPass>() != null, "Completed StampBook granted ThingsGildedPass");
         Assert(bp.Creature.CurrentHp == hpBeforeQuest,
             $"Completing StampBook does NOT heal 30% HP (HP remained {bp.Creature.CurrentHp})");
+
+        // 3b. Order B (Reverse order: Shop stamp first -> 1/2, shop no longer rolls ThingsShopStamp -> Rest Site second -> GildedPass)
+        var (runRev, _, _) = SetupJourneyActRun("stamp-book-reverse");
+        Player rp = runRev.Players[0];
+        var evRev = BeginEventForPlayer<ThingsStampBookEvent>(rp, runRev);
+        await evRev.CurrentOptions[0].Chosen();
+        ThingsStampBookQuest revBook = rp.Deck.Cards.OfType<ThingsStampBookQuest>().Single();
+
+        MerchantInventory shopInvRev1 = MerchantInventory.CreateForNormalMerchant(rp);
+        Assert(shopInvRev1.RelicEntries.Count == 3
+            && shopInvRev1.RelicEntries[2].Model is ThingsShopStamp
+            && shopInvRev1.RelicEntries[2].Cost == ThingsShopStamp.ShopStampCost,
+            "Reverse flow: Shop slot 3 rolls ThingsShopStamp at 150G before stamping");
+        await RelicCmd.Obtain(shopInvRev1.RelicEntries[2].Model!, rp);
+        Assert(!revBook.HasRestStamp
+            && revBook.HasShopStamp
+            && revBook.DynamicVars["Stamps"].IntValue == 1
+            && !rp.Relics.Any(r => r is ThingsShopStamp)
+            && rp.Deck.Cards.Contains(revBook)
+            && rp.GetRelic<ThingsGildedPass>() == null
+            && !ThingsStampBookQuest.NeedsShopStamp(rp)
+            && ThingsStampBookQuest.NeedsRestStamp(rp),
+            "Reverse flow: Shop stamp first progresses StampBook to 1/2 and removes ThingsShopStamp immediately");
+
+        MerchantInventory shopInvRev2 = MerchantInventory.CreateForNormalMerchant(rp);
+        Assert(shopInvRev2.RelicEntries.All(e => e.Model is not ThingsShopStamp),
+            "Reverse flow: subsequent Shop no longer rolls ThingsShopStamp once HasShopStamp is true");
+
+        ThingsStampBookRestSiteOption? revRestOpt = RestSiteOption.Generate(rp)
+            .OfType<ThingsStampBookRestSiteOption>().SingleOrDefault();
+        Assert(revRestOpt != null, "Reverse flow: RestSite still offers ThingsStampBookRestSiteOption at 1/2");
+        bool revRestOk = await revRestOpt!.OnSelect();
+        Assert(revRestOk
+            && revBook.HasRestStamp
+            && revBook.HasShopStamp
+            && revBook.DynamicVars["Stamps"].IntValue == 2
+            && !rp.Deck.Cards.Contains(revBook)
+            && rp.GetRelic<ThingsGildedPass>() != null,
+            "Reverse flow: RestSite stamp second completes StampBook into ThingsGildedPass and removes quest");
+        Assert(!RestSiteOption.Generate(rp).OfType<ThingsStampBookRestSiteOption>().Any(),
+            "Reverse flow: RestSite no longer offers ThingsStampBookRestSiteOption after completion");
 
         // 4. Lethal combat check for ThingsGildedPass (200G -> 51 HP, one-time use, 2nd lethal kills)
         RunState passRun1 = SetupTestRun("gilded-pass-200g");
@@ -4163,24 +4329,40 @@ public partial class DepthsProbeNode : Node
             && !cleanPlayer.Deck.Cards.Contains(firstStrike) && cleanPlayer.Gold == goldBeforeClean,
             "GUILLOTINE non-Curse removal removes selected card without granting Curse bonus");
 
-        // 4. GUILLOTINE on Curse -> removes Curse, grants +40 Gold, and upgrades 1 random upgradable card in Deck
+        // 4a. GUILLOTINE on Curse -> removes Curse, grants NO Gold, and randomly downgrades 1 Upgraded card in Deck
         RunState curseRun = SetupJourneyActRun("bindery-guillotine-curse").Run;
         Player cursePlayer = curseRun.Players[0];
         CardModel injury = curseRun.CreateCard<Injury>(cursePlayer);
         await CardPileCmd.Add(injury, PileType.Deck);
-        foreach (CardModel c in cursePlayer.Deck.Cards.Where(c => c.IsUpgraded).ToArray())
-            await CardPileCmd.RemoveFromDeck(c);
-        int upgradableBefore = cursePlayer.Deck.Cards.Count(c => c.IsUpgradable);
-        Assert(upgradableBefore > 0 && cursePlayer.Deck.Cards.Any(c => !c.IsUpgraded), "Curse setup has upgradable cards");
+        CardCmd.Upgrade(cursePlayer.Deck.Cards[0]);
+        CardCmd.Upgrade(cursePlayer.Deck.Cards[1]);
+        int upgradedBeforeCurse = cursePlayer.Deck.Cards.Count(c => c.IsUpgraded);
+        Assert(upgradedBeforeCurse == 2, "Curse setup has 2 upgraded cards");
         int goldBeforeCurse = cursePlayer.Gold;
         var evCurse = BeginEventForPlayer<ThingsRotatingBindery>(cursePlayer, curseRun);
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => ReferenceEquals(c, injury))))
             await evCurse.CurrentOptions[1].Chosen();
         Assert(evCurse.IsFinished
             && !cursePlayer.Deck.Cards.Contains(injury)
-            && cursePlayer.Gold == goldBeforeCurse + ThingsRotatingBindery.CurseRemovalBonusGold
-            && cursePlayer.Deck.Cards.Any(c => c.IsUpgraded),
-            $"GUILLOTINE Curse removal granted +{ThingsRotatingBindery.CurseRemovalBonusGold} Gold and upgraded 1 Deck card");
+            && cursePlayer.Gold == goldBeforeCurse
+            && cursePlayer.Deck.Cards.Count(c => c.IsUpgraded) == upgradedBeforeCurse - 1,
+            "GUILLOTINE Curse removal granted 0 Gold and randomly downgraded 1 Upgraded card in Deck");
+
+        // 4b. GUILLOTINE on Curse with 0 upgraded cards -> skips downgrade gracefully and grants 0 Gold
+        RunState curseEmptyRun = SetupJourneyActRun("bindery-guillotine-curse-empty").Run;
+        Player curseEmptyPlayer = curseEmptyRun.Players[0];
+        CardModel injuryEmpty = curseEmptyRun.CreateCard<Injury>(curseEmptyPlayer);
+        await CardPileCmd.Add(injuryEmpty, PileType.Deck);
+        Assert(curseEmptyPlayer.Deck.Cards.All(c => !c.IsUpgraded), "Curse empty setup has 0 upgraded cards");
+        int goldBeforeCurseEmpty = curseEmptyPlayer.Gold;
+        var evCurseEmpty = BeginEventForPlayer<ThingsRotatingBindery>(curseEmptyPlayer, curseEmptyRun);
+        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => ReferenceEquals(c, injuryEmpty))))
+            await evCurseEmpty.CurrentOptions[1].Chosen();
+        Assert(evCurseEmpty.IsFinished
+            && !curseEmptyPlayer.Deck.Cards.Contains(injuryEmpty)
+            && curseEmptyPlayer.Gold == goldBeforeCurseEmpty
+            && curseEmptyPlayer.Deck.Cards.All(c => !c.IsUpgraded),
+            "GUILLOTINE Curse removal skips downgrade gracefully when 0 upgraded cards exist");
 
         // 5. 3-Page Modular Flow (INITIAL -> CHOOSE_TYPE -> CHOOSE_STAMP 3-of-4 rolled -> ThingsBoundFolio)
         foreach (var (typeIdx, expectedType) in new (int Idx, CardType Type)[]
@@ -5046,16 +5228,20 @@ public partial class DepthsProbeNode : Node
             "ThingsSunkenPostbox 2P passes cards clockwise and auto-upgrades cross-class receipts");
 
         // =====================================================================
-        // 4. ThingsWeightlessScale: Heavy Pan (-10 MaxHP + Folly + Upgrade all >=2) & Light Pan (Swift 2)
+        // 4. ThingsWeightlessScale: Heavy Pan (-40 MaxHP + Folly + Upgrade all >=1) & Light Pan (1 card Swift 2 / LIGHT_PAN_LOCKED)
         // =====================================================================
+        Assert(ThingsWeightlessScale.HeavyMaxHpLoss == 40
+            && ThingsWeightlessScale.HeavyMinCost == 1
+            && ThingsWeightlessScale.LightEnchantCount == 1,
+            $"ThingsWeightlessScale constants == (40 MaxHP, >=1 cost, 1 Swift card), got ({ThingsWeightlessScale.HeavyMaxHpLoss}, {ThingsWeightlessScale.HeavyMinCost}, {ThingsWeightlessScale.LightEnchantCount})");
         RunState wsHeavy = SetupTestRun("scale-heavy");
         Player wh = wsHeavy.Players[0];
-        CardModel heavyCard1 = wsHeavy.CreateCard(ModelDb.Card<Bash>(), wh);
-        CardModel heavyCard2 = wsHeavy.CreateCard(ModelDb.Card<Bludgeon>(), wh);
-        CardModel lightCard = wsHeavy.CreateCard(ModelDb.Card<Anger>(), wh);
-        await CardPileCmd.Add(heavyCard1, PileType.Deck);
-        await CardPileCmd.Add(heavyCard2, PileType.Deck);
-        await CardPileCmd.Add(lightCard, PileType.Deck);
+        CardModel heavyCard2Cost = wsHeavy.CreateCard(ModelDb.Card<Bash>(), wh);
+        CardModel heavyCard1Cost = wsHeavy.CreateCard(ModelDb.Card<PommelStrike>(), wh);
+        CardModel zeroCostCard = wsHeavy.CreateCard(ModelDb.Card<Anger>(), wh);
+        await CardPileCmd.Add(heavyCard2Cost, PileType.Deck);
+        await CardPileCmd.Add(heavyCard1Cost, PileType.Deck);
+        await CardPileCmd.Add(zeroCostCard, PileType.Deck);
         int maxHpBefore = wh.Creature.MaxHp;
         var evWsH = BeginEventForPlayer<ThingsWeightlessScale>(wh, wsHeavy);
         Assert(evWsH.CurrentOptions.Count == 2 && !evWsH.CurrentOptions[0].IsLocked,
@@ -5063,9 +5249,9 @@ public partial class DepthsProbeNode : Node
         await evWsH.CurrentOptions[0].Chosen(); // HEAVY_PAN
         Assert(evWsH.IsFinished
             && wh.Creature.MaxHp == maxHpBefore - ThingsWeightlessScale.HeavyMaxHpLoss
-            && heavyCard1.IsUpgraded && heavyCard2.IsUpgraded && !lightCard.IsUpgraded
+            && heavyCard2Cost.IsUpgraded && heavyCard1Cost.IsUpgraded && !zeroCostCard.IsUpgraded
             && wh.Deck.Cards.Any(c => c is MegaCrit.Sts2.Core.Models.Cards.Folly),
-            "ThingsWeightlessScale HEAVY_PAN loses 10 MaxHP, adds vanilla Folly, and upgrades ALL >=2-cost cards");
+            "ThingsWeightlessScale HEAVY_PAN loses 40 MaxHP, adds vanilla Folly, and upgrades ALL >=1-cost cards while leaving 0-cost unupgraded");
 
         RunState wsLight = SetupTestRun("scale-light");
         Player wl = wsLight.Players[0];
@@ -5073,7 +5259,18 @@ public partial class DepthsProbeNode : Node
         await evWsL.CurrentOptions[1].Chosen(); // LIGHT_PAN
         Assert(evWsL.IsFinished
             && wl.Deck.Cards.Count(c => c.Enchantment is MegaCrit.Sts2.Core.Models.Enchantments.Swift { Amount: ThingsWeightlessScale.SwiftAmount }) == ThingsWeightlessScale.LightEnchantCount,
-            "ThingsWeightlessScale LIGHT_PAN enchants 2 random cards with Swift 2");
+            "ThingsWeightlessScale LIGHT_PAN enchants 1 random card with Swift 2");
+
+        RunState wsLightLocked = SetupTestRun("scale-light-locked");
+        Player wll = wsLightLocked.Players[0];
+        foreach (CardModel c in wll.Deck.Cards.Where(c => ModelDb.Enchantment<Swift>().CanEnchant(c)))
+            CardCmd.Enchant<Swift>(c, 1m);
+        var evWsLL = BeginEventForPlayer<ThingsWeightlessScale>(wll, wsLightLocked);
+        Assert(evWsLL.CurrentOptions.Count == 2
+            && !evWsLL.CurrentOptions[0].IsLocked
+            && evWsLL.CurrentOptions[1].IsLocked
+            && evWsLL.CurrentOptions[1].TextKey.EndsWith(".LIGHT_PAN_LOCKED", StringComparison.Ordinal),
+            "ThingsWeightlessScale locks LIGHT_PAN as LIGHT_PAN_LOCKED when no enchantable cards remain");
 
         // =====================================================================
         // 5. ThingsTrainAuction & ThingsCorridorAuction: Shop Relic Pool, Bidding Loop, Fold = 0 Gold Lost
@@ -6149,14 +6346,14 @@ public partial class DepthsProbeNode : Node
 
         foreach (string lang in new[] { "zhs", "eng" })
         {
-            await CaptureEventScreen("things_luggage_rack", lang, 3, async (p, run) =>
+            await CaptureEventScreen("things_luggage_rack", lang, 2, async (p, run) =>
             {
                 await RelicCmd.Obtain(ModelDb.Relic<Lantern>().ToMutable(), p);
                 CardCmd.Upgrade(p.Deck.Cards.First(c => c.IsUpgradable));
                 return (BeginEventForPlayer<ThingsLuggageRack>(p, run), null);
             });
 
-            await CaptureEventScreen("things_after_hours_galley", lang, 3, async (p, run) =>
+            await CaptureEventScreen("things_after_hours_galley", lang, 2, async (p, run) =>
             {
                 await PotionCmd.TryToProcure(ModelDb.Potion<FirePotion>().ToMutable(), p);
                 return (BeginEventForPlayer<ThingsAfterHoursGalley>(p, run), null);
@@ -6542,9 +6739,8 @@ public partial class DepthsProbeNode : Node
             Player cardPlayer = cardRun.Players[0];
 
             ThingsStampBookQuest stamp0 = cardRun.CreateCard<ThingsStampBookQuest>(cardPlayer);
-            ThingsStampBookQuest stamp2 = cardRun.CreateCard<ThingsStampBookQuest>(cardPlayer);
-            stamp2.HasRailStamp = true;
-            stamp2.HasCorridorStamp = true;
+            ThingsStampBookQuest stamp1 = cardRun.CreateCard<ThingsStampBookQuest>(cardPlayer);
+            stamp1.HasRestStamp = true;
 
             (string FileName, CardModel Card)[] questCardsToRender =
             [
@@ -6552,8 +6748,8 @@ public partial class DepthsProbeNode : Node
                 ("quest-card-express_mail-zhs.png", cardRun.CreateCard<ThingsExpressMail>(cardPlayer)),
                 ("quest-card-star_blank-zhs.png", cardRun.CreateCard<ThingsStarBlankQuest>(cardPlayer)),
                 ("quest-card-broken_finch-zhs.png", cardRun.CreateCard<ThingsBrokenFinchQuest>(cardPlayer)),
-                ("quest-card-stamp_book_0of3-zhs.png", stamp0),
-                ("quest-card-stamp_book_2of3-zhs.png", stamp2),
+                ("quest-card-stamp_book_0of2-zhs.png", stamp0),
+                ("quest-card-stamp_book_1of2-zhs.png", stamp1),
             ];
 
             foreach (var (fileName, cardModel) in questCardsToRender)
@@ -6839,60 +7035,43 @@ public partial class DepthsProbeNode : Node
                     MapPointType.Shop,
                     mapRun.CreateCard<ThingsExpressMail>(mapPlayer));
 
-                // Visual Journey 3-Stamp Node Triad for 错印的集章册
+                // Visual Journey 2-Stamp Node Pair for 错印的集章册
                 {
                     var root = new Control { Size = mapView.Size };
                     mapView.AddChild(root);
                     root.AddChild(new ColorRect { Size = mapView.Size, Color = new Color("#171c24") });
                     root.AddChild(new ColorRect { Position = Vector2.Zero, Size = new Vector2(900, 50), Color = new Color("#11151d") });
                     root.AddChild(new ColorRect { Position = new Vector2(0, 50), Size = new Vector2(900, 2), Color = new Color("#3a4457") });
-                    AddLabel(root, "征程三格集章路线 · 错印的集章册（原生 NNormalMapPoint 节点）", new Vector2(26, 12), 21, new Color("#f2cf66"));
+                    AddLabel(root, "征程双格集章路线 · 错印的集章册（休息处盖章 + 商店购章）", new Vector2(26, 12), 21, new Color("#f2cf66"));
 
                     AddBorderedCard(root, new Vector2(36, 72), new Vector2(828, 296),
                         ThingsJourney.JourneyMapBgColor, new Color("#7f6c53"), 3f);
 
-                    // Stamp 1: Railway Station
-                    AddBorderedCard(root, new Vector2(60, 102), new Vector2(236, 236),
-                        new Color("#d7cab0"), new Color("#4f6b8a"), 2.5f);
-                    // Stylized twin coastal rail tracks behind the native node
-                    root.AddChild(new ColorRect { Position = new Vector2(84, 198), Size = new Vector2(188, 4), Color = new Color("#566678") });
-                    root.AddChild(new ColorRect { Position = new Vector2(84, 214), Size = new Vector2(188, 4), Color = new Color("#566678") });
-                    for (int s = 0; s < 7; s++)
-                        root.AddChild(new ColorRect { Position = new Vector2(96 + s * 26, 192), Size = new Vector2(5, 32), Color = new Color("#6e553b") });
-                    PlaceNativeMapPoint(root, new MapPoint(1, 5) { PointType = MapPointType.Unknown }, new Vector2(178, 206), 2.0f);
-                    AddLabel(root, "印章 1/3", new Vector2(60, 114), 17, new Color("#294a6d"), new Vector2(236, 24), HorizontalAlignment.Center);
-                    AddLabel(root, "铁道站点", new Vector2(60, 274), 22, new Color("#241d2a"), new Vector2(236, 30), HorizontalAlignment.Center);
-                    AddLabel(root, "任意铁道沿线节点", new Vector2(60, 306), 15, new Color("#5d4f43"), new Vector2(236, 22), HorizontalAlignment.Center);
-
-                    // Plus 1
-                    AddLabel(root, "+", new Vector2(296, 194), 34, new Color("#6e5224"), new Vector2(36, 40), HorizontalAlignment.Center);
-
-                    // Stamp 2: Corridor Room
-                    AddBorderedCard(root, new Vector2(332, 102), new Vector2(236, 236),
+                    // Stamp 1: Rest Site
+                    AddBorderedCard(root, new Vector2(84, 102), new Vector2(316, 236),
                         new Color("#d7cab0"), new Color("#8c7a62"), 2.5f);
-                    PlaceNativeMapPoint(root, new MapPoint(2, 6) { PointType = MapPointType.Monster }, new Vector2(450, 206), 2.0f);
-                    AddLabel(root, "印章 2/3", new Vector2(332, 114), 17, new Color("#6c5234"), new Vector2(236, 24), HorizontalAlignment.Center);
-                    AddLabel(root, "长廊房间", new Vector2(332, 274), 22, new Color("#241d2a"), new Vector2(236, 30), HorizontalAlignment.Center);
-                    AddLabel(root, "任意非铁道长廊节点", new Vector2(332, 306), 15, new Color("#5d4f43"), new Vector2(236, 22), HorizontalAlignment.Center);
+                    PlaceNativeMapPoint(root, new MapPoint(2, 6) { PointType = MapPointType.RestSite }, new Vector2(242, 206), 2.1f);
+                    AddLabel(root, "印章 1/2", new Vector2(84, 114), 17, new Color("#6c5234"), new Vector2(316, 24), HorizontalAlignment.Center);
+                    AddLabel(root, "休息处 · 盖章", new Vector2(84, 274), 22, new Color("#241d2a"), new Vector2(316, 30), HorizontalAlignment.Center);
+                    AddLabel(root, "休息处专属选项免费落章", new Vector2(84, 306), 15, new Color("#5d4f43"), new Vector2(316, 22), HorizontalAlignment.Center);
 
-                    // Plus 2
-                    AddLabel(root, "+", new Vector2(568, 194), 34, new Color("#6e5224"), new Vector2(36, 40), HorizontalAlignment.Center);
+                    // Plus
+                    AddLabel(root, "+", new Vector2(416, 194), 38, new Color("#6e5224"), new Vector2(68, 44), HorizontalAlignment.Center);
 
-                    // Stamp 3: Rest Site / Merchant
-                    AddBorderedCard(root, new Vector2(604, 102), new Vector2(236, 236),
+                    // Stamp 2: Merchant Shop
+                    AddBorderedCard(root, new Vector2(500, 102), new Vector2(316, 236),
                         new Color("#d7cab0"), new Color("#b8892d"), 2.5f);
-                    PlaceNativeMapPoint(root, new MapPoint(3, 7) { PointType = MapPointType.RestSite }, new Vector2(674, 206), 1.75f);
-                    PlaceNativeMapPoint(root, new MapPoint(4, 7) { PointType = MapPointType.Shop }, new Vector2(772, 206), 1.75f);
-                    AddLabel(root, "印章 3/3", new Vector2(604, 114), 17, new Color("#7d520c"), new Vector2(236, 24), HorizontalAlignment.Center);
-                    AddLabel(root, "休息处 或 商店", new Vector2(604, 274), 22, new Color("#241d2a"), new Vector2(236, 30), HorizontalAlignment.Center);
-                    AddLabel(root, "任意一处补给节点即可", new Vector2(604, 306), 15, new Color("#5d4f43"), new Vector2(236, 22), HorizontalAlignment.Center);
+                    PlaceNativeMapPoint(root, new MapPoint(4, 7) { PointType = MapPointType.Shop }, new Vector2(658, 206), 2.1f);
+                    AddLabel(root, "印章 2/2", new Vector2(500, 114), 17, new Color("#7d520c"), new Vector2(316, 24), HorizontalAlignment.Center);
+                    AddLabel(root, "商店 · 商铺印章", new Vector2(500, 274), 22, new Color("#241d2a"), new Vector2(316, 30), HorizontalAlignment.Center);
+                    AddLabel(root, $"商店遗物槽固定 {ThingsShopStamp.ShopStampCost} 金币购入", new Vector2(500, 306), 15, new Color("#5d4f43"), new Vector2(316, 22), HorizontalAlignment.Center);
 
                     // Bottom payoff strip with native NRelic preview of ThingsGildedPass
                     AddBorderedCard(root, new Vector2(36, 386), new Vector2(828, 110),
                         new Color("#11151d"), new Color("#c8a84e"), 2f);
                     AddLargeRelic(root, MutableRelic(ModelDb.Relic<ThingsGildedPass>(), mapPlayer), new Vector2(58, 397), 88f);
-                    AddLabel(root, "三章齐备（3/3）→ 自动移除集章册并换领「金边通票」", new Vector2(162, 402), 22, new Color("#f2cf66"));
-                    AddLabel(root, "铁道站 / 长廊房 / 休息处或商店各盖一章即可，不额外回血，直兑保命终极遗物",
+                    AddLabel(root, "两章齐备（2/2）→ 自动移除集章册并换领「金边通票」", new Vector2(162, 402), 22, new Color("#f2cf66"));
+                    AddLabel(root, "休息处盖章 + 商店 150 金币购入商铺印章（即刻消耗不占遗物栏），集齐直兑保命遗物",
                         new Vector2(162, 444), 16, new Color("#c4cedd"));
 
                     for (int f = 0; f < 3; f++)
@@ -6900,9 +7079,9 @@ public partial class DepthsProbeNode : Node
                     await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
                     using Image img = mapView.GetTexture().GetImage();
-                    const string triadPng = "quest-map-stamp_triad-zhs.png";
-                    Assert(img.SavePng(Path.Combine(output, triadPng)) == Error.Ok, $"Save {triadPng}");
-                    GD.Print($"[RenderQuestSeries] Saved {triadPng}");
+                    const string pairPng = "quest-map-stamp_pair-zhs.png";
+                    Assert(img.SavePng(Path.Combine(output, pairPng)) == Error.Ok, $"Save {pairPng}");
+                    GD.Print($"[RenderQuestSeries] Saved {pairPng}");
 
                     root.QueueFree();
                     await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -6953,7 +7132,7 @@ public partial class DepthsProbeNode : Node
                     (ModelDb.Relic<ThingsStarMirror>(), ModelDb.Relic<DollysMirror>(), "未冷的星坯 · 铸星"),
                     (ModelDb.Relic<ThingsClockworkFinch>(), ModelDb.Relic<MercuryHourglass>(), "发条机械雀 · 组装上弦"),
                     (ModelDb.Relic<ThingsClockworkFinchOverclocked>(), ModelDb.Relic<BagOfPreparation>(), "发条机械雀 · 超频改弦"),
-                    (ModelDb.Relic<ThingsGildedPass>(), ModelDb.Relic<LizardTail>(), "错印的集章册 · 3/3 兑换"),
+                    (ModelDb.Relic<ThingsGildedPass>(), ModelDb.Relic<LizardTail>(), "错印的集章册 · 2/2 兑换"),
                 ];
 
                 for (int i = 0; i < rows.Length; i++)
@@ -8639,6 +8818,24 @@ public partial class DepthsProbeNode : Node
             LastMinSelect = minSelect;
             LastMaxSelect = maxSelect;
             return Task.FromResult<IEnumerable<CardModel>>(LastOffered.Take(Math.Min(count, maxSelect)).ToList());
+        }
+
+        public CardRewardSelection GetSelectedCardReward(IReadOnlyList<CardCreationResult> options, IReadOnlyList<CardRewardAlternative> alternatives) =>
+            new() { card = options.FirstOrDefault()?.Card };
+    }
+
+    private sealed class ProbeSequenceCardSelector(params Func<IReadOnlyList<CardModel>, IEnumerable<CardModel>>[] steps) : ICardSelector
+    {
+        private int _stepIndex;
+        public List<List<CardModel>> OfferedHistory { get; } = [];
+
+        public Task<IEnumerable<CardModel>> GetSelectedCards(IEnumerable<CardModel> options, int minSelect, int maxSelect)
+        {
+            List<CardModel> offered = options.ToList();
+            OfferedHistory.Add(offered);
+            if (_stepIndex >= steps.Length)
+                return Task.FromResult<IEnumerable<CardModel>>([]);
+            return Task.FromResult(steps[_stepIndex++](offered));
         }
 
         public CardRewardSelection GetSelectedCardReward(IReadOnlyList<CardCreationResult> options, IReadOnlyList<CardRewardAlternative> alternatives) =>

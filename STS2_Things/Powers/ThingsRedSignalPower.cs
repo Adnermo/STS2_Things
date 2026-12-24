@@ -98,7 +98,7 @@ public sealed class ThingsRedSignalPower : ThingsPowerModel
         if (CombatState?.CurrentSide != CombatSide.Player)
             return;
 
-        if (cardPlay.Card.Type != CardType.Attack)
+        if (!cardPlay.IsFirstInSeries || cardPlay.Card.Type != CardType.Attack)
             return;
 
         if (Owner.Monster is not ThingsFoghornSignalman signalman || !signalman.IsRedSignal || signalman.IsPerformingMove)

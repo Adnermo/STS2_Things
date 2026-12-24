@@ -34,10 +34,11 @@ const OPEN_STATUSES = ["new", "triaged", "investigating", "needs_info"];
 const CLOSED_STATUSES = ["fixed_in_version", "external_mod", "duplicate", "not_a_bug", "wontfix", "resolved"];
 const BLOB_KINDS = ["checkpoint", "screenshot", "combat_replay"];
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CLIENT_REPORT_ID = /^[0-9a-f]{32}$/i;
 
 const SUMMARY_COLUMNS = [
   "id", "client_report_id", "created_at", "updated_at", "source", "description",
-  "game_version", "mod_version", "seed", "ascension", "act_index", "status", "developer_note",
+  "game_version", "mod_version", "seed", "ascension", "act_index", "status", "developer_note", "player_reply",
   "schema_version", "issue_fingerprint", "cluster_key", "cluster_title", "category",
   "attributed_mod_id", "fixed_in_version", "duplicate_of", "network_type",
   "has_checkpoint", "has_screenshot", "has_replay", "has_desync", "runtime_error_count",
@@ -336,6 +337,58 @@ async function receive(req, env) {
   }
 }
 
+async function reportStatus(req, env) {
+  const {data} = await readJson(req, 8192);
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return respond({error: "invalid_status_query"}, 422);
+  }
+  const rawIds = data.client_report_ids;
+  if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > 20
+    || !rawIds.every(v => typeof v === "string" && CLIENT_REPORT_ID.test(v))) {
+    return respond({error: "invalid_status_query"}, 422);
+  }
+
+  const lookupSet = new Set();
+  for (const raw of rawIds) {
+    lookupSet.add(raw.toLowerCase());
+    lookupSet.add(raw);
+  }
+  const lookupIds = [...lookupSet];
+
+  try {
+    const bucket = await rateBucket(req, "status");
+    if (!(await claimRate(env, bucket, 60))) {
+      return respond({error: "rate_limited"}, 429, {"retry-after": "3600"});
+    }
+
+    const placeholders = lookupIds.map(() => "?").join(",");
+    const rows = await env.DB.prepare(
+      "SELECT id,client_report_id,status,fixed_in_version,player_reply,updated_at FROM reports WHERE client_report_id IN (" + placeholders + ")"
+    ).bind(...lookupIds).all();
+
+    const items = (rows.results || []).map(row => {
+      const reply = (row.player_reply || "").trim();
+      let state;
+      if (row.status === "fixed_in_version") state = "fixed";
+      else if (reply.length > 0) state = "replied";
+      else if (OPEN_STATUSES.includes(row.status)) state = "open";
+      else state = "closed";
+      return {
+        client_report_id: row.client_report_id,
+        report_id: row.id,
+        state,
+        fixed_in_version: row.fixed_in_version || "",
+        player_reply: reply,
+        updated_at: row.updated_at || "",
+      };
+    });
+    return respond({ok: true, items});
+  } catch (err) {
+    console.error("status lookup error", err?.message);
+    return respond({error: "storage_unavailable"}, 503);
+  }
+}
+
 function parseStatusFilter(rawStatus) {
   if (!rawStatus || rawStatus === "all") return [];
   if (rawStatus === "open") return [...OPEN_STATUSES];
@@ -604,6 +657,13 @@ function validateTriagePatch(patch, allowedFields) {
     sets.push("developer_note=?");
     args.push(patch.developer_note);
   }
+  if (keys.includes("player_reply")) {
+    if (typeof patch.player_reply !== "string" || patch.player_reply.length > 1000) {
+      throw new RequestFailure(422, "invalid_player_reply");
+    }
+    sets.push("player_reply=?");
+    args.push(patch.player_reply.trim());
+  }
   if (keys.includes("category")) {
     if (typeof patch.category !== "string" || patch.category.length > 120) {
       throw new RequestFailure(422, "invalid_category");
@@ -652,11 +712,11 @@ function validateTriagePatch(patch, allowedFields) {
 }
 
 const SINGLE_PATCH_FIELDS = new Set([
-  "status", "developer_note", "category", "attributed_mod_id",
+  "status", "developer_note", "player_reply", "category", "attributed_mod_id",
   "fixed_in_version", "duplicate_of", "cluster_key", "cluster_title",
 ]);
 const BATCH_PATCH_FIELDS = new Set([
-  "status", "developer_note", "category", "attributed_mod_id",
+  "status", "developer_note", "player_reply", "category", "attributed_mod_id",
   "fixed_in_version", "duplicate_of",
 ]);
 
@@ -966,7 +1026,7 @@ export default {
       if (path === "/health" && method === "GET") {
         try {
           await env.DB.prepare(
-            "SELECT id,status,developer_note,updated_at,schema_version,payload_sha256,issue_fingerprint,cluster_key,attributed_mod_id,has_checkpoint,has_replay,has_desync FROM reports LIMIT 0"
+            "SELECT id,status,developer_note,player_reply,updated_at,schema_version,payload_sha256,issue_fingerprint,cluster_key,attributed_mod_id,has_checkpoint,has_replay,has_desync FROM reports LIMIT 0"
           ).all();
           await env.DB.prepare("SELECT report_id,kind,data_text FROM report_blobs LIMIT 0").all();
           await env.DB.prepare("SELECT bucket,count,updated_at FROM intake_rate LIMIT 0").all();
@@ -987,6 +1047,9 @@ export default {
       }
       if ((path === "/api/reports" || path === "/api/v1/reports") && method === "POST") {
         return await receive(request, env);
+      }
+      if ((path === "/api/reports/status" || path === "/api/v1/reports/status") && method === "POST") {
+        return await reportStatus(request, env);
       }
       if (path === "/" && method === "GET") return Response.redirect(url.origin + "/admin", 302);
       if (path === "/admin" && method === "GET") return htmlPage();

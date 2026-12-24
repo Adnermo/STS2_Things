@@ -20,8 +20,7 @@ namespace STS2_Things.Powers;
 /// Triggers at the start of the Enemy Turn (<see cref="BeforeSideTurnStart"/>) BEFORE enemy Block
 /// clear check in <c>Creature.AfterTurnStart</c>:
 /// - If the Teapot Hermit Crab still has remaining <c>Block &gt; 0</c>, its kettle boils over,
-///   flashing this power and granting <c>+Amount</c> <see cref="StrengthPower"/> (<c>+2</c> on A0,
-///   <c>+3</c> on A7+ <c>DeadlyEnemies</c>).
+///   flashing this power and granting <c>+Amount</c> <see cref="StrengthPower"/> (<c>+1</c> on A0/A7+).
 /// - Breaking the crab's Block during the Player Turn stops it from boiling over (<c>0</c> Strength)
 ///   and cools its idle animation back from <c>boiling_idle_loop</c> to <c>idle_loop</c>.
 /// </summary>

@@ -7,5 +7,7 @@
   "OPTION_THINGS_WIND_FINCH.description": "为[gold]停摆的机械雀[/gold]上紧发条，获得[gold]发条机械雀[/gold]（回合末随机造成伤害）。",
   "OPTION_THINGS_OVERCLOCK_FINCH.name": "超频",
   "OPTION_THINGS_OVERCLOCK_FINCH.descriptionStage2": "强化[gold]发条机械雀[/gold]：回合结束时额外获得[blue]{Block}[/blue]点[gold]格挡[/gold]。",
-  "OPTION_THINGS_OVERCLOCK_FINCH.description": "将[gold]发条机械雀[/gold]超频升级为[gold]超频机械雀[/gold]，强化攻防并解锁首回合额外抽牌。"
+  "OPTION_THINGS_OVERCLOCK_FINCH.description": "将[gold]发条机械雀[/gold]超频升级为[gold]超频机械雀[/gold]，强化攻防并解锁首回合额外抽牌。",
+  "OPTION_THINGS_STAMP_BOOK.name": "盖章",
+  "OPTION_THINGS_STAMP_BOOK.description": "为[gold]错印的集章册[/gold]盖上[gold]休息处[/gold]印章。集齐两章可获得[gold]金边通票[/gold]。"
 }

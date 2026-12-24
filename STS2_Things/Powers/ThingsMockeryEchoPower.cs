@@ -12,6 +12,7 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Compatibility;
 using STS2_Things.Core.Models;
 using STS2_Things.Monsters;
 using STS2_Things.Platform;
@@ -85,6 +86,8 @@ public sealed class ThingsMockeryEchoPower : ThingsPowerModel
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
         if (OwnerMockery is not { IsActiveFace: true } mockery || !Owner.IsAlive)
+            return;
+        if (ExternalCombatSimulationGuard.IsActive(Owner) || !cardPlay.IsFirstInSeries)
             return;
         if (Owner.CombatState is not { CurrentSide: CombatSide.Player } combatState)
             return;

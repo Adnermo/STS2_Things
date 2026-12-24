@@ -22,6 +22,7 @@ using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.Unlocks;
+using STS2_Things.Cards;
 using STS2_Things.Encounters;
 using STS2_Things.Modifiers;
 using STS2_Things.Monsters;
@@ -240,12 +241,13 @@ public partial class QuirkyHopperProbeNode : Node
         Scenario eternal = CreateScenario("QUIRKY_ETERNAL", addCurse: false, addFirePotion: false,
             configureDeck: static (run, player) => ReplaceDeck(player,
                 run.CreateCard<AscendersBane>(player), run.CreateCard<StrikeIronclad>(player)));
-        Assert(SelectCardToSteal(eternal.Hopper, eternal.Player).IsRemovable,
-            "Quirky Hopper must not steal Eternal cards such as Ascender's Bane.");
-        Scenario onlyEternal = CreateScenario("QUIRKY_ONLY_ETERNAL", addCurse: false, addFirePotion: false,
-            configureDeck: static (run, player) => ReplaceDeck(player, run.CreateCard<AscendersBane>(player)));
+        CardModel selectedEternal = SelectCardToSteal(eternal.Hopper, eternal.Player);
+        Assert(selectedEternal is AscendersBane,
+            $"Quirky Hopper must prioritize Eternal curses such as Ascender's Bane, got {selectedEternal.Id.Entry}.");
+        Scenario onlyQuest = CreateScenario("QUIRKY_ONLY_QUEST", addCurse: false, addFirePotion: false,
+            configureDeck: static (run, player) => ReplaceDeck(player, run.CreateCard<ThingsStampBookQuest>(player)));
         Assert(typeof(ThingsQuirkyHopper).GetMethod("SelectCardToSteal", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(onlyEternal.Hopper, [onlyEternal.Player]) is null, "An Eternal-only deck has no theft candidate.");
+            .Invoke(onlyQuest.Hopper, [onlyQuest.Player]) is null, "A Quest-only deck has no theft candidate.");
 
         Scenario common = CreateScenario(
             "QUIRKY_PRIORITY_COMMON",

@@ -495,6 +495,38 @@ public partial class NSunAndMoonBossBackground : Node2D
         return MapOrbUvToGlobal(centerUv + offsetUv);
     }
 
+    private ThingsChristmasHatDynamicPose? ComputeCelestialChristmasHatPose()
+    {
+        if (!IsInsideTree() || _presentationEnded)
+            return null;
+
+        bool isEclipse = _phase == CelestialPhase.Eclipse || _eclipseMix >= 0.55f;
+        bool isSun = !isEclipse && (_phase == CelestialPhase.Sun || _sunRiseProgress > _moonRiseProgress);
+        float rise = isEclipse ? MathF.Max(_moonRiseProgress, _sunRiseProgress) : (isSun ? _sunRiseProgress : _moonRiseProgress);
+        if (rise < 0.12f)
+            return null;
+
+        Vector2 centerUv = isEclipse
+            ? (_lastMoonCenterUv + _lastSunCenterUv) * 0.5f
+            : (isSun ? _lastSunCenterUv : _lastMoonCenterUv);
+        float radiusY = isEclipse
+            ? MathF.Max(_lastMoonRadiusY, _lastSunRadiusY)
+            : (isSun ? _lastSunRadiusY : _lastMoonRadiusY);
+
+        Vector2 topUv = new(centerUv.X, centerUv.Y - (radiusY * 0.86f));
+        Vector2 globalPos = MapOrbUvToGlobal(topUv);
+        float globalScaleY = MathF.Max(0.1f, GetGlobalTransform().Y.Length());
+        float hatWidth = 2f * radiusY * SegmentNominalHeight * globalScaleY * (isSun ? 0.58f : 0.66f);
+        float alpha = Mathf.Clamp((rise - 0.12f) / 0.24f, 0f, 1f);
+
+        return new ThingsChristmasHatDynamicPose(
+            GlobalPosition: globalPos,
+            GlobalRotationRad: Mathf.DegToRad(-6f),
+            HatWidthPx: hatWidth,
+            Visible: true,
+            Modulate: new Color(1f, 1f, 1f, alpha));
+    }
+
     public void PulseCoronaAbsorb()
     {
         _sunLuminance = MathF.Max(_sunLuminance, 1.48f);
@@ -578,6 +610,16 @@ public partial class NSunAndMoonBossBackground : Node2D
         _moonOrbLayer = GetNodeOrNull<ColorRect>("%MoonOrbLayer") ?? GetNodeOrNull<ColorRect>("MoonOrbLayer");
         _moonMat = _moonOrbLayer?.Material as ShaderMaterial;
         _moonCache = _moonMat != null ? new DirtyShaderCache(_moonMat) : null;
+
+        if (ThingsChristmasHatCatalog.IsSeasonActive() && _moonOrbLayer?.GetParent() is Node orbParent)
+        {
+            NThingsChristmasHat.CreateDynamic(
+                orbParent,
+                ComputeCelestialChristmasHatPose,
+                ThingsChristmasHatVariant.ClassicLeft,
+                nodeName: "SunAndMoonChristmasHat",
+                insertAfterSibling: _moonOrbLayer);
+        }
 
         _tidalWaveRear = GetNodeOrNull<ColorRect>("%TidalWaveRear") ?? GetNodeOrNull<ColorRect>("TidalWaveRear");
         _tidalRearMat = _tidalWaveRear?.Material as ShaderMaterial;

@@ -302,6 +302,7 @@ public partial class ChromaticSlimeProbeNode : Node
             AssertCleanLoc(power.Description.GetFormattedText(), $"Power.Description ({lang})");
             var canonicalSmart = power.SmartDescription;
             canonicalSmart.Add("Amount", 60);
+            canonicalSmart.Add("OwnerName", ModelDb.Monster<ThingsChromaticSlimeLarge>().Title);
             power.DynamicVars.AddTo(canonicalSmart);
             AssertCleanLoc(canonicalSmart.GetFormattedText(), $"Power.CanonicalSmart ({lang})");
 
@@ -325,7 +326,7 @@ public partial class ChromaticSlimeProbeNode : Node
         LocManager.Initialize();
         Assert(ModelDb.Monster<ThingsChromaticSlimeLarge>().Title.GetFormattedText() == "Chromatic Slime (L)", "ENG large title.");
         Assert(power.Title.GetFormattedText() == "Chromatic Fission", "ENG power title.");
-        Assert(power.Description.GetFormattedText().Contains("Upon death") && power.Description.GetFormattedText().Contains("Crimson"),
+        Assert((power.Description.GetFormattedText().Contains("When this creature dies") || power.Description.GetFormattedText().Contains("Upon death")) && power.Description.GetFormattedText().Contains("Crimson"),
             "ENG power description describes death-triggered split and Crimson.");
         Assert(power.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("BLOCK", StringComparison.OrdinalIgnoreCase)),
             "Power includes Block hover tip.");

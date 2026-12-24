@@ -1,28 +1,27 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.RestSite;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
-using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.CardPools;
-using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Saves.Runs;
-using STS2_Things.Acts;
 using STS2_Things.Core.Models;
-using STS2_Things.Map.Journey;
 using STS2_Things.Relics;
+using STS2_Things.RestSite;
 
 namespace STS2_Things.Cards;
 
 public sealed class ThingsStampBookQuest : ThingsCardModel
 {
-    public const int TargetStamps = 3;
+    public const int TargetStamps = 2;
 
-    private bool _hasRailStamp;
-    private bool _hasCorridorStamp;
-    private bool _hasServiceStamp;
+    private bool _hasRestStamp;
+    private bool _hasShopStamp;
     private bool _completed;
 
     public ThingsStampBookQuest()
@@ -42,49 +41,38 @@ public sealed class ThingsStampBookQuest : ThingsCardModel
     [
         new DynamicVar("Stamps", 0m),
         new DynamicVar("Target", TargetStamps),
+        new GoldVar("ShopStampCost", ThingsShopStamp.ShopStampCost),
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         HoverTipFactory.FromRelic<ThingsGildedPass>();
 
     [SavedProperty]
-    public bool HasRailStamp
+    public bool HasRestStamp
     {
-        get => _hasRailStamp;
+        get => _hasRestStamp;
         set
         {
             AssertMutable();
-            _hasRailStamp = value;
+            _hasRestStamp = value;
             RefreshStampProgress();
         }
     }
 
     [SavedProperty]
-    public bool HasCorridorStamp
+    public bool HasShopStamp
     {
-        get => _hasCorridorStamp;
+        get => _hasShopStamp;
         set
         {
             AssertMutable();
-            _hasCorridorStamp = value;
-            RefreshStampProgress();
-        }
-    }
-
-    [SavedProperty]
-    public bool HasServiceStamp
-    {
-        get => _hasServiceStamp;
-        set
-        {
-            AssertMutable();
-            _hasServiceStamp = value;
+            _hasShopStamp = value;
             RefreshStampProgress();
         }
     }
 
     private int StampCount =>
-        (_hasRailStamp ? 1 : 0) + (_hasCorridorStamp ? 1 : 0) + (_hasServiceStamp ? 1 : 0);
+        (_hasRestStamp ? 1 : 0) + (_hasShopStamp ? 1 : 0);
 
     protected override void AfterCloned()
     {
@@ -98,39 +86,100 @@ public sealed class ThingsStampBookQuest : ThingsCardModel
         DynamicVars["Stamps"].BaseValue = StampCount;
     }
 
-    public override async Task AfterRoomEntered(AbstractRoom room)
+    public override bool TryModifyRestSiteOptions(Player player, ICollection<RestSiteOption> options)
     {
-        if (Pile?.Type != PileType.Deck || Owner == null || _completed || Owner.RunState.CurrentRoomCount > 1)
-            return;
+        if (Pile?.Type != PileType.Deck || player != Owner || _completed || HasRestStamp)
+            return false;
 
-        MapPoint? point = Owner.RunState.CurrentMapPoint;
-        if (point == null)
-            return;
+        if (options.Any(static o => o is ThingsStampBookRestSiteOption))
+            return false;
 
-        if (point.PointType is MapPointType.RestSite or MapPointType.Shop)
+        options.Add(new ThingsStampBookRestSiteOption(player));
+        return true;
+    }
+
+    public static bool NeedsRestStamp(Player? player) =>
+        player != null
+        && !player.Creature.IsDead
+        && player.Deck.Cards.OfType<ThingsStampBookQuest>().Any(static q => !q._completed && !q.HasRestStamp);
+
+    public static bool NeedsShopStamp(Player? player) =>
+        player != null
+        && !player.Creature.IsDead
+        && player.Deck.Cards.OfType<ThingsStampBookQuest>().Any(static q => !q._completed && !q.HasShopStamp);
+
+    public static async Task<(bool Stamped, bool CompletedGildedPass)> MarkRestStampAsync(Player player)
+    {
+        List<ThingsStampBookQuest> quests = player.Deck.Cards
+            .OfType<ThingsStampBookQuest>()
+            .Where(static q => !q._completed && !q.HasRestStamp)
+            .ToList();
+        if (quests.Count == 0)
+            return (false, false);
+
+        foreach (ThingsStampBookQuest quest in quests)
+            quest.HasRestStamp = true;
+
+        bool completedGildedPass = await TryCompleteStampedQuestsAsync(player);
+        return (true, completedGildedPass);
+    }
+
+    public static async Task<bool> MarkShopStampAsync(Player player)
+    {
+        List<ThingsStampBookQuest> quests = player.Deck.Cards
+            .OfType<ThingsStampBookQuest>()
+            .Where(static q => !q._completed && !q.HasShopStamp)
+            .ToList();
+        if (quests.Count == 0)
+            return false;
+
+        foreach (ThingsStampBookQuest quest in quests)
+            quest.HasShopStamp = true;
+
+        return await TryCompleteStampedQuestsAsync(player);
+    }
+
+    private static async Task<bool> TryCompleteStampedQuestsAsync(Player player)
+    {
+        List<ThingsStampBookQuest> ready = player.Deck.Cards
+            .OfType<ThingsStampBookQuest>()
+            .Where(static q => !q._completed && q.HasRestStamp && q.HasShopStamp)
+            .ToList();
+        if (ready.Count == 0)
+            return false;
+
+        foreach (ThingsStampBookQuest quest in ready)
+            quest._completed = true;
+
+        bool obtainedPass = false;
+        // Obtain the reward relic before RemoveFromDeck so a third-party card-art error during removal
+        // preview cannot consume the quest without granting the reward.
+        if (!player.Creature.IsDead && player.GetRelic<ThingsGildedPass>() == null)
         {
-            HasServiceStamp = true;
+            await RelicCmd.Obtain<ThingsGildedPass>(player);
+            obtainedPass = true;
         }
 
-        JourneyRailwayPlan? plan = JourneyRailwayPlan.Resolve(Owner.RunState, Owner.RunState.Map);
-        if (plan != null &&
-            ((plan.IsRailStation(point.coord) && point.coord.row >= plan.StartRow) ||
-             point.coord == plan.RailBossCoord))
+        foreach (ThingsStampBookQuest quest in ready)
         {
-            HasRailStamp = true;
-        }
-        else if (Owner.RunState.Act is ThingsJourney)
-        {
-            HasCorridorStamp = true;
+            if (player.Deck.Cards.Contains(quest))
+            {
+                PlayerCmd.CompleteQuest(quest);
+                await CardPileCmd.RemoveFromDeck(quest);
+            }
+
+            if (player.PlayerCombatState != null)
+            {
+                List<CardModel> combatCopies = player.PlayerCombatState.AllCards
+                    .Where(card => ReferenceEquals(card.DeckVersion, quest))
+                    .ToList();
+                foreach (CardModel copy in combatCopies)
+                {
+                    await CardPileCmd.RemoveFromCombat(copy);
+                }
+            }
         }
 
-        if (HasRailStamp && HasCorridorStamp && HasServiceStamp)
-        {
-            _completed = true;
-            PlayerCmd.CompleteQuest(this);
-            await CardPileCmd.RemoveFromDeck(this);
-            if (!Owner.Creature.IsDead)
-                await RelicCmd.Obtain<ThingsGildedPass>(Owner);
-        }
+        return obtainedPass;
     }
 }

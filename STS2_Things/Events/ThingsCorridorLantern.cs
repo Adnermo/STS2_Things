@@ -24,7 +24,7 @@ namespace STS2_Things.Events;
 ///   「余烬灯油」 (<see cref="ThingsEmberLampOil"/>) that sets 2 opening Hand cards Aflame (着火).
 /// - BURN_OLD_PAGE: Remove 1 chosen card in Deck; gain 2-combat event relic
 ///   「长明灯芯」 (<see cref="ThingsEverlitWick"/>) granting Turn 1 +12 Block &amp; +2 Draw.
-/// - WARM_HANDS: Pure zero-cost fallback: heal 20% Max HP.
+/// - WARM_HANDS (conditional fallback only when both primary options are locked): heal 20% Max HP.
 /// </summary>
 public sealed class ThingsCorridorLantern : ThingsEventModel
 {
@@ -61,7 +61,7 @@ public sealed class ThingsCorridorLantern : ThingsEventModel
         runState.Players.Any(static player => !player.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "TEMPER_CARDS", "BURN_OLD_PAGE", "WARM_HANDS");
+        DepthsEventDefaults.DescribeOptions(this, "TEMPER_CARDS", "BURN_OLD_PAGE");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
@@ -99,12 +99,17 @@ public sealed class ThingsCorridorLantern : ThingsEventModel
                 InitialOptionKey("BURN_OLD_PAGE_LOCKED"),
                 HoverTipFactory.FromRelic<ThingsEverlitWick>());
 
-        EventOption warmOption = new(
-            this,
-            WarmHandsAsync,
-            InitialOptionKey("WARM_HANDS"));
+        if (upgradableCount == 0 && !canRemove)
+        {
+            EventOption warmOption = new(
+                this,
+                WarmHandsAsync,
+                InitialOptionKey("WARM_HANDS"));
 
-        return [temperOption, burnOption, warmOption];
+            return [temperOption, burnOption, warmOption];
+        }
+
+        return [temperOption, burnOption];
     }
 
     private bool BeginSettlement()

@@ -19,12 +19,12 @@ namespace STS2_Things.Events;
 
 /// <summary>
 /// Act 3 Journey event: 「海风敞窗 / The Open Sea Window」.
-/// - LET_WIND_TAKE: Choose 1..3 non-Basic transformable cards to Transform and Upgrade.
+/// - LET_WIND_TAKE: Choose 1..2 non-Basic transformable cards to Transform and Upgrade.
 /// - HOLD_CORNERS: Choose 1 card from your Deck to Remove.
 /// </summary>
 public sealed class ThingsOpenSeaWindow : ThingsEventModel
 {
-    public const int MaxTransformCards = 3;
+    public const int MaxTransformCards = 2;
 
     private bool _settling;
 
@@ -128,7 +128,10 @@ public sealed class ThingsOpenSeaWindow : ThingsEventModel
         }
 
         int maxSelect = Math.Min(MaxTransformCards, available);
-        var prefs = new CardSelectorPrefs(L10NLookup("THINGS_OPEN_SEA_WINDOW.windPrompt"), 1, maxSelect)
+        DynamicVars["TransformCount"].BaseValue = maxSelect;
+        LocString prompt = L10NLookup($"{Id.Entry}.windPrompt");
+        DynamicVars.AddTo(prompt);
+        var prefs = new CardSelectorPrefs(prompt, 1, maxSelect)
         {
             Cancelable = true,
             RequireManualConfirmation = true,

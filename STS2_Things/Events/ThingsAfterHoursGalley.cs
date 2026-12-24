@@ -2,16 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Commands;
-using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Core.Models;
 using STS2_Things.Relics;
@@ -22,13 +19,11 @@ namespace STS2_Things.Events;
 /// Act 3 Journey event: 「未打烊的餐车后厨 / After-Hours Galley」.
 /// - PACK_CLOCHE: Discard a pre-rolled held Potion to obtain 「银盖餐盒」 (<see cref="ThingsSilverCloche"/>).
 /// - STEAL_STEW: Gain 5 Max HP and heal 35% Max HP; obtain 「吃撑了」 (<see cref="ThingsStuffedStomach"/>).
-/// - SIP_ESPRESSO: Upgrade 1 chosen Skill in Deck (or heal 15 HP if no upgradable Skill exists).
 /// </summary>
 public sealed class ThingsAfterHoursGalley : ThingsEventModel
 {
     public const int StewHealPercent = 35;
     public const int StewMaxHp = 5;
-    public const int EspressoHeal = 15;
     public const int DuplicateRelicFallbackGold = 120;
 
     private PotionModel? _targetPotion;
@@ -50,7 +45,6 @@ public sealed class ThingsAfterHoursGalley : ThingsEventModel
         new StringVar("TargetPotion"),
         new HealVar("StewHeal", 1m),
         new MaxHpVar("StewMaxHp", StewMaxHp),
-        new HealVar("EspressoHeal", EspressoHeal),
     ];
 
     public static int ComputeStewHeal(int maxHp) =>
@@ -63,7 +57,7 @@ public sealed class ThingsAfterHoursGalley : ThingsEventModel
         runState.Players.Any(static p => !p.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "PACK_CLOCHE", "STEAL_STEW", "SIP_ESPRESSO");
+        DepthsEventDefaults.DescribeOptions(this, "PACK_CLOCHE", "STEAL_STEW");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
@@ -146,12 +140,7 @@ public sealed class ThingsAfterHoursGalley : ThingsEventModel
             InitialOptionKey("STEAL_STEW"),
             HoverTipFactory.FromRelic<ThingsStuffedStomach>());
 
-        bool hasUpgradableSkill = EventOwner.Deck.Cards.Any(static c => c.Type == CardType.Skill && c.IsUpgradable);
-        EventOption espressoOption = hasUpgradableSkill
-            ? new EventOption(this, SipEspressoUpgradeAsync, InitialOptionKey("SIP_ESPRESSO"))
-            : new EventOption(this, SipEspressoHealAsync, InitialOptionKey("SIP_ESPRESSO_HEAL"));
-
-        return [clocheOption, stewOption, espressoOption];
+        return [clocheOption, stewOption];
     }
 
     private bool BeginSettlement()
@@ -212,50 +201,6 @@ public sealed class ThingsAfterHoursGalley : ThingsEventModel
             await RelicCmd.Obtain<ThingsStuffedStomach>(player);
 
         Finish("STEAL_STEW.description");
-    }
-
-    private async Task SipEspressoUpgradeAsync()
-    {
-        if (!BeginSettlement())
-            return;
-
-        Player player = EventOwner;
-        if (!player.Deck.Cards.Any(static c => c.Type == CardType.Skill && c.IsUpgradable))
-        {
-            CancelToInitial();
-            return;
-        }
-
-        var prefs = new CardSelectorPrefs(L10NLookup($"{Id.Entry}.espressoPrompt"), 1)
-        {
-            Cancelable = true,
-            RequireManualConfirmation = true,
-        };
-        CardModel? selected = (await CardSelectCmd.FromDeckGeneric(
-            player,
-            prefs,
-            static c => c.Type == CardType.Skill && c.IsUpgradable)).FirstOrDefault();
-
-        if (selected == null
-            || player.Creature.IsDead
-            || !player.Deck.Cards.Contains(selected)
-            || !selected.IsUpgradable)
-        {
-            CancelToInitial();
-            return;
-        }
-
-        CardCmd.Upgrade(selected, CardPreviewStyle.EventLayout);
-        Finish("SIP_ESPRESSO.description");
-    }
-
-    private async Task SipEspressoHealAsync()
-    {
-        if (!BeginSettlement())
-            return;
-
-        await CreatureCmd.Heal(EventOwner.Creature, EspressoHeal);
-        Finish("SIP_ESPRESSO_HEAL.description");
     }
 
     private void Finish(string pageSuffix)

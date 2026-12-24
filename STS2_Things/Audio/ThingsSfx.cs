@@ -64,6 +64,10 @@ public static class ThingsSfx
     public const string IceCellarRugClose = "res://sfx/journey/ice_cellar_rug_close";
     public const string IceCellarIceBreak = "res://sfx/journey/ice_cellar_ice_break";
     public const string IceCellarAmbience = "res://sfx/journey/ice_cellar_ambience.wav";
+    public const string CorridorShopRugOpen = "res://sfx/journey/corridor_shop_rug_open";
+    public const string CorridorShopRugClose = "res://sfx/journey/corridor_shop_rug_close";
+    public const string CorridorShopPurchase = "res://sfx/journey/corridor_shop_purchase";
+    public const string CorridorShopAmbience = "res://sfx/journey/corridor_shop_ambience.wav";
 
     public static void Play(string resPath, float volumeDb = 6f, bool allowCombatEnding = false)
     {
@@ -243,5 +247,16 @@ public static class ThingsSfx
         "res://sfx/journey/ice_cellar_ice_break-01.wav",
         "res://sfx/journey/ice_cellar_ice_break-02.wav",
         IceCellarAmbience,
+    ];
+
+    public static readonly string[] JourneyCorridorShopSfxAssetPaths =
+    [
+        "res://sfx/journey/corridor_shop_rug_open-01.wav",
+        "res://sfx/journey/corridor_shop_rug_open-02.wav",
+        "res://sfx/journey/corridor_shop_rug_close-01.wav",
+        "res://sfx/journey/corridor_shop_rug_close-02.wav",
+        "res://sfx/journey/corridor_shop_purchase-01.wav",
+        "res://sfx/journey/corridor_shop_purchase-02.wav",
+        CorridorShopAmbience,
     ];
 }

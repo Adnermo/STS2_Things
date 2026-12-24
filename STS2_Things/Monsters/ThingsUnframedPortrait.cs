@@ -32,7 +32,7 @@ namespace STS2_Things.Monsters;
 /// An eerie matte-gouache oil-painting portrait stepping half-out of its gilded frame with a palette knife,
 /// anchored in reality by its partner <see cref="ThingsStillLifeFrame"/>:
 /// - Innate <see cref="ThingsCanvasRetreatPower"/> (遁入画境): while Still-Life Frame lives, losing 55 HP
-///   (multiplayer-scaled <c>55 * Players.Count</c>) during a Player Turn immediately pulls Portrait back into
+///   (multiplayer-scaled via <see cref="Creature.ScaleHpForMultiplayer"/>: 55/132/198/264 in Act 3) during a Player Turn immediately pulls Portrait back into
 ///   the canvas with native <see cref="IntangiblePower"/> until it bursts out via <c>FRAME_BREACH</c> next turn.
 /// - Destroying the last <see cref="ThingsStillLifeFrame"/> permanently strips Canvas Retreat, immediately
 ///   wrenches a hidden Portrait out of its painting, strips <see cref="IntangiblePower"/>, and applies 1 Vulnerable!

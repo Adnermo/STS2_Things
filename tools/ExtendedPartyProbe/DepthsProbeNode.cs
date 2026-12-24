@@ -180,7 +180,7 @@ public partial class DepthsProbeNode : Node
         return state;
     }
 
-    private static CardPlay MakeCardPlay(CardModel card, Player player, Creature? target = null) =>
+    private static CardPlay MakeCardPlay(CardModel card, Player player, Creature? target = null, int playIndex = 0, int playCount = 1) =>
         new()
         {
             Card = card,
@@ -195,8 +195,8 @@ public partial class DepthsProbeNode : Node
                 StarValue = 0,
             },
             IsAutoPlay = false,
-            PlayIndex = 0,
-            PlayCount = 1,
+            PlayIndex = playIndex,
+            PlayCount = playCount,
         };
 
     private static void SetEffectiveOverride(Func<int, int>? resolver)
@@ -386,6 +386,15 @@ public partial class DepthsProbeNode : Node
         await PowerCmd.Apply<ThingsMockeryEchoPower>(ctx, target, 1, target, null);
         ThingsMockeryEchoPower echo = target.GetPower<ThingsMockeryEchoPower>()!;
         Assert(echo != null, "Mockery must have ThingsMockeryEchoPower");
+
+        // Regression: Echo Form / Double Tap replay (PlayIndex=1) of a single card must NOT false-trigger Mockery!
+        Player firstPlayer = state.Players[0];
+        CardModel echoedStrike = state.CreateCard<StrikeIronclad>(firstPlayer);
+        await echo!.AfterCardPlayed(ctx, MakeCardPlay(echoedStrike, firstPlayer, target, playIndex: 0, playCount: 2));
+        await echo.AfterCardPlayed(ctx, MakeCardPlay(echoedStrike, firstPlayer, target, playIndex: 1, playCount: 2));
+        Assert(target.GetPowerAmount<StrengthPower>() == 0 && target.Block == 0,
+            $"Mockery replay (PlayIndex=1) of 1 card must NOT trigger (str={target.GetPowerAmount<StrengthPower>()}, blk={target.Block})");
+        echo.ResetTrackingOnRotation();
 
         foreach (Player p in state.Players)
         {

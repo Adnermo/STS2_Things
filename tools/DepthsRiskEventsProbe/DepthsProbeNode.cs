@@ -270,37 +270,19 @@ public partial class DepthsProbeNode : Node
         int potMaxHpGain = Math.Max(0, pWedgePot.Creature.MaxHp - potMaxHp);
         Assert(evWedgePot.IsFinished && !pWedgePot.Potions.Contains(offeredPot) && pWedgePot.Gold == potGold && pWedgePot.Creature.CurrentHp == potHp + potMaxHpGain && pWedgePot.Relics.Count == potRelics + 1 && pWedgePot.Relics.Last().Rarity == RelicRarity.Common, "WEDGE_POTION discards potion for Common relic without HP or Gold loss");
 
-        // Option 1b: WEDGE_GOLD (55G -> Common relic, 0 HP loss when no potions held)
-        var wedgeGoldRun = NewEventTestRun("chest-wedge-gold", gold: 100);
-        var pWedgeGold = wedgeGoldRun.Players[0];
-        int goldHp = pWedgeGold.Creature.CurrentHp, goldMaxHp = pWedgeGold.Creature.MaxHp, goldRelics = pWedgeGold.Relics.Count;
-        var evWedgeGold = await Begin<ThingsBitingChest>(pWedgeGold);
-        Assert(evWedgeGold.CurrentOptions[1].TextKey.EndsWith(".WEDGE_GOLD", StringComparison.Ordinal) && evWedgeGold.CurrentOptions[1].WillKillPlayer == null, "55+ Gold without potions sees WEDGE_GOLD");
-        var wedgeGoldOpt = evWedgeGold.CurrentOptions[1];
-        await wedgeGoldOpt.Chosen(); await wedgeGoldOpt.Chosen();
-        int goldMaxHpGain = Math.Max(0, pWedgeGold.Creature.MaxHp - goldMaxHp);
-        Assert(evWedgeGold.IsFinished && ThingsBitingChest.WedgeGoldCost == 55 && pWedgeGold.Gold == 100 - ThingsBitingChest.WedgeGoldCost && pWedgeGold.Creature.CurrentHp == goldHp + goldMaxHpGain && pWedgeGold.Relics.Count == goldRelics + 1 && pWedgeGold.Relics.Last().Rarity == RelicRarity.Common, "WEDGE_GOLD spends 55G for Common relic");
-
-        // Option 1c: WEDGE HP fallback (10 HP -> Common relic when no potions and < 55G)
-        var wedgeHpRun = NewEventTestRun("chest-wedge-hp", gold: ThingsBitingChest.WedgeGoldCost - 1);
+        // Option 1b: WEDGE HP fallback (10 HP -> Common relic whenever no potions held, regardless of Gold)
+        var wedgeHpRun = NewEventTestRun("chest-wedge-hp", gold: 100);
         var pWedgeHp = wedgeHpRun.Players[0];
         int wHp = pWedgeHp.Creature.CurrentHp, wMaxHp = pWedgeHp.Creature.MaxHp, wRelics = pWedgeHp.Relics.Count;
         var evWedgeHp = await Begin<ThingsBitingChest>(pWedgeHp);
-        Assert(evWedgeHp.CurrentOptions[1].TextKey.EndsWith(".WEDGE", StringComparison.Ordinal) && evWedgeHp.CurrentOptions[1].WillKillPlayer != null, "Low gold without potions falls back to WEDGE");
+        Assert(evWedgeHp.CurrentOptions.Count == 2
+            && evWedgeHp.CurrentOptions[1].TextKey.EndsWith(".WEDGE", StringComparison.Ordinal)
+            && evWedgeHp.CurrentOptions[1].WillKillPlayer != null,
+            "No potions shows 2 options with WEDGE (no WEDGE_GOLD or COINS)");
         var wedgeHpOpt = evWedgeHp.CurrentOptions[1];
         await wedgeHpOpt.Chosen(); await wedgeHpOpt.Chosen();
         int wMaxHpGain = Math.Max(0, pWedgeHp.Creature.MaxHp - wMaxHp);
-        Assert(evWedgeHp.IsFinished && ThingsBitingChest.WedgeFallbackDamage == 10 && pWedgeHp.Creature.CurrentHp == wHp - ThingsBitingChest.WedgeFallbackDamage + wMaxHpGain && pWedgeHp.Gold == ThingsBitingChest.WedgeGoldCost - 1 && pWedgeHp.Relics.Count == wRelics + 1 && pWedgeHp.Relics.Last().Rarity == RelicRarity.Common, "WEDGE deals 10 HP for Common relic");
-
-        // Option 2: COINS (+50 Gold)
-        var coinsRun = NewEventTestRun("chest-coins", gold: 40);
-        var pCoins = coinsRun.Players[0];
-        int coinsHp = pCoins.Creature.CurrentHp, coinsRelics = pCoins.Relics.Count;
-        var evCoins = await Begin<ThingsBitingChest>(pCoins);
-        Assert(evCoins.CurrentOptions[2].TextKey.EndsWith(".COINS", StringComparison.Ordinal), "Chest option 2 is COINS");
-        var coinsOpt = evCoins.CurrentOptions[2];
-        await coinsOpt.Chosen(); await coinsOpt.Chosen();
-        Assert(evCoins.IsFinished && ThingsBitingChest.LooseGold == 50 && pCoins.Creature.CurrentHp == coinsHp && pCoins.Gold == 40 + ThingsBitingChest.LooseGold && pCoins.Relics.Count == coinsRelics, "COINS grants 50 Gold once");
+        Assert(evWedgeHp.IsFinished && ThingsBitingChest.WedgeFallbackDamage == 10 && pWedgeHp.Creature.CurrentHp == wHp - ThingsBitingChest.WedgeFallbackDamage + wMaxHpGain && pWedgeHp.Gold == 100 && pWedgeHp.Relics.Count == wRelics + 1 && pWedgeHp.Relics.Last().Rarity == RelicRarity.Common, "WEDGE deals 10 HP for Common relic without spending Gold");
 
         var emptyRun = NewRun("empty-chest"); var empty = emptyRun.Players[0];
         empty.RelicGrabBag.LoadFromSerializable(new SerializableRelicGrabBag
@@ -311,11 +293,18 @@ public partial class DepthsProbeNode : Node
             }
         });
         var emptyEvent = await Begin<ThingsBitingChest>(empty);
-        Assert(emptyEvent.CurrentOptions[0].IsLocked && emptyEvent.CurrentOptions[1].IsLocked && !emptyEvent.CurrentOptions[2].IsLocked && emptyEvent.CurrentOptions[2].TextKey.EndsWith(".COINS", StringComparison.Ordinal), "Exhausted rarity keeps COINS safe choice");
+        Assert(emptyEvent.CurrentOptions.Count == 3
+            && emptyEvent.CurrentOptions[0].IsLocked
+            && emptyEvent.CurrentOptions[1].IsLocked
+            && !emptyEvent.CurrentOptions[2].IsLocked
+            && emptyEvent.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
+            "Exhausted Rare+Common rarities expose anti-softlock LEAVE");
+        await emptyEvent.CurrentOptions[2].Chosen();
+        Assert(emptyEvent.IsFinished, "BitingChest empty-bag fallback LEAVE finishes cleanly");
 
-        var lethalRun = NewEventTestRun("lethal-warning", gold: 0);
+        var lethalRun = NewEventTestRun("lethal-warning", gold: 100);
         await CreatureCmd.SetCurrentHp(lethalRun.Players[0].Creature, ThingsBitingChest.WedgeFallbackDamage);
-        Assert(!ModelDb.Event<ThingsBitingChest>().IsAllowed(lethalRun), "BitingChest IsAllowed false at <=10 HP, <55G, 0 potions");
+        Assert(!ModelDb.Event<ThingsBitingChest>().IsAllowed(lethalRun), "BitingChest IsAllowed false at <=10 HP and 0 potions regardless of Gold");
         var lethal = await Begin<ThingsBitingChest>(lethalRun.Players[0]);
         Assert(lethal.CurrentOptions[0].WillKillPlayer!(lethalRun.Players[0]) && lethal.CurrentOptions[1].WillKillPlayer!(lethalRun.Players[0]), "Native lethal warning on REACH and WEDGE");
         int lethalRelics = lethalRun.Players[0].Relics.Count;

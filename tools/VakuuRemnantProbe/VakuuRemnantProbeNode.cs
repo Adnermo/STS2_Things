@@ -1923,6 +1923,10 @@ public partial class VakuuRemnantProbeNode : Node
             string opt2 = new LocString("events", "THINGS_ABRUPT_DECK.pages.INITIAL.options.TWO_REWARDS.description").GetFormattedText();
             Assert(!string.IsNullOrWhiteSpace(opt1) && !string.IsNullOrWhiteSpace(opt2),
                 $"ThingsAbruptDeck option descriptions localized in {lang}.");
+            Assert(opt2.Contains("[blue]1[/blue]", StringComparison.Ordinal) &&
+                   !opt2.Contains("[blue]2[/blue]", StringComparison.Ordinal) &&
+                   !opt2.Contains("Card Rewards", StringComparison.Ordinal),
+                $"ThingsAbruptDeck TWO_REWARDS.description reflects 1 Card Reward in {lang}: {opt2}");
         }
         LocManager.Instance.SetLanguage("eng");
 
@@ -2014,7 +2018,7 @@ public partial class VakuuRemnantProbeNode : Node
         Assert(gloryAct.PullNextEncounter(RoomType.Elite) is not ThingsVakuuRemnantElite,
             "After defeating Vakuu once, the subsequent Elite returns to normal Glory pool (no duplicate Vakuu).");
 
-        // 4) Test Option 2 (TWO_REWARDS): offers exact 2 CardRewards of 3 cards each AND does NOT touch next Elite encounter!
+        // 4) Test Option 2 (TWO_REWARDS): offers exact 1 CardReward of 3 cards AND does NOT touch next Elite encounter!
         run.AppendToMapPointHistory(MapPointType.Unknown, RoomType.Event, abruptDeck.Id);
         EncounterModel eliteBeforeOpt2 = gloryAct.PullNextEncounter(RoomType.Elite);
         int deckBeforeOpt2 = run.Players[0].Deck.Cards.Count;
@@ -2030,10 +2034,10 @@ public partial class VakuuRemnantProbeNode : Node
             await ev2.CurrentOptions[1].Chosen();
             Assert(ev2.IsFinished, "Option 2 finishes event cleanly.");
         }
-        Assert(selector.RewardPickSizes.SequenceEqual([3, 3]),
-            $"Option 2 genuinely offered 2 CardRewards of 3 cards each (got [{string.Join(",", selector.RewardPickSizes)}]).");
-        Assert(run.Players[0].Deck.Cards.Count == deckBeforeOpt2 + 2,
-            $"Option 2 added 2 rewarded cards to player Deck ({deckBeforeOpt2} -> {run.Players[0].Deck.Cards.Count}).");
+        Assert(selector.RewardPickSizes.SequenceEqual([3]),
+            $"Option 2 genuinely offered 1 CardReward of 3 cards (got [{string.Join(",", selector.RewardPickSizes)}]).");
+        Assert(run.Players[0].Deck.Cards.Count == deckBeforeOpt2 + 1,
+            $"Option 2 added 1 rewarded card to player Deck ({deckBeforeOpt2} -> {run.Players[0].Deck.Cards.Count}).");
         Assert(gloryAct.PullNextEncounter(RoomType.Elite) == eliteBeforeOpt2,
             "Option 2 does NOT modify the next Elite encounter.");
 

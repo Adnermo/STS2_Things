@@ -25,11 +25,10 @@ namespace STS2_Things.Events;
 /// Act 3 Journey event: 「铅封货柜 / Unclaimed Freight」 (modeled on vanilla Museum of Torture).
 /// - INITIAL: PRY_SEAL swaps to the opened crate portrait and reveals 1 pre-rolled contraband event relic
 ///   (<see cref="ThingsBallastSleeper"/>, <see cref="ThingsWhistleBrass"/>, or <see cref="ThingsOneWayTicket"/>).
-/// - OPENED: TAKE_RELIC (obtain revealed relic + add 1 random Curse) or TAKE_MANIFEST (gain 55 Gold).
+/// - OPENED: TAKE_RELIC (obtain revealed relic) or LEAVE_CURSED (add 1 random Curse and leave).
 /// </summary>
 public sealed class ThingsUnclaimedFreight : ThingsEventModel
 {
-    public const int ManifestGold = 55;
     public const int DuplicateRelicFallbackGold = 120;
     public const string OpenedPortraitPath = "res://images/events/things_unclaimed_freight_02.png";
 
@@ -50,7 +49,6 @@ public sealed class ThingsUnclaimedFreight : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new StringVar("Relic"),
-        new GoldVar("ManifestGold", ManifestGold),
     ];
 
     public override bool IsAllowed(IRunState runState) =>
@@ -143,12 +141,12 @@ public sealed class ThingsUnclaimedFreight : ThingsEventModel
                 HoverTipFactory.FromRelic(offered))
             .ThatHasDynamicTitle();
 
-        EventOption takeManifest = new(
+        EventOption leaveCursed = new(
             this,
-            TakeManifestAsync,
-            $"{Id.Entry}.pages.OPENED.options.TAKE_MANIFEST");
+            LeaveCursedAsync,
+            $"{Id.Entry}.pages.OPENED.options.LEAVE_CURSED");
 
-        SetEventState(openedDesc, [takeRelic, takeManifest]);
+        SetEventState(openedDesc, [takeRelic, leaveCursed]);
         return Task.CompletedTask;
     }
 
@@ -165,6 +163,15 @@ public sealed class ThingsUnclaimedFreight : ThingsEventModel
         else
             await PlayerCmd.GainGold(DuplicateRelicFallbackGold, player);
 
+        Finish("TAKE_RELIC.description");
+    }
+
+    private async Task LeaveCursedAsync()
+    {
+        if (!BeginSettlement())
+            return;
+
+        Player player = EventOwner;
         if (!player.Creature.IsDead)
         {
             List<CardModel> curses = ModelDb.CardPool<CurseCardPool>()
@@ -184,16 +191,7 @@ public sealed class ThingsUnclaimedFreight : ThingsEventModel
             }
         }
 
-        Finish("TAKE_RELIC.description");
-    }
-
-    private async Task TakeManifestAsync()
-    {
-        if (!BeginSettlement())
-            return;
-
-        await PlayerCmd.GainGold(ManifestGold, EventOwner);
-        Finish("TAKE_MANIFEST.description");
+        Finish("LEAVE_CURSED.description");
     }
 
     private void Finish(string pageSuffix)

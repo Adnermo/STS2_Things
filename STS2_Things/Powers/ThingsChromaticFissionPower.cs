@@ -286,9 +286,14 @@ public sealed class ThingsChromaticFissionPower : ThingsPowerModel
                 child.SetCurrentHpInternal(splitHp);
                 await CreatureCmd.Add(child);
 
-                if (child.MaxHp != splitHp || child.CurrentHp != splitHp)
+                if (child.MaxHp != splitHp)
                 {
                     child.SetMaxHpInternal(splitHp);
+                }
+                // Preserve FurCoat (or other AfterCreatureAddedToCombat) reductions below splitHp;
+                // only clamp downward if CreatureCmd.Add scaled CurrentHp above splitHp.
+                if (child.CurrentHp > splitHp)
+                {
                     child.SetCurrentHpInternal(splitHp);
                 }
 

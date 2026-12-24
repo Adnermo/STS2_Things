@@ -98,7 +98,54 @@ public partial class NHumanFaceTowerBossBackground : Node2D
         SyncChamberTransform();
         _spineController = new MegaSprite(_spineNode);
         this.RunWhenSpineReady(_spineController, OnSpineReady);
+        if (ThingsChristmasHatCatalog.IsSeasonActive() && _spineNode.GetParent() is Node towerParent)
+        {
+            for (int slot = 0; slot < 4; slot++)
+            {
+                int capturedSlot = slot;
+                ThingsChristmasHatSpec faceSpec = ThingsChristmasHatCatalog.HumanFaceTowerFaceSpec(capturedSlot);
+                NThingsChristmasHat.CreateDynamic(
+                    towerParent,
+                    () => ComputeTowerFaceHatPose(capturedSlot, faceSpec),
+                    faceSpec.Variant,
+                    nodeName: $"HumanFaceTowerHat_{capturedSlot}",
+                    insertAfterSibling: _spineNode);
+            }
+        }
         Callable.From(AlignStageAndPlayers).CallDeferred();
+    }
+
+    private ThingsChristmasHatDynamicPose? ComputeTowerFaceHatPose(int slotIndex, ThingsChristmasHatSpec spec)
+    {
+        if (!_spineReady || _presentationEnded || _shatteredSlots.Contains(slotIndex) ||
+            _spineNode == null || !GodotObject.IsInstanceValid(_spineNode) || !_spineNode.Visible ||
+            _spineController == null || !GodotObject.IsInstanceValid(_spineController.BoundObject))
+        {
+            return null;
+        }
+
+        Transform2D? xfOpt = _spineController.GetGlobalBoneTransform(spec.BoneName);
+        if (!xfOpt.HasValue)
+            return null;
+
+        Transform2D spineGlobal = _spineNode.GetGlobalTransform();
+        if (MathF.Abs(spineGlobal.Determinant()) < 1e-6f)
+            return null;
+
+        Vector2 localInSpine = spineGlobal.AffineInverse() * xfOpt.Value.Origin;
+        float spineScale = MathF.Max(0.1f, spineGlobal.X.Length());
+        float perspRatio = xfOpt.Value.X.Length() / spineScale;
+        if (MathF.Abs(localInSpine.X) > 480f || perspRatio < 0.35f)
+            return null;
+
+        Vector2 pos = xfOpt.Value.Origin + new Vector2(spec.VisualOffsetX * spineScale, spec.VisualOffsetY * spineScale);
+        float widthPx = spec.HatWidthPx * spineScale * Mathf.Clamp(perspRatio, 0.45f, 1.05f);
+        return new ThingsChristmasHatDynamicPose(
+            GlobalPosition: pos,
+            GlobalRotationRad: Mathf.DegToRad(spec.BaseTiltDeg),
+            HatWidthPx: widthPx,
+            Visible: true,
+            Modulate: _spineNode.Modulate);
     }
 
     public override void _ExitTree()

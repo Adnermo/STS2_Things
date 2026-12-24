@@ -7,5 +7,7 @@
   "OPTION_THINGS_WIND_FINCH.description": "Wind up [gold]Stalled Clockwork Finch[/gold] to obtain [gold]Clockwork Rail-Finch[/gold] (end-of-turn random damage).",
   "OPTION_THINGS_OVERCLOCK_FINCH.name": "Overclock",
   "OPTION_THINGS_OVERCLOCK_FINCH.descriptionStage2": "Reinforce [gold]Clockwork Rail-Finch[/gold]: gain [blue]{Block}[/blue] [gold]Block[/gold] at the end of your turn.",
-  "OPTION_THINGS_OVERCLOCK_FINCH.description": "Overclock [gold]Clockwork Rail-Finch[/gold] into [gold]Overclocked Rail-Finch[/gold], boosting damage and Block and unlocking Turn 1 card draw."
+  "OPTION_THINGS_OVERCLOCK_FINCH.description": "Overclock [gold]Clockwork Rail-Finch[/gold] into [gold]Overclocked Rail-Finch[/gold], boosting damage and Block and unlocking Turn 1 card draw.",
+  "OPTION_THINGS_STAMP_BOOK.name": "Stamp",
+  "OPTION_THINGS_STAMP_BOOK.description": "Stamp the [gold]Rest Site[/gold] seal in your [gold]Misprinted Stamp Book[/gold]. Collect both stamps to obtain [gold]Gilded All-Line Pass[/gold]."
 }

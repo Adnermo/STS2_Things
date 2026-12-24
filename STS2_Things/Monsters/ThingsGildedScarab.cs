@@ -39,6 +39,10 @@ public sealed class ThingsGildedScarab : ThingsMonsterModel
 
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Insect;
 
+    protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/shrinker_beetle/shrinker_beetle_cast";
+
+    public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/shrinker_beetle/shrinker_beetle_die";
+
     protected override string AssetSlug => "shrinker_beetle";
 
     public int TotalDamageTaken => _totalDamageTaken;

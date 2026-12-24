@@ -23,12 +23,12 @@ namespace STS2_Things.Events;
 /// <summary>
 /// Hive (Act 2) high-risk greed event ("过饱育婴室 / Overstuffed Brood").
 /// - Reach for the Core: gain 1 random Rare Relic + 1 Decay curse.
-/// - Incubate a Card: choose 1 deck card to add 2 full-fidelity clones, lose 10 Max HP.
+/// - Incubate a Card: choose 1 deck card to add 1 full-fidelity clone, lose 10 Max HP.
 /// </summary>
 public sealed class ThingsOverstuffedBrood : ThingsEventModel
 {
     public const int CurseCount = 1;
-    public const int CloneCopies = 2;
+    public const int CloneCopies = 1;
     public const int CloneMaxHpLoss = 10;
     public const int RareRelicFallbackGold = 150;
 

@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Models.Cards;
@@ -21,6 +22,7 @@ using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Modifiers;
 using MegaCrit.Sts2.Core.Models.PotionPools;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
@@ -87,7 +89,9 @@ internal static class BugFixRegressions
         VerifyJourneyTrainAllEncountersAndCorridorRoomGenScope();
         VerifyIceCellarDisposedTextureReloadAndGuard();
         VerifyCorridorBackgroundDisposedSpineGuard();
-        GD.Print("BUGFIX_REGRESSIONS_PASS groups=27");
+        VerifySfxOverridesAndGravetideUid();
+        VerifyCorsairAndSignalmanDepthFailSafe(host);
+        GD.Print("BUGFIX_REGRESSIONS_PASS groups=29");
     }
 
     public static void RunHeadlessCoreRegressions()
@@ -103,7 +107,8 @@ internal static class BugFixRegressions
         VerifyJourneyTrainAllEncountersAndCorridorRoomGenScope();
         VerifyIceCellarDisposedTextureReloadAndGuard();
         VerifyCorridorBackgroundDisposedSpineGuard();
-        GD.Print("BUGFIX_HEADLESS_CORE_PASS groups=11");
+        VerifySfxOverridesAndGravetideUid();
+        GD.Print("BUGFIX_HEADLESS_CORE_PASS groups=12");
     }
 
     public static async Task RunAsync(
@@ -116,7 +121,16 @@ internal static class BugFixRegressions
         await VerifyEnemyRevivePowerBuffTheftAndRemovalAsync(
             activateSyntheticCombat,
             deactivateSyntheticCombat);
-        GD.Print("BUGFIX_REGRESSIONS_ASYNC_PASS groups=2");
+        await VerifyArmorSiphonDoesNotWastePorcelainSealAsync(
+            activateSyntheticCombat,
+            deactivateSyntheticCombat);
+        await VerifyQuirkyHopperStealsEternalCurseNotQuestAsync(
+            activateSyntheticCombat,
+            deactivateSyntheticCombat);
+        await VerifyFurCoatWithTetraConstructAndChromaticSplitAsync(
+            activateSyntheticCombat,
+            deactivateSyntheticCombat);
+        GD.Print("BUGFIX_REGRESSIONS_ASYNC_PASS groups=5");
     }
 
     private static void VerifyGravetideLoopAndVolume()
@@ -2949,6 +2963,377 @@ internal static class BugFixRegressions
         finally
         {
             deactivateSyntheticCombat();
+        }
+    }
+
+    public static void VerifySfxOverridesAndGravetideUid()
+    {
+        var hatchling = (ThingsLagavulinHatchling)ModelDb.Monster<ThingsLagavulinHatchling>().ToMutable();
+        Require(hatchling.DeathSfx == "event:/sfx/enemy/enemy_attacks/lagavulin_matriarch/lagavulin_matriarch_die",
+            $"ThingsLagavulinHatchling.DeathSfx must point to valid FMOD bank event, got '{hatchling.DeathSfx}'.");
+
+        var scarab = (ThingsGildedScarab)ModelDb.Monster<ThingsGildedScarab>().ToMutable();
+        Require(scarab.DeathSfx == "event:/sfx/enemy/enemy_attacks/shrinker_beetle/shrinker_beetle_die",
+            $"ThingsGildedScarab.DeathSfx must point to valid FMOD bank event, got '{scarab.DeathSfx}'.");
+        PropertyInfo castSfxProp = typeof(MonsterModel).GetProperty("CastSfx", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        string? scarabCastSfx = castSfxProp.GetValue(scarab) as string;
+        Require(scarabCastSfx == "event:/sfx/enemy/enemy_attacks/shrinker_beetle/shrinker_beetle_cast",
+            $"ThingsGildedScarab.CastSfx must point to valid FMOD bank event, got '{scarabCastSfx}'.");
+
+        var propMonster = (ThingsCombatPropMonster)ModelDb.Monster<ThingsCombatPropMonster>().ToMutable();
+        Require(!propMonster.HasDeathSfx,
+            "ThingsCombatPropMonster.HasDeathSfx must be false so props never query nonexistent FMOD death events.");
+
+        const string gravetideSkelPath =
+            "res://STS2_Things/animations/monsters/gravetide_slug/gravetide_slug_skel_data.tres";
+        Require(Godot.FileAccess.FileExists(gravetideSkelPath),
+            $"Mounted PCK is missing {gravetideSkelPath}.");
+        string gravetideSkelText = Godot.FileAccess.GetFileAsString(gravetideSkelPath);
+        Require(gravetideSkelText.Contains("res://animations/monsters/corpse_slug/corpse_slug.skel", StringComparison.Ordinal) &&
+                !gravetideSkelText.Contains("uid://", StringComparison.Ordinal),
+            "gravetide_slug_skel_data.tres must reference corpse_slug.skel without a stale vanilla uid:// attribute.");
+    }
+
+    public static void VerifyCorsairAndSignalmanDepthFailSafe(Node host)
+    {
+        // Regression (F2 1eb77c42): External background patches (e.g. shifted BgContainer Z, hidden Layer_00,
+        // sibling full-screen backdrop, or replaced train background) must NEVER hide Corsair Galleon /
+        // anchors / zipline cables behind the background layer.
+        var sceneContainer = new Control { Name = "MockSceneContainer", ZAsRelative = true, ZIndex = -10 };
+        var bgContainer = new Control { Name = "BgContainer", ZAsRelative = true, ZIndex = 12 };
+        var enemyContainer = new Control { Name = "EnemyContainer", ZAsRelative = true, ZIndex = 0 };
+        var isolatedEnemyContainer = new Control { Name = "IsolatedEnemyContainer", ZAsRelative = true, ZIndex = 0 };
+
+        var trainBg = new NJourneyTrainBackground { Name = "MockJourneyTrainBg", ZAsRelative = true, ZIndex = 0 };
+        var layer00 = new Control { Name = "Layer_00", ZAsRelative = true, ZIndex = -2 };
+        trainBg.AddChild(layer00);
+
+        bgContainer.AddChild(trainBg);
+        sceneContainer.AddChild(bgContainer);
+        sceneContainer.AddChild(enemyContainer);
+        host.AddChild(sceneContainer);
+        host.AddChild(isolatedEnemyContainer);
+
+        MethodInfo tryGetLayer00EffZ = typeof(NJourneyTrainBackground).GetMethod(
+            "TryGetLayer00EffectiveZ",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo isDepthSafeFor = typeof(NJourneyTrainBackground).GetMethod(
+            "IsCorsairWindowDepthSafeFor",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        try
+        {
+            // Case A: BgContainer shifted to +12 -> dynamic Layer_00 Z compensation restores effective -18 < -17.
+            NJourneyTrainBackground? foundBg = NJourneyTrainBackground.FindActiveBackground(enemyContainer);
+            Require(ReferenceEquals(foundBg, trainBg),
+                "NJourneyTrainBackground.FindActiveBackground(enemyContainer) must locate train background via ancestor walk.");
+
+            NCorsairZiplineCable? cable = NCorsairZiplineCable.EnsureAttachedToContainer(enemyContainer, null);
+            Require(cable != null, "NCorsairZiplineCable failed to attach to mock EnemyContainer.");
+            object?[] effArgs = [0];
+            bool hasEffZ = (bool)tryGetLayer00EffZ.Invoke(trainBg, effArgs)!;
+            int compensatedEffZ = (int)effArgs[0]!;
+            Require(hasEffZ && compensatedEffZ == -18,
+                $"Dynamic Layer_00 Z compensation expected effective -18 with BgContainer Z=+12, got {compensatedEffZ} (local Z={layer00.ZIndex}).");
+            Require((bool)isDepthSafeFor.Invoke(trainBg, [enemyContainer, NCorsairZiplineCable.ShipZIndex])!,
+                "Compensated Layer_00 must be reported safe for Corsair window depth sandwich.");
+            Require(cable!.ZIndex == NCorsairZiplineCable.CableZIndex,
+                $"Safe depth sandwich expected cable ZIndex={NCorsairZiplineCable.CableZIndex}, got {cable.ZIndex}.");
+
+            // Case B: External mod injects a visible sibling backdrop inside BgContainer at ZIndex=0 (effective +2 >= -17)
+            // -> depth sandwich is unsafe -> fail-safe keeps cable at ZIndex=0 instead of hiding behind it.
+            var externalBackdrop = new ColorRect { Name = "ExternalCharacterBackdrop", ZAsRelative = true, ZIndex = 0, Visible = true };
+            bgContainer.AddChild(externalBackdrop);
+            Require(!(bool)isDepthSafeFor.Invoke(trainBg, [enemyContainer, NCorsairZiplineCable.ShipZIndex])!,
+                "Visible sibling backdrop inside BgContainer at >= ShipZIndex must mark depth sandwich unsafe.");
+            cable.EnforceCombatZOrder();
+            Require(cable.ZIndex == 0,
+                $"Unsafe sibling backdrop fail-safe expected cable ZIndex=0, got {cable.ZIndex}.");
+            externalBackdrop.Visible = false;
+
+            // Case C: External mod hides Layer_00 -> depth sandwich is unsafe -> fail-safe keeps cable at ZIndex=0.
+            layer00.Visible = false;
+            Require(!(bool)isDepthSafeFor.Invoke(trainBg, [enemyContainer, NCorsairZiplineCable.ShipZIndex])!,
+                "Hidden Layer_00 must mark depth sandwich unsafe.");
+            cable.EnforceCombatZOrder();
+            Require(cable.ZIndex == 0,
+                $"Hidden Layer_00 fail-safe expected cable ZIndex=0, got {cable.ZIndex}.");
+
+            // Restore visibility and remove trainBg completely to verify Case D (no train background at all).
+            layer00.Visible = true;
+            bgContainer.RemoveChild(trainBg);
+            trainBg.Free();
+
+            NCorsairZiplineCable? isolatedCable = NCorsairZiplineCable.EnsureAttachedToContainer(isolatedEnemyContainer, null);
+            Require(isolatedCable != null && isolatedCable.ZIndex == 0,
+                $"Missing NJourneyTrainBackground fail-safe expected cable ZIndex=0, got {isolatedCable?.ZIndex}.");
+        }
+        finally
+        {
+            if (GodotObject.IsInstanceValid(isolatedEnemyContainer))
+                isolatedEnemyContainer.Free();
+            if (GodotObject.IsInstanceValid(sceneContainer))
+                sceneContainer.Free();
+        }
+    }
+
+    private static async Task VerifyArmorSiphonDoesNotWastePorcelainSealAsync(
+        Action<CombatState, Player> activateSyntheticCombat,
+        Action deactivateSyntheticCombat)
+    {
+        // Regression (2026-12-25 player report): ThingsScalePeeler's end-of-turn ThingsArmorSiphonPower
+        // drains residual player Block as a power effect (remover: null) and must NOT waste ThingsPorcelainSeal,
+        // whereas real enemy attack damage breaking Block right afterward must still trigger ThingsPorcelainSeal.
+        Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9210UL);
+        RunState runState = RunState.CreateForTest([player], seed: "ARMOR_SIPHON_PORCELAIN_SEAL");
+        var encounter = (ThingsScalePeelerWeak)ModelDb.Encounter<ThingsScalePeelerWeak>().ToMutable();
+        var room = new CombatRoom(encounter, runState);
+        runState.PushRoom(room);
+        player.ResetCombatState();
+        room.CombatState.AddPlayer(player);
+
+        var peeler = (ThingsScalePeeler)ModelDb.Monster<ThingsScalePeeler>().ToMutable();
+        Creature peelerCreature = room.CombatState.CreateCreature(peeler, CombatSide.Enemy, "peeler");
+        room.CombatState.AddCreature(peelerCreature);
+
+        activateSyntheticCombat(room.CombatState, player);
+        try
+        {
+            peeler.SetUpForCombat();
+            peeler.RollMove([player.Creature]);
+            await peeler.AfterAddedToRoom();
+            await peeler.BeforeCombatStart();
+
+            var choiceContext = new BlockingPlayerChoiceContext();
+            ThingsArmorSiphonPower? siphonPower = peelerCreature.GetPower<ThingsArmorSiphonPower>();
+            Require(siphonPower != null, "Precondition failed: ThingsScalePeeler did not start with ThingsArmorSiphonPower.");
+
+            await PotionCmd.TryToProcure(ModelDb.Potion<ThingsPorcelainSeal>().ToMutable(), player);
+            await CreatureCmd.GainBlock(player.Creature, 12m, ValueProp.Unpowered, null);
+            Require(player.Potions.OfType<ThingsPorcelainSeal>().Count() == 1 && player.Creature.Block == 12,
+                "Precondition failed: player should hold 1 ThingsPorcelainSeal and 12 Block.");
+
+            await siphonPower!.AfterSideTurnEnd(choiceContext, CombatSide.Enemy, [peelerCreature]);
+
+            Require(player.Creature.Block == 0,
+                $"Armor Siphon should drain all 12 player Block, remaining={player.Creature.Block}.");
+            Require(peelerCreature.Block >= 12,
+                $"Armor Siphon should transfer siphoned Block to Wyrm, got {peelerCreature.Block}.");
+            Require(player.Potions.OfType<ThingsPorcelainSeal>().Count() == 1,
+                "Armor Siphon end-of-turn Block drain must NOT consume ThingsPorcelainSeal.");
+            Require(peelerCreature.GetPowerAmount<WeakPower>() == 0,
+                "Armor Siphon Block drain must NOT apply Weak from ThingsPorcelainSeal.");
+
+            // Verify Porcelain Seal STILL triggers normally when the Wyrm breaks Block with an actual attack.
+            int hpBeforeHit = player.Creature.CurrentHp;
+            await CreatureCmd.GainBlock(player.Creature, 8m, ValueProp.Unpowered, null);
+            await CreatureCmd.Damage(choiceContext, player.Creature, 15m, ValueProp.Move, peelerCreature);
+            Require(!player.Potions.OfType<ThingsPorcelainSeal>().Any(),
+                "Porcelain Seal should still trigger when enemy attack damage breaks player Block.");
+            Require(player.Creature.CurrentHp == hpBeforeHit && player.Creature.Block == 9,
+                $"Porcelain Seal should absorb remaining 7 damage via 16 Block (expected hp={hpBeforeHit}, block=9; got hp={player.Creature.CurrentHp}, block={player.Creature.Block}).");
+            Require(peelerCreature.GetPowerAmount<WeakPower>() == 2,
+                $"Porcelain Seal should apply 2 Weak to attacking Wyrm, got {peelerCreature.GetPowerAmount<WeakPower>()}.");
+        }
+        finally
+        {
+            deactivateSyntheticCombat();
+        }
+    }
+
+    private static async Task VerifyQuirkyHopperStealsEternalCurseNotQuestAsync(
+        Action<CombatState, Player> activateSyntheticCombat,
+        Action deactivateSyntheticCombat)
+    {
+        // Regression (2026-12-25 player report + user rule: 不排除永恒牌):
+        // Quirky Hopper must prioritize Eternal Curses (AscendersBane) in tier 0 while protecting Quest cards,
+        // keep the stolen Eternal Curse on death, and remove it cleanly from the deck on escape.
+        Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9211UL);
+        RunState runState = RunState.CreateForTest([player], seed: "QUIRKY_ETERNAL_CURSE");
+        foreach (CardModel existing in player.Deck.Cards.ToArray())
+            player.Deck.RemoveInternal(existing, silent: true);
+
+        CardModel bane = runState.CreateCard<AscendersBane>(player);
+        CardModel strike = runState.CreateCard<StrikeIronclad>(player);
+        CardModel anger = runState.CreateCard<Anger>(player);
+        CardModel quest = runState.CreateCard<ThingsStampBookQuest>(player);
+        player.Deck.AddInternal(bane, silent: true);
+        player.Deck.AddInternal(strike, silent: true);
+        player.Deck.AddInternal(anger, silent: true);
+        player.Deck.AddInternal(quest, silent: true);
+
+        var encounter = (ThingsQuirkyHopperWeak)ModelDb.Encounter<ThingsQuirkyHopperWeak>().ToMutable();
+        var room = new CombatRoom(encounter, runState);
+        runState.PushRoom(room);
+        player.ResetCombatState();
+        room.CombatState.AddPlayer(player);
+
+        var hopper = (ThingsQuirkyHopper)ModelDb.Monster<ThingsQuirkyHopper>().ToMutable();
+        Creature hopperCreature = room.CombatState.CreateCreature(hopper, CombatSide.Enemy, "hopper");
+        room.CombatState.AddCreature(hopperCreature);
+
+        MethodInfo selectMethod = typeof(ThingsQuirkyHopper).GetMethod(
+            "SelectCardToSteal",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        activateSyntheticCombat(room.CombatState, player);
+        try
+        {
+            // Populate Draw pile with combat clones linked to DeckVersion (matching real combat setup).
+            player.PopulateCombatState(runState.Rng.Shuffle, room.CombatState);
+
+            CardModel? selected = selectMethod.Invoke(hopper, [player]) as CardModel;
+            Require(selected is AscendersBane && ReferenceEquals(selected.DeckVersion, bane),
+                $"Quirky Hopper must steal Eternal Curse AscendersBane first, got {selected?.Id.Entry ?? "<null>"}.");
+
+            // Quest-only Draw/Discard must yield null.
+            foreach (CardModel nonQuest in CardPile.GetCards(player, PileType.Draw, PileType.Discard)
+                         .Where(c => c.Rarity != CardRarity.Quest).ToArray())
+            {
+                await CardPileCmd.RemoveFromCombat(nonQuest);
+            }
+            CardModel? selectedQuestOnly = selectMethod.Invoke(hopper, [player]) as CardModel;
+            Require(selectedQuestOnly is null,
+                $"Quirky Hopper must not steal Quest cards, got {selectedQuestOnly?.Id.Entry}.");
+
+            // Verify death retains Eternal Curse in Deck while escape cleanly removes Eternal Curse from Deck.
+            var choiceContext = new BlockingPlayerChoiceContext();
+            var deathPower = (ThingsQuirkPower)ModelDb.Power<ThingsQuirkPower>().ToMutable();
+            int deathAmt = deathPower.ConfigureCardState(player, bane, null);
+            await PowerCmd.Apply(choiceContext, deathPower, hopperCreature, deathAmt, hopperCreature, null);
+            await deathPower.BeforeDeath(hopperCreature);
+            Require(player.Deck.Cards.Contains(bane),
+                "Killing Quirky Hopper must keep the escrowed AscendersBane in the player's Deck.");
+
+            var escapePower = (ThingsQuirkPower)ModelDb.Power<ThingsQuirkPower>().ToMutable();
+            int escapeAmt = escapePower.ConfigureCardState(player, bane, null);
+            await PowerCmd.Apply(choiceContext, escapePower, hopperCreature, escapeAmt, hopperCreature, null);
+            await escapePower.ResolveEscape();
+            Require(!player.Deck.Cards.Contains(bane),
+                "Escaping Quirky Hopper must cleanly remove stolen Eternal Curse AscendersBane from Deck.");
+        }
+        finally
+        {
+            deactivateSyntheticCombat();
+        }
+    }
+
+    private static async Task VerifyFurCoatWithTetraConstructAndChromaticSplitAsync(
+        Action<CombatState, Player> activateSyntheticCombat,
+        Action deactivateSyntheticCombat)
+    {
+        // Regression (F2 c12c58af): FurCoat (皮草大衣) marks Monster/Elite rooms so every enemy starts at 1 HP.
+        // 1) ThingsTetraConstruct Phase 2 (RefoldMove -> Hexa) must respect FurCoat and unfold at 1 HP (keeping full MaxHp).
+        // 2) ThingsChromaticFissionPower split children must preserve FurCoat's 1 HP instead of overwriting back to splitHp.
+        var choiceContext = new BlockingPlayerChoiceContext();
+
+        // Subtest A: FurCoat + ThingsTetraConstruct Phase 1 -> RefoldMove -> Phase 2 (1 HP).
+        {
+            Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9212UL);
+            RunState runState = RunState.CreateForTest([player], seed: "FURCOAT_TETRA_REFOLD");
+            runState.Map = runState.Act.CreateMap(runState, replaceTreasureWithElites: false);
+            FurCoat furCoat = await RelicCmd.Obtain<FurCoat>(player);
+            List<MapCoord>? markedCoords = furCoat.GetMarkedCoords();
+            Require(markedCoords != null && markedCoords.Count > 0,
+                "Precondition failed: FurCoat did not mark any map coordinates.");
+            MapCoord markedCoord = markedCoords![0];
+            runState.AddVisitedMapCoord(markedCoord);
+
+            var encounter = (ThingsTetraConstructWeak)ModelDb.Encounter<ThingsTetraConstructWeak>().ToMutable();
+            runState.AppendToMapPointHistory(MapPointType.Monster, RoomType.Monster, encounter.Id);
+            var room = new CombatRoom(encounter, runState);
+            runState.PushRoom(room);
+            player.ResetCombatState();
+            room.CombatState.AddPlayer(player);
+
+            var tetra = (ThingsTetraConstruct)ModelDb.Monster<ThingsTetraConstruct>().ToMutable();
+            Creature tetraCreature = room.CombatState.CreateCreature(tetra, CombatSide.Enemy, "tetra");
+            room.CombatState.AddCreature(tetraCreature);
+
+            activateSyntheticCombat(room.CombatState, player);
+            try
+            {
+                tetra.SetUpForCombat();
+                tetra.RollMove([player.Creature]);
+                await tetra.AfterAddedToRoom();
+                await furCoat.BeforeCombatStart();
+
+                Require(tetraCreature.CurrentHp == 1,
+                    $"FurCoat BeforeCombatStart should reduce Tetra Phase 1 to 1 HP, got {tetraCreature.CurrentHp}.");
+
+                // Kill Phase 1 through real CreatureCmd.Damage so ThingsTetraRefoldPower collapses cleanly.
+                await CreatureCmd.Damage(choiceContext, tetraCreature, 5m, ValueProp.Unblockable | ValueProp.Unpowered, player.Creature);
+                Require(tetraCreature.IsDead && tetraCreature.GetPower<ThingsTetraRefoldPower>() is { IsReviving: true },
+                    "Tetra Phase 1 should collapse into reviving state after 1-HP FurCoat defeat.");
+
+                MethodInfo refoldMove = typeof(ThingsTetraConstruct).GetMethod(
+                    "RefoldMove",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await (Task)refoldMove.Invoke(tetra, [new Creature[] { player.Creature }])!;
+
+                Require(tetra.IsHexaForm, "RefoldMove should transition Tetra into Hexa form.");
+                Require(tetraCreature.MaxHp >= tetra.SecondFormHp,
+                    $"Hexa MaxHp should stay scaled (>= {tetra.SecondFormHp}), got {tetraCreature.MaxHp}.");
+                Require(tetraCreature.CurrentHp == 1,
+                    $"FurCoat must reduce Tetra Phase 2 (Hexa) to 1 HP after RefoldMove, got {tetraCreature.CurrentHp}/{tetraCreature.MaxHp}.");
+            }
+            finally
+            {
+                deactivateSyntheticCombat();
+            }
+        }
+
+        // Subtest B: FurCoat + ThingsChromaticFissionPower split children keep 1 HP.
+        {
+            Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9213UL);
+            RunState runState = RunState.CreateForTest([player], seed: "FURCOAT_CHROMATIC_SPLIT");
+            runState.Map = runState.Act.CreateMap(runState, replaceTreasureWithElites: false);
+            FurCoat furCoat = await RelicCmd.Obtain<FurCoat>(player);
+            List<MapCoord>? markedCoords = furCoat.GetMarkedCoords();
+            Require(markedCoords != null && markedCoords.Count > 0,
+                "Precondition failed: FurCoat did not mark any map coordinates for slime subtest.");
+            runState.AddVisitedMapCoord(markedCoords![0]);
+
+            var encounter = (ThingsChromaticSlimeWeak)ModelDb.Encounter<ThingsChromaticSlimeWeak>().ToMutable();
+            runState.AppendToMapPointHistory(MapPointType.Monster, RoomType.Monster, encounter.Id);
+            var room = new CombatRoom(encounter, runState);
+            runState.PushRoom(room);
+            player.ResetCombatState();
+            room.CombatState.AddPlayer(player);
+
+            var largeSlime = (ThingsChromaticSlimeLarge)ModelDb.Monster<ThingsChromaticSlimeLarge>().ToMutable();
+            Creature largeCreature = room.CombatState.CreateCreature(largeSlime, CombatSide.Enemy, "large");
+            room.CombatState.AddCreature(largeCreature);
+
+            activateSyntheticCombat(room.CombatState, player);
+            try
+            {
+                largeSlime.SetUpForCombat();
+                largeSlime.RollMove([player.Creature]);
+                await largeSlime.AfterAddedToRoom();
+                await largeSlime.BeforeCombatStart();
+                await furCoat.BeforeCombatStart();
+
+                Require(largeCreature.CurrentHp == 1,
+                    $"FurCoat BeforeCombatStart should reduce Large Chromatic Slime to 1 HP, got {largeCreature.CurrentHp}.");
+
+                await CreatureCmd.Damage(choiceContext, largeCreature, 5m, ValueProp.Unblockable | ValueProp.Unpowered, player.Creature);
+
+                List<Creature> mediumChildren = room.CombatState.Enemies
+                    .Where(e => e.IsAlive && e.Monster is ThingsChromaticSlimeMediumBase)
+                    .ToList();
+                Require(mediumChildren.Count == 2,
+                    $"Chromatic Fission should spawn 2 Medium slimes, got {mediumChildren.Count}.");
+                foreach (Creature child in mediumChildren)
+                {
+                    Require(child.MaxHp > 1 && child.CurrentHp == 1,
+                        $"FurCoat must keep split child {child.Monster?.Id.Entry} at 1 HP (MaxHp > 1), got {child.CurrentHp}/{child.MaxHp}.");
+                }
+            }
+            finally
+            {
+                deactivateSyntheticCombat();
+            }
         }
     }
 

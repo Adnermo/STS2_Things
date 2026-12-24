@@ -217,7 +217,7 @@ public partial class BaseLibBridgeProbeNode : Node
             string summaryText = (string)getSummaryText.Invoke(null, null)!;
             Assert(!string.IsNullOrWhiteSpace(summaryText),
                 "BridgeEntry.GetSummaryText() returned empty text.");
-            foreach (string expectedCount in new[] { "10/10", $"{encounterCount}/{encounterCount}", $"{potionCount}/{potionCount}", "3/3", "81/81", $"{cardCount}/{cardCount}" })
+            foreach (string expectedCount in new[] { "11/11", $"{encounterCount}/{encounterCount}", $"{potionCount}/{potionCount}", "3/3", "81/81", $"{cardCount}/{cardCount}" })
             {
                 Assert(summaryText.Contains(expectedCount, StringComparison.Ordinal),
                     $"BridgeEntry.GetSummaryText() is missing expected default count '{expectedCount}': {summaryText}");
@@ -275,8 +275,8 @@ public partial class BaseLibBridgeProbeNode : Node
             MethodInfo getBool = thingsConfig.GetMethod("GetBool")!;
             setValue.Invoke(null, ["BossOriginFogmogEnabled", false]);
             string reducedSummary = (string)getSummaryText.Invoke(null, null)!;
-            Assert(reducedSummary.Contains("9/10", StringComparison.Ordinal),
-                $"BridgeEntry.GetSummaryText() did not reflect disabled boss (expected 9/10): {reducedSummary}");
+            Assert(reducedSummary.Contains("10/11", StringComparison.Ordinal),
+                $"BridgeEntry.GetSummaryText() did not reflect disabled boss (expected 10/11): {reducedSummary}");
             setValue.Invoke(null, ["BossOriginFogmogEnabled", true]);
 
             // ---- 验证 BaseLib Save() / Load() / SaveDebounced(0) 永不覆写 STS2_Things.cfg ----
@@ -333,7 +333,7 @@ public partial class BaseLibBridgeProbeNode : Node
                        (int)getInt.Invoke(null, ["BossScaleBeetleStatPercent"])! == 200 &&
                        (bool)getBool.Invoke(null, ["FeatureGuaranteedDepthsEnabled"])!,
                     "Host Protocol=3 snapshot did not take effect on ThingsModConfig.");
-                Assert(((string)getSummaryText.Invoke(null, null)!).Contains("9/10", StringComparison.Ordinal),
+                Assert(((string)getSummaryText.Invoke(null, null)!).Contains("10/11", StringComparison.Ordinal),
                     "BridgeEntry.GetSummaryText() did not reflect active MP host snapshot.");
 
                 InvokeBridge(config, "Save");

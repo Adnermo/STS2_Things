@@ -74,6 +74,7 @@ public sealed class ThingsLagavulinHatchling : ThingsSpineMonster
     private const string SlamSfx = "event:/sfx/enemy/enemy_attacks/lagavulin_matriarch/lagavulin_matriarch_slam";
     private const string StabSfx = "event:/sfx/enemy/enemy_attacks/lagavulin_matriarch/lagavulin_matriarch_attack_stab";
     private const string CastSfxPath = "event:/sfx/enemy/enemy_attacks/lagavulin_matriarch/lagavulin_matriarch_cast";
+    private const string DeathSfxPath = "event:/sfx/enemy/enemy_attacks/lagavulin_matriarch/lagavulin_matriarch_die";
 
     private bool _isAwake;
     private bool _isPlayingMoveAnim;
@@ -126,6 +127,8 @@ public sealed class ThingsLagavulinHatchling : ThingsSpineMonster
     protected override string AttackSfx => SlamSfx;
 
     protected override string CastSfx => CastSfxPath;
+
+    public override string DeathSfx => DeathSfxPath;
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [

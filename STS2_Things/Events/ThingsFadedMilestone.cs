@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Core.Models;
 
@@ -23,14 +24,13 @@ namespace STS2_Things.Events;
 /// - REPACK: Discard all held potions (requires >= 1 potion), then refill every potion slot
 ///   with random out-of-combat potions guaranteeing at least 1 Rare potion.
 /// - CARVE_NAME: Downgrade 1 chosen upgraded card in Deck to gain 140 Gold and heal 15 HP.
-/// - TAKE_RATIONS: Pure zero-cost fallback: gain 60 Gold and heal 10 HP.
+/// - TAKE_POTION (conditional fallback only when both primary options are locked):
+///   Gain 1 random Potion (procure directly or offer as PotionReward if belt is full).
 /// </summary>
 public sealed class ThingsFadedMilestone : ThingsEventModel
 {
     public const int CarveGold = 140;
     public const int CarveHeal = 15;
-    public const int RationsGold = 60;
-    public const int RationsHeal = 10;
 
     private bool _settling;
 
@@ -44,15 +44,13 @@ public sealed class ThingsFadedMilestone : ThingsEventModel
     [
         new GoldVar("CarveGold", CarveGold),
         new HealVar("CarveHeal", CarveHeal),
-        new GoldVar("RationsGold", RationsGold),
-        new HealVar("RationsHeal", RationsHeal),
     ];
 
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(static player => !player.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "REPACK", "CARVE_NAME", "TAKE_RATIONS");
+        DepthsEventDefaults.DescribeOptions(this, "REPACK", "CARVE_NAME");
 
     private static bool CanRepackPotions(Player player)
     {
@@ -75,12 +73,17 @@ public sealed class ThingsFadedMilestone : ThingsEventModel
             ? new EventOption(this, CarveNameAsync, InitialOptionKey("CARVE_NAME"))
             : new EventOption(this, null, InitialOptionKey("CARVE_NAME_LOCKED"));
 
-        EventOption rationsOption = new(
-            this,
-            TakeRationsAsync,
-            InitialOptionKey("TAKE_RATIONS"));
+        if (!canRepack && !hasUpgraded)
+        {
+            EventOption potionOption = new(
+                this,
+                TakeFallbackPotionAsync,
+                InitialOptionKey("TAKE_POTION"));
 
-        return [repackOption, carveOption, rationsOption];
+            return [repackOption, carveOption, potionOption];
+        }
+
+        return [repackOption, carveOption];
     }
 
     private bool BeginSettlement()
@@ -193,14 +196,22 @@ public sealed class ThingsFadedMilestone : ThingsEventModel
         Finish("CARVE_NAME.description");
     }
 
-    private async Task TakeRationsAsync()
+    private async Task TakeFallbackPotionAsync()
     {
         if (!BeginSettlement())
             return;
 
-        await PlayerCmd.GainGold(RationsGold, EventOwner);
-        await CreatureCmd.Heal(EventOwner.Creature, RationsHeal);
-        Finish("TAKE_RATIONS.description");
+        Player player = EventOwner;
+        PotionModel? potion = ThingsEventHelpers.TryCreateRandomPotionOutOfCombat(player, Rng)?.ToMutable();
+        if (potion != null && Hook.ShouldProcurePotion(player.RunState, null, potion, player))
+        {
+            if (player.HasOpenPotionSlots)
+                await PotionCmd.TryToProcure(potion, player);
+            else
+                await RewardsCmd.OfferCustom(player, [new PotionReward(potion, player)]);
+        }
+
+        Finish("TAKE_POTION.description");
     }
 
     private void Finish(string pageSuffix)

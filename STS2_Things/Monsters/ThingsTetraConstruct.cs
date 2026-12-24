@@ -16,9 +16,11 @@ using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Localization;
+using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.ValueProps;
@@ -379,7 +381,7 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
             decimal scaledHexaHp = Creature.ScaleHpForMultiplayer(
                 SecondFormHp,
                 combatState.Encounter,
-                combatState.Players.Count,
+                MultiplayerCompat.GetEffectivePlayerCount(combatState),
                 combatState.RunState.CurrentActIndex);
             decimal mult = MonsterStatScalingHooks.GetCombatStatMultiplier(combatState);
             if (mult != 1m)
@@ -387,7 +389,21 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
                 scaledHexaHp = Math.Max(1, (int)Math.Round(scaledHexaHp * mult, MidpointRounding.AwayFromZero));
             }
             await CreatureCmd.SetMaxHp(Creature, scaledHexaHp);
-            await CreatureCmd.Heal(Creature, scaledHexaHp);
+            FurCoat? activeFurCoat = FindActiveFurCoat(combatState);
+            if (activeFurCoat != null)
+            {
+                activeFurCoat.Flash();
+                VfxCmd.PlayOnCreatureCenter(Creature, "vfx/vfx_bite");
+                await CreatureCmd.Heal(Creature, 1m);
+                if (Creature.CurrentHp != 1)
+                {
+                    await CreatureCmd.SetCurrentHp(Creature, 1m);
+                }
+            }
+            else
+            {
+                await CreatureCmd.Heal(Creature, scaledHexaHp);
+            }
         }
 
         // CompleteRevive must run AFTER SetMaxHp/Heal so ShouldStopCombatFromEnding stays true while HP is still 0.
@@ -408,6 +424,32 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
         }
 
         await FinishMotion("revive", RefoldDuration);
+    }
+
+    private static FurCoat? FindActiveFurCoat(ICombatState combatState)
+    {
+        var runState = combatState.RunState;
+        var historyEntry = runState.CurrentMapPointHistoryEntry;
+        MapPoint? currentMapPoint = runState.CurrentMapPoint;
+
+        foreach (Player player in combatState.Players)
+        {
+            FurCoat? furCoat = player.GetRelic<FurCoat>();
+            if (furCoat == null)
+                continue;
+
+            if (historyEntry != null && historyEntry.GetEntry(player.NetId).IsAffectedByFurCoat)
+                return furCoat;
+
+            if (currentMapPoint != null &&
+                furCoat.GetMarkedCoords() is { } markedCoords &&
+                markedCoords.Contains(currentMapPoint.coord))
+            {
+                return furCoat;
+            }
+        }
+
+        return null;
     }
 
     private async Task HexaStrikeMove(IReadOnlyList<Creature> targets)
@@ -464,15 +506,14 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
 
         int rawPlayers = MultiplayerCompat.GetRawPlayerCount(CombatState);
         int effectivePlayers = MultiplayerCompat.GetEffectivePlayerCount(CombatState);
-        bool isFreshInMultiplayer = Creature.GetPower<PlatingPower>() == null &&
-                                    CombatState != null &&
-                                    (effectivePlayers > 1 || rawPlayers > 1);
+        bool isMultiplayer = CombatState != null && (effectivePlayers > 1 || rawPlayers > 1);
         int desired = basePlating;
-        if (isFreshInMultiplayer && CombatState != null)
+        if (isMultiplayer && CombatState != null)
         {
-            // Native PlatingPower scales first application by (2P - 1) (7x in 4P, 15x in 8P).
-            // Recalibrate fresh multiplayer Plating to the native Act Block factor (P * M, 4.8x in 4P Act 3),
-            // honoring MultiplayerCompat effective player count for extended parties (5+ players).
+            // Native PlatingPower scales first application by (2P - 1) (7x in 4P, 15x in 8P) and skips
+            // multiplayer scaling on stacked ModifyAmount applications. Calibrate every multiplayer
+            // application to the native Act Block factor (P * M, 4.8x in 4P Act 3), honoring
+            // MultiplayerCompat effective player count for extended parties (5+ players).
             decimal scaled = ModelDb.Power<RegenPower>()
                 .GetScaledAmountForMultiplayer(CombatState, Creature, basePlating, Creature, null);
             if (effectivePlayers != rawPlayers)
@@ -485,9 +526,11 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
         }
 
         int before = Creature.GetPowerAmount<PlatingPower>();
+        bool hasExisting = Creature.GetPower<PlatingPower>() != null;
+        int applyArg = hasExisting ? desired : basePlating;
         PlatingPower? applied = await PowerCmd.Apply<PlatingPower>(
-            new ThrowingPlayerChoiceContext(), Creature, basePlating, Creature, null);
-        if (isFreshInMultiplayer && applied != null && applied.Amount != before + desired)
+            new ThrowingPlayerChoiceContext(), Creature, applyArg, Creature, null);
+        if (isMultiplayer && applied != null && applied.Amount != before + desired)
         {
             applied.SetAmount(before + desired, silent: true);
         }

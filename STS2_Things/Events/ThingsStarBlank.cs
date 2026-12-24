@@ -7,7 +7,6 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
-using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
@@ -20,8 +19,6 @@ namespace STS2_Things.Events;
 
 public sealed class ThingsStarBlank : ThingsEventModel
 {
-    public const int FallbackGold = 50;
-
     private bool _settling;
 
     protected override void AfterCloned()
@@ -30,9 +27,6 @@ public sealed class ThingsStarBlank : ThingsEventModel
         _settling = false;
     }
 
-    protected override IEnumerable<DynamicVar> CanonicalVars =>
-        [new GoldVar("FallbackGold", FallbackGold)];
-
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(static p =>
             !p.Creature.IsDead
@@ -40,7 +34,7 @@ public sealed class ThingsStarBlank : ThingsEventModel
         && (runState.CurrentActIndex < 2 || HasForwardNode(runState, static p => p.PointType == MapPointType.RestSite));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "TAKE_BLANK", "SHATTER_SCRAP", "SHATTER_SCRAP_GOLD");
+        DepthsEventDefaults.DescribeOptions(this, "TAKE_BLANK", "SHATTER_SCRAP");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
@@ -51,14 +45,14 @@ public sealed class ThingsStarBlank : ThingsEventModel
     {
         bool hasUpgradable = EventOwner.Deck.Cards.Any(static c => c.IsUpgradable);
         EventOption shatterOption = hasUpgradable
-            ? new EventOption(this, ShatterScrap, InitialOptionKey("SHATTER_SCRAP"))
-            : new EventOption(this, ShatterScrapGold, InitialOptionKey("SHATTER_SCRAP_GOLD"));
+            ? new EventOption(this, ShatterScrapAsync, InitialOptionKey("SHATTER_SCRAP"))
+            : new EventOption(this, null, InitialOptionKey("SHATTER_SCRAP_LOCKED"));
 
         return
         [
             new EventOption(
                 this,
-                TakeBlank,
+                TakeBlankAsync,
                 InitialOptionKey("TAKE_BLANK"),
                 HoverTipFactory.FromCardWithCardHoverTips<ThingsStarBlankQuest>()),
             shatterOption,
@@ -73,7 +67,16 @@ public sealed class ThingsStarBlank : ThingsEventModel
         return true;
     }
 
-    private async Task TakeBlank()
+    private void CancelToInitial()
+    {
+        _settling = false;
+        if (EventOwner.Creature.IsDead)
+            Finish("ABORTED.description");
+        else
+            SetEventState(InitialDescription, GenerateInitialOptions());
+    }
+
+    private async Task TakeBlankAsync()
     {
         if (!BeginSettlement())
             return;
@@ -84,54 +87,36 @@ public sealed class ThingsStarBlank : ThingsEventModel
         Finish("TAKE_BLANK.description");
     }
 
-    private async Task ShatterScrap()
+    private Task ShatterScrapAsync()
     {
         if (!BeginSettlement())
-            return;
+            return Task.CompletedTask;
 
         List<CardModel> upgradable = EventOwner.Deck.Cards.Where(static c => c.IsUpgradable).ToList();
         if (upgradable.Count == 0)
         {
-            await PlayerCmd.GainGold(DynamicVars["FallbackGold"].BaseValue, EventOwner);
-            Finish("SHATTER_SCRAP_GOLD.description");
-            return;
+            CancelToInitial();
+            return Task.CompletedTask;
         }
 
         Rng rng = base.Rng ?? EventOwner.PlayerRng.Rewards;
-        List<CardModel> attacks = upgradable.Where(static c => c.Type == CardType.Attack).ToList();
-        List<CardModel> skills = upgradable.Where(static c => c.Type == CardType.Skill).ToList();
+        List<CardModel> pool = new(upgradable);
         List<CardModel> toUpgrade = [];
-
-        if (attacks.Count > 0 || skills.Count > 0)
+        int count = Math.Min(2, pool.Count);
+        for (int i = 0; i < count; i++)
         {
-            if (attacks.Count > 0)
-                toUpgrade.Add(attacks[rng.NextInt(attacks.Count)]);
-            if (skills.Count > 0)
-                toUpgrade.Add(skills[rng.NextInt(skills.Count)]);
-        }
-        else
-        {
-            List<CardModel> pool = new(upgradable);
-            int count = Math.Min(2, pool.Count);
-            for (int i = 0; i < count; i++)
-            {
-                int index = rng.NextInt(pool.Count);
-                toUpgrade.Add(pool[index]);
-                pool.RemoveAt(index);
-            }
+            int index = rng.NextInt(pool.Count);
+            toUpgrade.Add(pool[index]);
+            pool.RemoveAt(index);
         }
 
-        CardCmd.Upgrade(toUpgrade, CardPreviewStyle.EventLayout);
+        foreach (CardModel card in toUpgrade)
+        {
+            CardCmd.Upgrade(card, CardPreviewStyle.EventLayout);
+        }
+
         Finish("SHATTER_SCRAP.description");
-    }
-
-    private async Task ShatterScrapGold()
-    {
-        if (!BeginSettlement())
-            return;
-
-        await PlayerCmd.GainGold(DynamicVars["FallbackGold"].BaseValue, EventOwner);
-        Finish("SHATTER_SCRAP_GOLD.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

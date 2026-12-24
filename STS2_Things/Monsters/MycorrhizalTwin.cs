@@ -12,6 +12,7 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Platform;
 using STS2_Things.Powers;
 using static STS2_Things.Platform.Sts2VersionSeam;
 
@@ -105,22 +106,38 @@ public abstract class MycorrhizalTwin : ThingsSpineMonster
     {
         if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding) return;
         int plating = solo ? 2 : ArmorGift;
+        int rawPlayers = MultiplayerCompat.GetRawPlayerCount(CombatState);
+        int effectivePlayers = MultiplayerCompat.GetEffectivePlayerCount(CombatState);
+        bool isMultiplayer = CombatState != null && (effectivePlayers > 1 || rawPlayers > 1);
         foreach (var ally in solo ? new[] { Creature } : LivingTwins)
         {
             if (!ally.IsAlive) continue;
-            decimal applyAmount = plating;
-            // Native PlatingPower multiplies first application by (2P - 1) (7x in 4P, ~11x cumulative Block).
-            // Recalibrate fresh multiplayer applications to match the native Act Block factor (P * M, e.g. 4.8x in 4P).
-            if (ally.GetPower<PlatingPower>() == null && CombatState.Players.Count > 1)
+            int desired = plating;
+            if (isMultiplayer && CombatState != null)
             {
-                decimal desired = Math.Floor(ModelDb.Power<RegenPower>().GetScaledAmountForMultiplayer(
-                    CombatState, Creature, plating, ally, null));
-                decimal nativeScale = ModelDb.Power<PlatingPower>().GetScaledAmountForMultiplayer(
-                    CombatState, Creature, 1m, ally, null);
-                if (desired > 0m && nativeScale > 0m)
-                    applyAmount = decimal.Ceiling(desired / nativeScale * 1_000_000m) / 1_000_000m;
+                // Native PlatingPower scales first application by (2P - 1) (7x in 4P, 15x in 8P) and skips
+                // multiplayer scaling on stacked ModifyAmount applications. Calibrate every multiplayer
+                // application to match the native Act Block factor (P * M, e.g. 4.8x in 4P), honoring
+                // MultiplayerCompat effective player count for extended parties (5+ players).
+                decimal scaled = ModelDb.Power<RegenPower>()
+                    .GetScaledAmountForMultiplayer(CombatState, Creature, plating, ally, null);
+                if (effectivePlayers != rawPlayers)
+                {
+                    scaled = effectivePlayers <= 1
+                        ? plating
+                        : scaled * effectivePlayers / rawPlayers;
+                }
+                desired = Math.Max(plating, (int)Math.Floor(scaled));
             }
-            await PowerCmd.Apply<PlatingPower>(new ThrowingPlayerChoiceContext(), ally, applyAmount, Creature, null);
+            int before = ally.GetPowerAmount<PlatingPower>();
+            bool hasExisting = ally.GetPower<PlatingPower>() != null;
+            int applyArg = hasExisting ? desired : plating;
+            PlatingPower? applied = await PowerCmd.Apply<PlatingPower>(
+                new ThrowingPlayerChoiceContext(), ally, applyArg, Creature, null);
+            if (isMultiplayer && applied != null && applied.Amount != before + desired)
+            {
+                applied.SetAmount(before + desired, silent: true);
+            }
             if (solo && ally.IsAlive) await CreatureCmd.GainBlock(ally, Guard, ValueProp.Move, null);
         }
     }

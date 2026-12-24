@@ -60,15 +60,25 @@ public sealed class ThingsScaleUpPower : ThingsPowerModel
         return Task.CompletedTask;
     }
 
+    internal static float ComputeCombinedVisualScale(Creature creature)
+    {
+        float factor = 1f;
+        if (creature.GetPower<ThingsScaleUpPower>() is { Amount: > 0 } up)
+            factor *= up.VisualScaleFactor;
+        if (creature.GetPower<ThingsScaleDownPower>() is { Amount: > 0 } down)
+            factor *= down.VisualScaleFactor;
+        return Math.Clamp(factor, 0.45f, 1.40f);
+    }
+
     public override Task AfterRemoved(Creature oldOwner)
     {
-        SafeScale(oldOwner, 1f);
+        SafeScale(oldOwner, ComputeCombinedVisualScale(oldOwner));
         return Task.CompletedTask;
     }
 
     private void ApplyScale()
     {
-        SafeScale(Owner, VisualScaleFactor);
+        SafeScale(Owner, ComputeCombinedVisualScale(Owner));
     }
 
     private void SafeScale(Creature creature, float target)
@@ -109,7 +119,12 @@ public sealed class ThingsScaleUpPower : ThingsPowerModel
         if (!GodotObject.IsInstanceValid(node) || !node.IsInsideTree())
             return;
 
-        if (node.Entity is not { IsMonster: true, Monster: ThingsScaleBeetle monster } || !monster.CanChangeScale)
+        if (node.Entity is not { IsMonster: true, Monster: { CanChangeScale: true } monster })
+            return;
+
+        if (monster is not ThingsScaleBeetle
+            && !node.Entity.HasPower<ThingsScaleUpPower>()
+            && !node.Entity.HasPower<ThingsScaleDownPower>())
             return;
 
         Control? intentContainer = node.IntentContainer;

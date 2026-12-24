@@ -1,7 +1,7 @@
 [gd_resource type="SpineSkeletonDataResource" load_steps=12 format=3]
 
 [ext_resource type="SpineAtlasResource" path="res://STS2_Things/animations/monsters/gravetide_slug/gravetide_slug.spatlas" id="1_jl5j0"]
-[ext_resource type="SpineSkeletonFileResource" uid="uid://cj45djwek3sbg" path="res://animations/monsters/corpse_slug/corpse_slug.skel" id="2_i34m4"]
+[ext_resource type="SpineSkeletonFileResource" path="res://animations/monsters/corpse_slug/corpse_slug.skel" id="2_i34m4"]
 
 [sub_resource type="SpineAnimationMix" id="SpineAnimationMix_hgpxa"]
 from = "attack"

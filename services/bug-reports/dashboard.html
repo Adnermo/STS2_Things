@@ -16,9 +16,9 @@ main{min-width:0;max-width:1760px;width:100%;margin:0 auto;padding:28px clamp(18
 .filterbox{padding:0 18px 15px;border-bottom:1px solid var(--border)}.inputwrap{display:flex;align-items:center;gap:10px;background:#0e1519;border:1px solid var(--border2);border-radius:10px;padding:0 11px}.inputwrap:focus-within{border-color:#a4ca9b}.inputwrap svg{height:16px;width:16px;flex:none;color:var(--dim)}input,select,textarea{color:var(--white);background:transparent;border:none;outline:none}input::placeholder,textarea::placeholder{color:#718184}.inputwrap input{width:100%;height:38px;font-size:13px}.filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:9px}.filters select,.filters input{min-width:0;width:100%;background:#121b20;border:1px solid var(--border2);border-radius:8px;padding:8px 9px;color:var(--white);font-size:12px}
 .active-filter-pill{display:none;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;padding:6px 10px;border-radius:8px;background:#1d2c28;border:1px solid #88b99955;color:var(--mint);font-size:11px}.active-filter-pill.show{display:flex}.active-filter-pill button{border:0;background:none;color:var(--mint);font-weight:700;padding:0 4px}
 .listbar{display:flex;justify-content:space-between;align-items:center;padding:9px 18px;border-bottom:1px solid var(--border);background:#11181c;font-size:11px;color:var(--dim);gap:8px}.checklabel{display:inline-flex;align-items:center;gap:7px;cursor:pointer;user-select:none}.checklabel input,.rowcheck{accent-color:var(--mint);width:15px;height:15px;cursor:pointer}
-.batchbar{display:none;padding:14px 18px;border-bottom:1px solid #84b99544;background:linear-gradient(180deg,#1a2723,#141e1c)}.batchbar.show{display:block}.batchhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px;font-size:12px;color:var(--mint);font-weight:700}.batchgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.batchgrid select,.batchgrid input{background:#0e1518;border:1px solid var(--border2);border-radius:7px;padding:7px 9px;font-size:12px;color:var(--white);min-width:0;width:100%}.batchgrid .full{grid-column:1/-1}.batchfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:9px}
+.batchbar{display:none;padding:14px 18px;border-bottom:1px solid #84b99544;background:linear-gradient(180deg,#1a2723,#141e1c)}.batchbar.show{display:block}.batchhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px;font-size:12px;color:var(--mint);font-weight:700}.batchgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.batchgrid select,.batchgrid input{background:#0e1518;border:1px solid var(--border2);border-radius:7px;padding:7px 9px;font-size:12px;color:var(--white);min-width:0;width:100%}.batchgrid input.batch-reply{border-color:#7ce0a355;background:#0e1c17}.batchgrid input.batch-reply:focus{border-color:var(--mint)}.batchgrid .full{grid-column:1/-1}.batchfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:9px}
 #reportList,#clusterList{min-height:335px}.reportcard,.clustercard{width:100%;padding:16px 18px;background:none;text-align:left;display:block;border:0;border-bottom:1px solid var(--border);color:var(--white);transition:background .16s;cursor:pointer}.reportcard:hover,.clustercard:hover{background:#202d31}.reportcard.active{background:#222e2e;box-shadow:inset 3px 0 var(--mint)}.itemtop{display:flex;justify-content:space-between;gap:10px;align-items:center}.itemleft{display:flex;align-items:center;gap:9px;min-width:0}.ticket{font-size:10px;color:var(--mint);font-family:ui-monospace,Consolas,monospace;letter-spacing:.04em}.date{font-size:11px;color:var(--muted);flex:none}.reportcard strong,.clustercard strong{display:block;font-size:13px;line-height:1.55;font-weight:650;margin:8px 0;word-break:break-word;max-width:100%}.subcluster{font-size:11px;color:var(--soft);margin:-3px 0 8px;overflow-wrap:anywhere}.metarow{display:flex;gap:5px;flex-wrap:wrap;align-items:center}.chip{font-size:10px;border-radius:5px;border:1px solid var(--border2);padding:2px 7px;color:var(--dim);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.chip.mod-ext{border-color:#d1aef755;color:var(--violet);background:#d1aef712}.chip.mod-self{border-color:#d3f1a844;color:var(--mint);background:#d3f1a810}.chip.desync{border-color:#fa9d9866;color:var(--red);background:#fa9d9817;font-weight:700}.chip.art{border-color:#8fd9e844;color:var(--cyan);background:#8fd9e810}
+.chip.mod-ext{border-color:#d1aef755;color:var(--violet);background:#d1aef712}.chip.mod-self{border-color:#d3f1a844;color:var(--mint);background:#d3f1a810}.chip.desync{border-color:#fa9d9866;color:var(--red);background:#fa9d9817;font-weight:700}.chip.art{border-color:#8fd9e844;color:var(--cyan);background:#8fd9e810}.chip.replied{border-color:#7ce0a355;color:#95f0b8;background:#7ce0a314}
 .status{border:1px solid #a3cbac44;color:#b8dfb1;background:#84b99510}
 .status.triaged{border-color:#8fd9e855;color:var(--cyan);background:#8fd9e814}
 .status.investigating{border-color:#f3ba8455;background:#f3ba8414;color:var(--orange)}
@@ -34,7 +34,7 @@ main{min-width:0;max-width:1760px;width:100%;margin:0 auto;padding:28px clamp(18
 .fault-card{border:1px solid var(--border2);background:#11191d;border-radius:11px;padding:14px;margin-bottom:12px}.fault-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}.fault-type{font-weight:700;color:var(--red);font-size:13px;overflow-wrap:anywhere}.fault-msg{margin:8px 0;color:var(--white);font-size:12px;overflow-wrap:anywhere;background:#0c1215;padding:9px 11px;border-radius:8px;border:1px solid var(--border)}.desync-box{border:1px solid #fa9d9855;background:#271719;border-radius:11px;padding:14px;margin-bottom:14px}
 .table-wrap{width:100%;overflow-x:auto;border:1px solid var(--border);border-radius:10px;background:#0e1518;margin-bottom:14px}table.diag-table{width:100%;border-collapse:collapse;font-size:11px}table.diag-table th,table.diag-table td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}table.diag-table th{color:var(--dim);font-weight:700;background:#131c20;white-space:nowrap}table.diag-table td.mono{font-family:ui-monospace,Consolas,monospace;word-break:break-all}
 .act{border-left:2px solid #819f88;padding:3px 0 5px 15px;margin:15px 0 22px}.act-title{font-size:13px;font-weight:740;margin-bottom:10px}.floor{display:grid;grid-template-columns:31px 1fr;gap:10px;padding:8px 0}.floor-num{color:var(--muted);font:11px/1.9 ui-monospace,monospace}.floor-main{border-bottom:1px dashed #33413e;padding-bottom:9px;min-width:0}.floor-room{font-size:12px;color:var(--white)}.floor-meta{font-size:11px;color:var(--dim);overflow-wrap:anywhere}.timeline{display:flex;flex-direction:column}.event{display:grid;grid-template-columns:74px minmax(0,1fr);gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}.event time{font-size:10px;color:var(--muted);font-family:ui-monospace,monospace}.event-title{font-size:12px;font-weight:650}.event-sub{font-size:11px;color:var(--dim);overflow-wrap:anywhere}.pill-cloud{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 16px}.pill-cloud span{padding:4px 9px;border:1px solid var(--border2);background:#22302e;border-radius:6px;color:#bdcfbd;font-size:11px;overflow-wrap:anywhere}
-.note-area{border-top:1px solid var(--border);padding:18px 23px 22px;background:#121a1e}.note-area label{font-size:11px;color:var(--dim);font-weight:650;display:block;margin-bottom:6px}.triage-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-bottom:11px}.triage-grid input,.triage-grid select{width:100%;min-width:0;background:#0c1316;border:1px solid var(--border2);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--white)}.note-area textarea{display:block;width:100%;height:78px;resize:vertical;border:1px solid var(--border2);border-radius:8px;padding:10px;background:#0c1316}.note-save{margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.note-save span{font-size:11px;color:var(--dim)}pre{color:#c4d1c8;background:#0a1013;border:1px solid var(--border);padding:14px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;line-height:1.7;max-height:520px;overflow:auto;margin:8px 0}
+.note-area{border-top:1px solid var(--border);padding:18px 23px 22px;background:#121a1e}.note-area label{font-size:11px;color:var(--dim);font-weight:650;display:block;margin-bottom:6px}.triage-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-bottom:11px}.triage-grid input,.triage-grid select{width:100%;min-width:0;background:#0c1316;border:1px solid var(--border2);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--white)}.note-section{border-radius:10px;padding:12px 13px;margin-top:11px}.internal-box{border:1px solid var(--border2);background:#0f161a}.reply-box{border:1px solid #7ce0a344;background:linear-gradient(180deg,#11201b,#0e1815)}.field-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px}.field-head label{margin:0}.reply-box .field-head label{color:var(--mint)}.vis-tag{font-size:10px;font-weight:700;letter-spacing:.06em;border-radius:99px;padding:2px 8px}.vis-tag.internal{color:var(--dim);border:1px solid var(--border2);background:#172126}.vis-tag.public{color:#95f0b8;border:1px solid #7ce0a355;background:#7ce0a318}.reply-preview{border:1px solid #7ce0a344;background:#101f1a;border-radius:11px;padding:13px 14px;margin-top:12px}.reply-preview-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px;font-size:11px;font-weight:700;color:var(--mint)}.reply-preview-body{font-size:13px;line-height:1.6;color:var(--white);white-space:pre-wrap;overflow-wrap:anywhere}.note-area textarea{display:block;width:100%;height:78px;resize:vertical;border:1px solid var(--border2);border-radius:8px;padding:10px;background:#0c1316}.reply-box textarea{border-color:#7ce0a344;background:#0a1411}.reply-box textarea:focus{border-color:var(--mint)}.note-save{margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.note-save span{font-size:11px;color:var(--dim)}pre{color:#c4d1c8;background:#0a1013;border:1px solid var(--border);padding:14px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;line-height:1.7;max-height:520px;overflow:auto;margin:8px 0}
 .login{min-height:100vh;display:none;grid-template-columns:minmax(0,1.1fr) minmax(350px,.9fr);background:#0d1316}.login-art{position:relative;overflow:hidden;padding:clamp(28px,6vw,92px);display:flex;flex-direction:column;justify-content:space-between;background:radial-gradient(ellipse at 35% 40%,#24372c 0%,#15221f 34%,#0c1417 85%)}.login-art:before{content:"";position:absolute;inset:0;opacity:.22;pointer-events:none;background-image:linear-gradient(#b7d5c20e 1px,transparent 1px),linear-gradient(90deg,#b7d5c20e 1px,transparent 1px);background-size:35px 35px}.artcopy,.artfoot{position:relative;z-index:1}.artcopy h1{font-size:clamp(43px,5vw,80px);font-weight:620;letter-spacing:-.065em;line-height:1.11;margin:24px 0 21px}.artcopy h1 em{color:var(--mint);font-style:normal}.artcopy p{color:#a7b8ac;max-width:410px;font-size:15px;line-height:1.9}.orbit{border:1px solid #9ab29b33;border-radius:50%;width:420px;height:420px;position:absolute;left:48%;top:48%;transform:translate(-42%,-37%);box-shadow:0 0 0 70px #a1ba9910,0 0 0 140px #a1ba9908}.orbit:before{content:"";position:absolute;inset:90px;border:1px solid #bcd3ad55;transform:rotate(45deg)}.orbit:after{content:"✦";position:absolute;color:var(--mint);font-size:75px;left:45%;top:35%;filter:drop-shadow(0 0 35px #d3f1a855)}.artfoot{display:flex;justify-content:space-between;color:#93a99e;font-size:11px;letter-spacing:.12em}.login-form-wrap{display:grid;place-items:center;padding:40px 25px}.login-card{width:min(390px,100%)}.overline{font-size:11px;letter-spacing:.21em;color:var(--mint);font-weight:750}.login-card h2{font-size:32px;letter-spacing:-.045em;margin:13px 0 6px}.login-card p{color:var(--dim);margin:0 0 35px}.login-card label{display:block;font-size:12px;color:#b4c0b9;font-weight:650;margin:0 0 10px}.login-card .password{width:100%;height:50px;background:#151e22;border-radius:10px;border:1px solid #35433e;padding:0 15px;margin-bottom:16px}.login-card .password:focus{border-color:var(--mint)}.login-card .solid{width:100%;height:49px;font-size:14px}.login-card .hint{margin-top:22px;color:var(--muted);font-size:11px;line-height:1.8}.login-error{color:var(--red);font-size:12px;min-height:27px}
 .toast{position:fixed;bottom:25px;right:25px;background:#26352e;border:1px solid #738d74;color:#e3f2d4;border-radius:10px;padding:11px 17px;font-size:12px;z-index:20;opacity:0;transform:translateY(10px);transition:.25s;pointer-events:none;max-width:calc(100vw - 40px)}.toast.visible{opacity:1;transform:none}.loading{height:100vh;display:grid;place-items:center;color:var(--dim)}.loading span{display:block;text-align:center}.loading b{font-size:25px;color:var(--mint)}
 @media(max-width:1280px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -127,7 +127,8 @@ main{min-width:0;max-width:1760px;width:100%;margin:0 auto;padding:28px clamp(18
     <input id="batchFixedVer" type="text" placeholder="修复版本号 (如 2.0.1)">
     <input id="batchModId" type="text" placeholder="归属模组 ID (如 external:CardArtEditor)">
     <input id="batchCategory" type="text" placeholder="问题分类 (如 external_mod_conflict)">
-    <input id="batchNote" class="full" type="text" placeholder="覆盖开发者备注 (留空则不改动)">
+    <input id="batchNote" class="full" type="text" placeholder="开发者内部备注（仅后台可见；留空则不改动）">
+    <input id="batchPlayerReply" class="full batch-reply" type="text" maxlength="1000" placeholder="玩家感谢回复（可选，提交者可见；留空则不改动）">
   </div>
   <div class="batchfoot"><button type="button" class="solid" id="applyBatch">批量应用更改</button></div>
 </div>
@@ -160,7 +161,7 @@ main{min-width:0;max-width:1760px;width:100%;margin:0 auto;padding:28px clamp(18
 </div></div>
 <div class="tabs"><button class="tab current" data-tab="overview">本局档案</button><button class="tab" data-tab="route">章节路线</button><button class="tab" data-tab="events">操作时间线</button><button class="tab" data-tab="combat">战斗现场</button><button class="tab" data-tab="diagnostics">异常与环境</button><button class="tab" data-tab="replay">还原存档</button><button class="tab" data-tab="raw">原始数据</button></div><div class="tabpane" id="tabContent"></div>
 <div class="note-area">
-  <label>分拣元数据与开发者调查笔记</label>
+  <label>分拣元数据与回复管理</label>
   <div class="triage-grid">
     <div><label for="triageCategory">分类 (Category)</label><input id="triageCategory" type="text" maxlength="120" placeholder="如 mod_runtime_error / external_mod_conflict"></div>
     <div><label for="triageModId">归属模组 (Attributed Mod)</label><input id="triageModId" type="text" maxlength="200" placeholder="如 STS2_Things / external:CardArtEditor"></div>
@@ -169,9 +170,15 @@ main{min-width:0;max-width:1760px;width:100%;margin:0 auto;padding:28px clamp(18
     <div><label for="triageClusterKey">聚类键 (Cluster Key)</label><input id="triageClusterKey" type="text" maxlength="250" placeholder="自动生成聚类标识"></div>
     <div><label for="triageClusterTitle">聚类标题 (Cluster Title)</label><input id="triageClusterTitle" type="text" maxlength="300" placeholder="聚类可读摘要"></div>
   </div>
-  <label for="note">开发者调查笔记</label>
-  <textarea id="note" maxlength="3000" placeholder="记录根因分析、复现步骤、外部模组冲突说明或关联提交…"></textarea>
-  <div class="note-save"><span id="noteStatus">仅管理员可见</span><button class="solid" id="saveNote" type="button">保存分拣与笔记</button></div>
+  <div class="note-section internal-box">
+    <div class="field-head"><label for="note">开发者内部备注（仅后台可见）</label><span class="vis-tag internal">INTERNAL ONLY</span></div>
+    <textarea id="note" maxlength="3000" placeholder="记录根因分析、复现步骤、外部模组冲突说明或关联提交…（不会展示给玩家）"></textarea>
+  </div>
+  <div class="note-section reply-box">
+    <div class="field-head"><label for="playerReply">玩家感谢回复（可选，提交者可见）</label><span class="vis-tag public">✦ 提交者可见 · <span id="playerReplyCount">0</span>/1000</span></div>
+    <textarea id="playerReply" maxlength="1000" placeholder="可选：给该报告提交者展示的感谢与修复说明（仅提交者可见，留空则不附自定义回复）…"></textarea>
+  </div>
+  <div class="note-save"><span id="noteStatus">内部备注仅管理员可见；玩家感谢回复仅提交者可见</span><button class="solid" id="saveNote" type="button">保存分拣与回复</button></div>
 </div></div></section></section>
 </main></div></div>
 <div id="toast" class="toast" role="status"></div>
@@ -347,6 +354,7 @@ function renderList(){
     m.append(node("span","chip status "+r.status,statusName[r.status]||r.status));
     if(r.attributed_mod_id)m.append(modBadge(r.attributed_mod_id));
     if(r.fixed_in_version)m.append(node("span","chip status fixed_in_version","修复于 "+r.fixed_in_version));
+    if((r.player_reply||"").trim())m.append(node("span","chip replied","✦ 已回复玩家"));
     if(r.has_desync)m.append(node("span","chip desync","⚡ DESYNC"));
     if(r.runtime_error_count>0)m.append(node("span","chip","异常 ×"+r.runtime_error_count));
     if(r.has_checkpoint)m.append(node("span","chip art","存档"));
@@ -412,7 +420,9 @@ async function select(id){
     el("triageClusterKey").value=r.cluster_key||"";
     el("triageClusterTitle").value=r.cluster_title||"";
     el("note").value=r.developer_note||"";
-    el("noteStatus").textContent="仅管理员可见";
+    el("playerReply").value=r.player_reply||"";
+    el("playerReplyCount").textContent=String(el("playerReply").value.length);
+    el("noteStatus").textContent="内部备注仅管理员可见；玩家感谢回复仅提交者可见";
 
     const run=r.payload?.run||{};
     const hasCp=Boolean(r.has_checkpoint||run.checkpoint?.available);
@@ -428,6 +438,7 @@ async function select(id){
     if(r.category)chips.append(node("span","chip",categoryName[r.category]||r.category));
     if(r.has_desync||run.desync?.detected)chips.append(node("span","chip desync","⚡ 联机不同步"));
     if(r.fixed_in_version)chips.append(node("span","chip status fixed_in_version","修复版本: "+r.fixed_in_version));
+    if((r.player_reply||"").trim())chips.append(node("span","chip replied","✦ 已附玩家回复"));
     if(r.duplicate_of)chips.append(node("span","chip","重复自: "+r.duplicate_of));
     const meta=[
       "Schema v"+(r.schema_version||r.payload?.schema||1),
@@ -647,6 +658,13 @@ function renderTab(){
       ["指纹 (SHA256-16)",rep.issue_fingerprint||"—"]
     ])tg.append(field(k,v));
     root.append(tg);
+    if((rep.player_reply||"").trim()){
+      const box=node("div","reply-preview");
+      const head=node("div","reply-preview-head");
+      head.append(node("span","","✦ 玩家感谢回复 / PLAYER-FACING REPLY"),node("span","vis-tag public","提交者可见"));
+      box.append(head,node("div","reply-preview-body",rep.player_reply.trim()));
+      root.append(box);
+    }
 
     root.append(section("游戏上下文 / GAME CONTEXT"));
     const grid=node("div","data-grid");
@@ -754,6 +772,8 @@ el("editStatus").addEventListener("change",async e=>{
   }catch(err){notify("更新失败："+err.message)}
 });
 
+el("playerReply").addEventListener("input",()=>{el("playerReplyCount").textContent=String(el("playerReply").value.length)});
+
 el("saveNote").addEventListener("click",async()=>{
   if(!state.current)return;
   const patch={
@@ -764,13 +784,16 @@ el("saveNote").addEventListener("click",async()=>{
     duplicate_of:el("triageDuplicateOf").value.trim(),
     cluster_key:el("triageClusterKey").value.trim(),
     cluster_title:el("triageClusterTitle").value.trim(),
-    developer_note:el("note").value
+    developer_note:el("note").value,
+    player_reply:el("playerReply").value.trim()
   };
   try{
     await api("/api/admin/reports/"+state.current.id,{method:"PATCH",body:JSON.stringify(patch)});
     Object.assign(state.current,patch);
+    el("playerReply").value=patch.player_reply;
+    el("playerReplyCount").textContent=String(patch.player_reply.length);
     el("noteStatus").textContent="已保存 · "+date(new Date().toISOString());
-    notify("分拣信息与调查笔记已保存");
+    notify("分拣信息与回复已保存");
     await Promise.all([stats(),state.view==="reports"?loadList(true):loadClusters()]);
     await select(state.current.id);
   }catch(err){notify("保存失败："+err.message)}
@@ -797,6 +820,7 @@ el("applyBatch").addEventListener("click",async()=>{
   if(el("batchModId").value.trim())patch.attributed_mod_id=el("batchModId").value.trim();
   if(el("batchCategory").value.trim())patch.category=el("batchCategory").value.trim();
   if(el("batchNote").value.trim())patch.developer_note=el("batchNote").value.trim();
+  if(el("batchPlayerReply").value.trim())patch.player_reply=el("batchPlayerReply").value.trim();
   if(!Object.keys(patch).length){notify("请至少填写一项要批量修改的字段");return}
   const body={patch};
   if(state.batchClusterKey)body.cluster_key=state.batchClusterKey;
@@ -805,7 +829,7 @@ el("applyBatch").addEventListener("click",async()=>{
     const res=await api("/api/admin/reports/batch-update",{method:"POST",body:JSON.stringify(body)});
     notify("已批量更新 "+res.updated+" 份报告");
     state.selectedIds.clear();state.batchClusterKey="";
-    el("batchStatus").value="";el("batchFixedVer").value="";el("batchModId").value="";el("batchCategory").value="";el("batchNote").value="";
+    el("batchStatus").value="";el("batchFixedVer").value="";el("batchModId").value="";el("batchCategory").value="";el("batchNote").value="";el("batchPlayerReply").value="";
     updateBatchBar();
     await reload();
   }catch(err){notify("批量更新失败："+err.message)}

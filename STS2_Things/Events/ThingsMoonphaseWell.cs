@@ -23,21 +23,21 @@ namespace STS2_Things.Events;
 /// <summary>
 /// Act 3 Journey event: 「月相石井 / Moonphase Well」.
 /// - AWAIT_FULL_MOON -> opens OFFER_PAGE:
-///   Initially locks onto a deterministic relic from the player's HIGHEST tradable rarity tier.
+///   Initially locks onto a deterministic tradable Rare relic owned by the player.
 ///   Inside OFFER_PAGE:
 ///     * CONFIRM_TRADE: Remove {TargetRelic} -> obtain 「满月石盘」 (<see cref="ThingsFullMoonDial"/>).
 ///     * SWITCH_RELIC: Lose 5 HP (+3 HP per additional switch: 5 -> 8 -> 11 -> ...) to switch {TargetRelic}
-///       to a different random tradable owned relic.
+///       to a different random tradable owned Rare relic.
 ///     * BACK: Return to INITIAL while preserving current {TargetRelic} and escalating HP cost.
-/// - SCOOP_NEW_MOON: Remove 1 chosen card from Deck + heal 15% Max HP.
-/// - SHATTER_REFLECTION: Transform up to 2 chosen Basic cards (fallback: 1 transformable card) into random Upgraded cards.
+/// - SCOOP_NEW_MOON: Remove 1 chosen card from Deck + heal 15% Max HP (locked if no removable cards).
+/// - SHATTER_REFLECTION: Transform 1 chosen card into a random Upgraded card (locked if no transformable cards).
+/// - LEAVE (conditional fallback only when all 3 options are locked): leave safely without softlock.
 /// </summary>
 public sealed class ThingsMoonphaseWell : ThingsEventModel
 {
     public const int BaseRerollDamage = 5;
     public const int RerollDamageStep = 3;
     public const int NewMoonHealPercent = 15;
-    public const int MaxBasicTransforms = 2;
     public const int DuplicateRelicFallbackGold = 120;
 
     private RelicModel? _targetRelic;
@@ -65,48 +65,28 @@ public sealed class ThingsMoonphaseWell : ThingsEventModel
         new IntVar("RerollStep", RerollDamageStep),
         new HealVar("NewMoonHeal", 1m),
         new IntVar("HealPercent", NewMoonHealPercent),
-        new CardsVar("TransformCount", MaxBasicTransforms),
     ];
 
     public static int ComputeNewMoonHeal(Player player) =>
         Math.Max(1, (int)Math.Round(player.Creature.MaxHp * (NewMoonHealPercent / 100m), MidpointRounding.AwayFromZero));
 
-    public static int GetRarityRank(RelicRarity rarity) => rarity switch
-    {
-        RelicRarity.Ancient => 7,
-        RelicRarity.Rare => 6,
-        RelicRarity.Shop => 5,
-        RelicRarity.Uncommon => 4,
-        RelicRarity.Event => 3,
-        RelicRarity.Common => 2,
-        RelicRarity.Starter => 1,
-        _ => 0,
-    };
-
     private static List<RelicModel> GetTradableRelics(Player player) =>
-        player.Relics.Where(static r => r.IsTradable).ToList();
+        player.Relics.Where(static r => r.IsTradable && r.Rarity == RelicRarity.Rare).ToList();
 
     private RelicModel? EnsureTargetRelicRolled()
     {
         if (Owner == null)
             return null;
 
-        if (!_targetRolled || (_targetRelic != null && !EventOwner.Relics.Contains(_targetRelic)))
+        if (!_targetRolled
+            || (_targetRelic != null
+                && (!EventOwner.Relics.Contains(_targetRelic)
+                    || !_targetRelic.IsTradable
+                    || _targetRelic.Rarity != RelicRarity.Rare)))
         {
             _targetRolled = true;
             List<RelicModel> tradable = GetTradableRelics(EventOwner);
-            if (tradable.Count == 0)
-            {
-                _targetRelic = null;
-            }
-            else
-            {
-                int highestRank = tradable.Max(static r => GetRarityRank(r.Rarity));
-                List<RelicModel> highestTier = tradable
-                    .Where(r => GetRarityRank(r.Rarity) == highestRank)
-                    .ToList();
-                _targetRelic = Rng.NextItem(highestTier);
-            }
+            _targetRelic = tradable.Count > 0 ? Rng.NextItem(tradable) : null;
         }
 
         SyncDynamicVars();
@@ -121,12 +101,6 @@ public sealed class ThingsMoonphaseWell : ThingsEventModel
         ((StringVar)DynamicVars["TargetRelic"]).StringValue = _targetRelic?.Title.GetFormattedText() ?? string.Empty;
         DynamicVars["RerollDamage"].BaseValue = CurrentRerollDamage;
         DynamicVars["NewMoonHeal"].BaseValue = ComputeNewMoonHeal(EventOwner);
-
-        int basicCount = EventOwner.Deck.Cards.Count(static c => c.Rarity == CardRarity.Basic && c.IsTransformable);
-        int anyCount = EventOwner.Deck.Cards.Count(static c => c.IsTransformable);
-        DynamicVars["TransformCount"].BaseValue = basicCount > 0
-            ? Math.Min(MaxBasicTransforms, basicCount)
-            : (anyCount > 0 ? 1 : 0);
     }
 
     public override void CalculateVars()
@@ -151,14 +125,15 @@ public sealed class ThingsMoonphaseWell : ThingsEventModel
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
         RelicModel? targetRelic = EnsureTargetRelicRolled();
+        bool canAwait = targetRelic != null;
 
-        EventOption fullMoonOption = targetRelic != null
+        EventOption fullMoonOption = canAwait
             ? new EventOption(
                 this,
                 OpenOfferPageAsync,
                 InitialOptionKey("AWAIT_FULL_MOON"),
                 HoverTipFactory.FromRelic<ThingsFullMoonDial>()
-                    .Concat(targetRelic.HoverTips)
+                    .Concat(targetRelic!.HoverTips)
                     .DistinctBy(static tip => tip.Id))
             : new EventOption(
                 this,
@@ -167,30 +142,37 @@ public sealed class ThingsMoonphaseWell : ThingsEventModel
                 HoverTipFactory.FromRelic<ThingsFullMoonDial>());
 
         bool hasRemovable = EventOwner.Deck.Cards.Any(static c => c.IsRemovable);
-        EventOption newMoonOption = new(
-            this,
-            ScoopNewMoonAsync,
-            InitialOptionKey(hasRemovable ? "SCOOP_NEW_MOON" : "SCOOP_NEW_MOON_HEAL_ONLY"));
+        EventOption newMoonOption = hasRemovable
+            ? new EventOption(
+                this,
+                ScoopNewMoonAsync,
+                InitialOptionKey("SCOOP_NEW_MOON"))
+            : new EventOption(
+                this,
+                null,
+                InitialOptionKey("SCOOP_NEW_MOON_LOCKED"));
 
-        int basicCount = EventOwner.Deck.Cards.Count(static c => c.Rarity == CardRarity.Basic && c.IsTransformable);
-        int anyCount = EventOwner.Deck.Cards.Count(static c => c.IsTransformable);
-        EventOption shatterOption = basicCount > 0
+        bool canShatter = EventOwner.Deck.Cards.Any(static c => c.IsTransformable);
+        EventOption shatterOption = canShatter
             ? new EventOption(
                 this,
                 ShatterReflectionAsync,
                 InitialOptionKey("SHATTER_REFLECTION"),
                 HoverTipFactory.Static(StaticHoverTip.Transform))
-            : anyCount > 0
-                ? new EventOption(
-                    this,
-                    ShatterReflectionAsync,
-                    InitialOptionKey("SHATTER_REFLECTION_ANY"),
-                    HoverTipFactory.Static(StaticHoverTip.Transform))
-                : new EventOption(
-                    this,
-                    null,
-                    InitialOptionKey("SHATTER_REFLECTION_LOCKED"),
-                    HoverTipFactory.Static(StaticHoverTip.Transform));
+            : new EventOption(
+                this,
+                null,
+                InitialOptionKey("SHATTER_REFLECTION_LOCKED"),
+                HoverTipFactory.Static(StaticHoverTip.Transform));
+
+        if (!canAwait && !hasRemovable && !canShatter)
+        {
+            EventOption leaveOption = new(
+                this,
+                LeaveAsync,
+                InitialOptionKey("LEAVE"));
+            return [fullMoonOption, newMoonOption, shatterOption, leaveOption];
+        }
 
         return [fullMoonOption, newMoonOption, shatterOption];
     }
@@ -274,7 +256,10 @@ public sealed class ThingsMoonphaseWell : ThingsEventModel
 
         Player player = EventOwner;
         RelicModel? targetRelic = _targetRelic;
-        if (targetRelic == null || !player.Relics.Contains(targetRelic))
+        if (targetRelic == null
+            || !player.Relics.Contains(targetRelic)
+            || !targetRelic.IsTradable
+            || targetRelic.Rarity != RelicRarity.Rare)
         {
             _settling = false;
             _targetRolled = false;
@@ -298,8 +283,8 @@ public sealed class ThingsMoonphaseWell : ThingsEventModel
             return;
 
         Player player = EventOwner;
-        List<RelicModel> others = player.Relics
-            .Where(r => r.IsTradable && !ReferenceEquals(r, _targetRelic))
+        List<RelicModel> others = GetTradableRelics(player)
+            .Where(r => !ReferenceEquals(r, _targetRelic))
             .ToList();
         if (others.Count == 0)
         {
@@ -317,8 +302,8 @@ public sealed class ThingsMoonphaseWell : ThingsEventModel
         }
 
         _rerollCount++;
-        others = player.Relics
-            .Where(r => r.IsTradable && !ReferenceEquals(r, _targetRelic))
+        others = GetTradableRelics(player)
+            .Where(r => !ReferenceEquals(r, _targetRelic))
             .ToList();
         if (others.Count > 0)
             _targetRelic = Rng.NextItem(others);
@@ -343,23 +328,25 @@ public sealed class ThingsMoonphaseWell : ThingsEventModel
             return;
 
         Player player = EventOwner;
-        if (player.Deck.Cards.Any(static c => c.IsRemovable))
+        if (!player.Deck.Cards.Any(static c => c.IsRemovable))
         {
-            var prefs = new CardSelectorPrefs(CardSelectorPrefs.RemoveSelectionPrompt, 1)
-            {
-                Cancelable = true,
-                RequireManualConfirmation = true,
-            };
-            CardModel? selected = (await CardSelectCmd.FromDeckForRemoval(player, prefs)).FirstOrDefault();
-            if (selected == null || player.Creature.IsDead || !player.Deck.Cards.Contains(selected))
-            {
-                CancelToInitial();
-                return;
-            }
-
-            await CardPileCmd.RemoveFromDeck([selected]);
+            CancelToInitial();
+            return;
         }
 
+        var prefs = new CardSelectorPrefs(CardSelectorPrefs.RemoveSelectionPrompt, 1)
+        {
+            Cancelable = true,
+            RequireManualConfirmation = true,
+        };
+        CardModel? selected = (await CardSelectCmd.FromDeckForRemoval(player, prefs)).FirstOrDefault();
+        if (selected == null || player.Creature.IsDead || !player.Deck.Cards.Contains(selected) || !selected.IsRemovable)
+        {
+            CancelToInitial();
+            return;
+        }
+
+        await CardPileCmd.RemoveFromDeck([selected]);
         await CreatureCmd.Heal(player.Creature, ComputeNewMoonHeal(player));
         Finish("SCOOP_NEW_MOON.description");
     }
@@ -370,55 +357,40 @@ public sealed class ThingsMoonphaseWell : ThingsEventModel
             return;
 
         Player player = EventOwner;
-        List<CardModel> basicTransformables = player.Deck.Cards
-            .Where(static c => c.Rarity == CardRarity.Basic && c.IsTransformable)
-            .ToList();
-        bool useBasicOnly = basicTransformables.Count > 0;
-        int available = useBasicOnly
-            ? basicTransformables.Count
-            : player.Deck.Cards.Count(static c => c.IsTransformable);
-
-        if (available <= 0)
+        if (!player.Deck.Cards.Any(static c => c.IsTransformable))
         {
             CancelToInitial();
             return;
         }
 
-        int maxSelect = useBasicOnly ? Math.Min(MaxBasicTransforms, available) : 1;
-        var prefs = new CardSelectorPrefs(CardSelectorPrefs.TransformSelectionPrompt, 1, maxSelect)
+        var prefs = new CardSelectorPrefs(CardSelectorPrefs.TransformSelectionPrompt, 1)
         {
             Cancelable = true,
             RequireManualConfirmation = true,
         };
-
-        List<CardModel> selected = useBasicOnly
-            ? (await CardSelectCmd.FromDeckGeneric(
-                player,
-                prefs,
-                static c => c != null && c.Rarity == CardRarity.Basic && c.IsTransformable)).ToList()
-            : (await CardSelectCmd.FromDeckForTransformation(player, prefs)).ToList();
-
-        if (selected.Count == 0 || player.Creature.IsDead)
+        CardModel? selected = (await CardSelectCmd.FromDeckForTransformation(player, prefs)).FirstOrDefault();
+        if (selected == null || player.Creature.IsDead || !player.Deck.Cards.Contains(selected) || !selected.IsTransformable)
         {
             CancelToInitial();
             return;
         }
 
-        foreach (CardModel card in selected)
+        CardPileAddResult result = await CardCmd.TransformToRandom(selected, Rng, CardPreviewStyle.None);
+        if (result.cardAdded is { } transformed)
         {
-            if (!player.Deck.Cards.Contains(card) || !card.IsTransformable)
-                continue;
-
-            CardPileAddResult result = await CardCmd.TransformToRandom(card, Rng, CardPreviewStyle.None);
-            if (result.cardAdded is { } transformed)
-            {
-                if (transformed.IsUpgradable)
-                    CardCmd.Upgrade(transformed, CardPreviewStyle.None);
-                CardCmd.Preview(transformed, 1.3f, CardPreviewStyle.EventLayout);
-            }
+            if (transformed.IsUpgradable)
+                CardCmd.Upgrade(transformed, CardPreviewStyle.None);
+            CardCmd.Preview(transformed, 1.3f, CardPreviewStyle.EventLayout);
         }
 
         Finish("SHATTER_REFLECTION.description");
+    }
+
+    private Task LeaveAsync()
+    {
+        if (BeginSettlement())
+            Finish("ABORTED.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

@@ -20,7 +20,7 @@ namespace STS2_Things.Powers;
 /// <summary>
 /// 遁入画境 (Canvas Retreat) — Signature innate power on <see cref="ThingsUnframedPortrait"/>.
 /// Tracks unblocked HP damage taken during the Player Turn against a multiplayer-scaled threshold
-/// (<c>55 * Players.Count</c>: 55 in 1P, 110 in 2P, 165 in 3P, 220 in 4P).
+/// (<see cref="Creature.ScaleHpForMultiplayer"/>: 55 in 1P, 132 in 2P, 198 in 3P, 264 in 4P in Act 3).
 /// While a <see cref="ThingsStillLifeFrame"/> partner lives, reaching the threshold immediately pulls
 /// the Portrait back into its gilded canvas with native <see cref="IntangiblePower"/> until it emerges
 /// on the upcoming enemy turn (<c>FRAME_BREACH</c>), switching its intent immediately.
@@ -53,8 +53,8 @@ public sealed class ThingsCanvasRetreatPower : ThingsPowerModel
 
     public override bool AllowNegative => false;
 
-    // Exact linear per-player scaling (55 / 110 / 165 / 220) is applied explicitly via ComputeTurnThreshold
-    // so MultiplayerScalingModel act multipliers never skew the clean per-player damage budget.
+    // Multiplayer threshold scaling (55 / 132 / 198 / 264 in Act 3) is applied explicitly via
+    // ComputeTurnThreshold using Creature.ScaleHpForMultiplayer + MultiplayerCompat.
     public override bool ShouldScaleInMultiplayer => false;
 
     public bool IsOwnerInsideFrame =>

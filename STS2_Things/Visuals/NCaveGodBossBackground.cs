@@ -558,6 +558,15 @@ public partial class NCaveGodBossBackground : Node2D
         SetupBodySprite(_bodyController);
         SetupArmsSprite(_armsController);
 
+        if (ThingsChristmasHatCatalog.IsSeasonActive() && _bodyNode.GetParent() is Node bodyParent)
+        {
+            NThingsChristmasHat.CreateForSpine(
+                bodyParent,
+                _bodyNode,
+                _bodyController,
+                ThingsChristmasHatCatalog.CaveGodHeadSpec);
+        }
+
         Callable.From(AlignStageAndPlayers).CallDeferred();
         Callable.From(SyncFarBackdropToViewport).CallDeferred();
 

@@ -1,0 +1,1 @@
+ALTER TABLE reports ADD COLUMN player_reply TEXT NOT NULL DEFAULT '';

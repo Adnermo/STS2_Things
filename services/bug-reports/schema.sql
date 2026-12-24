@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS reports (
   has_screenshot INTEGER NOT NULL DEFAULT 0,
   has_replay INTEGER NOT NULL DEFAULT 0,
   has_desync INTEGER NOT NULL DEFAULT 0,
-  runtime_error_count INTEGER NOT NULL DEFAULT 0
+  runtime_error_count INTEGER NOT NULL DEFAULT 0,
+  player_reply TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_reports_date ON reports(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_reports_version ON reports(game_version,mod_version);

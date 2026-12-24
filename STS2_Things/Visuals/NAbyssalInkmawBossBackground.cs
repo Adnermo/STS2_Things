@@ -250,6 +250,14 @@ public partial class NAbyssalInkmawBossBackground : Node2D
         {
             _bodySprite = new MegaSprite(_bodyNode);
             this.RunWhenSpineReady(_bodySprite, OnBodySpineReady);
+            if (ThingsChristmasHatCatalog.IsSeasonActive() && _bodyNode.GetParent() is Node inkBodyParent)
+            {
+                NThingsChristmasHat.CreateForSpine(
+                    inkBodyParent,
+                    _bodyNode,
+                    _bodySprite,
+                    ThingsChristmasHatCatalog.AbyssalInkmawHeadSpec);
+            }
         }
         else
         {
@@ -262,40 +270,53 @@ public partial class NAbyssalInkmawBossBackground : Node2D
             this.RunWhenSpineReady(_beamSprite, OnBeamSpineReady);
         }
 
+        bool attachHats = ThingsChristmasHatCatalog.IsSeasonActive();
         if (_leftWaterNode != null)
         {
             _leftWaterSprite = new MegaSprite(_leftWaterNode);
             this.RunWhenSpineReady(_leftWaterSprite, state => OnTentacleSpineReady(state, isLeft: true, isFloor: false));
+            if (attachHats && _leftWaterNode.GetParent() is Node p)
+                NThingsChristmasHat.CreateForSpine(p, _leftWaterNode, _leftWaterSprite, ThingsChristmasHatCatalog.AbyssalMajorTentacleSpec(isLeft: true), 1);
         }
 
         if (_rightWaterNode != null)
         {
             _rightWaterSprite = new MegaSprite(_rightWaterNode);
             this.RunWhenSpineReady(_rightWaterSprite, state => OnTentacleSpineReady(state, isLeft: false, isFloor: false));
+            if (attachHats && _rightWaterNode.GetParent() is Node p)
+                NThingsChristmasHat.CreateForSpine(p, _rightWaterNode, _rightWaterSprite, ThingsChristmasHatCatalog.AbyssalMajorTentacleSpec(isLeft: false), 2);
         }
 
         if (_leftFloorNode != null)
         {
             _leftFloorSprite = new MegaSprite(_leftFloorNode);
             this.RunWhenSpineReady(_leftFloorSprite, state => OnTentacleSpineReady(state, isLeft: true, isFloor: true));
+            if (attachHats && _leftFloorNode.GetParent() is Node p)
+                NThingsChristmasHat.CreateForSpine(p, _leftFloorNode, _leftFloorSprite, ThingsChristmasHatCatalog.AbyssalMajorTentacleSpec(isLeft: true), 3);
         }
 
         if (_rightFloorNode != null)
         {
             _rightFloorSprite = new MegaSprite(_rightFloorNode);
             this.RunWhenSpineReady(_rightFloorSprite, state => OnTentacleSpineReady(state, isLeft: false, isFloor: true));
+            if (attachHats && _rightFloorNode.GetParent() is Node p)
+                NThingsChristmasHat.CreateForSpine(p, _rightFloorNode, _rightFloorSprite, ThingsChristmasHatCatalog.AbyssalMajorTentacleSpec(isLeft: false), 4);
         }
 
         if (_outerLeftSmallNode != null)
         {
             _outerLeftSmallSprite = new MegaSprite(_outerLeftSmallNode);
             this.RunWhenSpineReady(_outerLeftSmallSprite, state => OnSmallTentacleSpineReady(state, isOuterLeft: true));
+            if (attachHats && _outerLeftSmallNode.GetParent() is Node p)
+                NThingsChristmasHat.CreateForSpine(p, _outerLeftSmallNode, _outerLeftSmallSprite, ThingsChristmasHatCatalog.AbyssalSmallTentacleSpec(isLeft: true), 5);
         }
 
         if (_outerRightSmallNode != null)
         {
             _outerRightSmallSprite = new MegaSprite(_outerRightSmallNode);
             this.RunWhenSpineReady(_outerRightSmallSprite, state => OnSmallTentacleSpineReady(state, isOuterLeft: false));
+            if (attachHats && _outerRightSmallNode.GetParent() is Node p)
+                NThingsChristmasHat.CreateForSpine(p, _outerRightSmallNode, _outerRightSmallSprite, ThingsChristmasHatCatalog.AbyssalSmallTentacleSpec(isLeft: false), 6);
         }
 
         Callable.From(AlignStageAndPlayers).CallDeferred();

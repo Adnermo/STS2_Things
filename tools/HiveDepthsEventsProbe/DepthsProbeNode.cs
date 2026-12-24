@@ -396,7 +396,7 @@ public partial class DepthsProbeNode : Node
         Assert(p1.Deck.Cards.Single(c => c is ThingsStickyBeeswax).IsRemovable,
             "StickyBeeswax in Deck can be removed later");
 
-        // Option 2: Reforge Basics (0 HP cost, up to 2 Basic Strike/Defend -> unupgraded Common character cards)
+        // Option 2: Reforge Basics (0 HP cost, 1 Basic Strike/Defend -> unupgraded Common character card)
         RunState run2 = SetupTestRun("wrc-reforge");
         Player p2 = run2.Players[0];
         int hpBefore2 = p2.Creature.CurrentHp;
@@ -406,10 +406,11 @@ public partial class DepthsProbeNode : Node
         await ev2.CurrentOptions[1].Chosen();
         Assert(ev2.IsFinished, "Reforge Basics finishes event");
         Assert(p2.Creature.CurrentHp == hpBefore2, "Reforge deals 0 HP damage");
-        Assert(p2.Deck.Cards.Count(c => c.Rarity == CardRarity.Basic) == basicBefore2 - 2,
-            "Reforge replaces 2 Basic cards");
-        Assert(p2.Deck.Cards.Count(c => c.Rarity == CardRarity.Common && !c.IsUpgraded) == commonBefore2 + 2,
-            "Reforge transforms into 2 unupgraded Common cards");
+        Assert(ThingsWarmRoyalCell.ReforgeCount == 1
+               && p2.Deck.Cards.Count(c => c.Rarity == CardRarity.Basic) == basicBefore2 - 1,
+            "Reforge replaces 1 Basic card");
+        Assert(p2.Deck.Cards.Count(c => c.Rarity == CardRarity.Common && !c.IsUpgraded) == commonBefore2 + 1,
+            "Reforge transforms into 1 unupgraded Common card");
 
         // Option 2 edge cases: 1 Basic left, 0 Basics left (locked), safe at 1 HP (0 HP cost)
         RunState run2One = SetupTestRun("wrc-reforge-one");
@@ -434,8 +435,8 @@ public partial class DepthsProbeNode : Node
         await ev2LowHp.CurrentOptions[1].Chosen();
         Assert(!p2LowHp.Creature.IsDead && p2LowHp.Creature.CurrentHp == 1 && ev2LowHp.IsFinished,
             "Reforge at 1 HP deals 0 damage and finishes cleanly");
-        Assert(p2LowHp.Deck.Cards.Count(c => c.Rarity == CardRarity.Basic) == basicsLowHpBefore - 2,
-            "Reforge at 1 HP transforms 2 Basic cards cleanly");
+        Assert(p2LowHp.Deck.Cards.Count(c => c.Rarity == CardRarity.Basic) == basicsLowHpBefore - 1,
+            "Reforge at 1 HP transforms 1 Basic card cleanly");
 
         // Option 3: Take Comb Core + 2 StickyBeeswax, and CORE_OWNED lock in co-op
         RunState coop = SetupTestRun("wrc-core-coop", playerCount: 2);

@@ -171,14 +171,18 @@ public partial class MycorrhizalTwinsProbeNode : Node
         {Assert(s.Short.NextMove.Id==expected,"Defensive cycle "+expected);await s.Short.PerformMove();s.Short.RollMove(targets);}
         Assert(s.Tall.Creature.GetPower<PlatingPower>()?.Amount==2&&s.Short.Creature.GetPower<PlatingPower>()?.Amount==2,"Withered younger grants 2 native Plating to both.");
 
-        // 4P Act 2 multiplayer Plating calibration: fresh apply matches P * M (4.8x) instead of vanilla (2P - 1 = 7x).
+        // 4P Act 2 multiplayer Plating calibration: fresh AND stacked applications match P * M (4.8x) instead of vanilla (2P - 1 = 7x) or unscaled (+2/+3).
         var mp4 = await Scenario(4);
         var mpTargets = mp4.Players.Select(p => p.Creature).ToArray();
         await mp4.Short.PerformMove(); mp4.Short.RollMove(mpTargets); // SHELTER_MOVE -> ARMOR_MOVE
         Assert(mp4.Short.NextMove.Id == "ARMOR_MOVE" && !mp4.Short.IsRobust, "4P withered younger enters ARMOR_MOVE.");
         await mp4.Short.PerformMove();
         Assert(mp4.Tall.Creature.GetPower<PlatingPower>()?.Amount == 9 && mp4.Short.Creature.GetPower<PlatingPower>()?.Amount == 9,
-            $"4P withered ARMOR_MOVE grants calibrated 9 Plating (floor(2 * 4.8)), got {mp4.Tall.Creature.GetPower<PlatingPower>()?.Amount}/{mp4.Short.Creature.GetPower<PlatingPower>()?.Amount}.");
+            $"4P withered ARMOR_MOVE (fresh) grants calibrated 9 Plating (floor(2 * 4.8)), got {mp4.Tall.Creature.GetPower<PlatingPower>()?.Amount}/{mp4.Short.Creature.GetPower<PlatingPower>()?.Amount}.");
+        // Second ARMOR_MOVE while residual Plating exists must also add calibrated +9 (9 -> 18), not unscaled +2 (9 -> 11).
+        await mp4.Short.PerformMove();
+        Assert(mp4.Tall.Creature.GetPower<PlatingPower>()?.Amount == 18 && mp4.Short.Creature.GetPower<PlatingPower>()?.Amount == 18,
+            $"4P withered ARMOR_MOVE (stacked) grants calibrated +9 Plating (9 -> 18), got {mp4.Tall.Creature.GetPower<PlatingPower>()?.Amount}/{mp4.Short.Creature.GetPower<PlatingPower>()?.Amount}.");
 
         var mp4Robust = await Scenario(4);
         var mpRobustTargets = mp4Robust.Players.Select(p => p.Creature).ToArray();
@@ -188,7 +192,10 @@ public partial class MycorrhizalTwinsProbeNode : Node
         Assert(mp4Robust.Short.IsRobust && mp4Robust.Short.NextMove.Id == "ARMOR_MOVE", "4P robust younger enters ARMOR_MOVE after swap.");
         await mp4Robust.Short.PerformMove();
         Assert(mp4Robust.Tall.Creature.GetPower<PlatingPower>()?.Amount == 14 && mp4Robust.Short.Creature.GetPower<PlatingPower>()?.Amount == 14,
-            $"4P robust ARMOR_MOVE grants calibrated 14 Plating (floor(3 * 4.8)), got {mp4Robust.Tall.Creature.GetPower<PlatingPower>()?.Amount}/{mp4Robust.Short.Creature.GetPower<PlatingPower>()?.Amount}.");
+            $"4P robust ARMOR_MOVE (fresh) grants calibrated 14 Plating (floor(3 * 4.8)), got {mp4Robust.Tall.Creature.GetPower<PlatingPower>()?.Amount}/{mp4Robust.Short.Creature.GetPower<PlatingPower>()?.Amount}.");
+        await mp4Robust.Short.PerformMove();
+        Assert(mp4Robust.Tall.Creature.GetPower<PlatingPower>()?.Amount == 28 && mp4Robust.Short.Creature.GetPower<PlatingPower>()?.Amount == 28,
+            $"4P robust ARMOR_MOVE (stacked) grants calibrated +14 Plating (14 -> 28), got {mp4Robust.Tall.Creature.GetPower<PlatingPower>()?.Amount}/{mp4Robust.Short.Creature.GetPower<PlatingPower>()?.Amount}.");
     }
     private static async Task CheckDeathsAndStun()
     {

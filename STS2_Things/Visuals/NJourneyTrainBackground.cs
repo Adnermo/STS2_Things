@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Config;
 using STS2_Things.Features.JourneyProps;
+using STS2_Things.Hooks;
 
 namespace STS2_Things.Visuals;
 
@@ -388,6 +389,8 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     private CanvasItem? _lampGlowsContainer;
     private readonly List<Sprite2D> _lampGlows = new();
     private bool _corsairWindowDepthActive;
+    private CanvasItem? _corsairReferenceContainer;
+    private static readonly List<NJourneyTrainBackground> ActiveInstances = new();
     private readonly List<float> _lampBaseAlphas = new();
     private readonly List<Color> _lampBaseColors = new();
     private Sprite2D? _fireboxGlow;
@@ -517,6 +520,19 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 return direct;
             if (FindTrainBgRecursive(searchRoot) is { } foundInHint)
                 return foundInHint;
+
+            // Walk up ancestor containers (e.g. EnemyContainer -> SceneContainer -> NCombatRoom)
+            // so reparented backgrounds or standalone preview containers are found even when
+            // NCombatRoom.Instance is null or bypassed by third-party background patches.
+            Node? ancestor = searchRoot.GetParent();
+            for (int depth = 0; depth < 6 && ancestor != null && GodotObject.IsInstanceValid(ancestor); depth++)
+            {
+                if (ancestor is Window)
+                    break;
+                if (FindTrainBgRecursive(ancestor) is { } foundInAncestor)
+                    return foundInAncestor;
+                ancestor = ancestor.GetParent();
+            }
         }
 
         if (NCombatRoom.Instance is { } room && GodotObject.IsInstanceValid(room))
@@ -525,7 +541,28 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 return foundInRoom;
         }
 
-        return null;
+        SceneTree? preferredTree = searchRoot != null && GodotObject.IsInstanceValid(searchRoot) && searchRoot.IsInsideTree()
+            ? searchRoot.GetTree()
+            : null;
+        NJourneyTrainBackground? fallback = null;
+        for (int i = ActiveInstances.Count - 1; i >= 0; i--)
+        {
+            NJourneyTrainBackground candidate = ActiveInstances[i];
+            if (!GodotObject.IsInstanceValid(candidate) || !candidate.IsInsideTree())
+            {
+                ActiveInstances.RemoveAt(i);
+                continue;
+            }
+
+            if (preferredTree != null && !ReferenceEquals(candidate.GetTree(), preferredTree))
+                continue;
+
+            if (candidate.IsVisibleInTree())
+                return candidate;
+            fallback ??= candidate;
+        }
+
+        return fallback;
     }
 
     private static NJourneyTrainBackground? FindTrainBgRecursive(Node node)
@@ -560,6 +597,13 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     public override void _EnterTree()
     {
         base._EnterTree();
+        for (int i = ActiveInstances.Count - 1; i >= 0; i--)
+        {
+            if (!GodotObject.IsInstanceValid(ActiveInstances[i]))
+                ActiveInstances.RemoveAt(i);
+        }
+        if (!ActiveInstances.Contains(this))
+            ActiveInstances.Add(this);
         if (!_presetExplicitlySet)
             _currentPreset = InitialPreset;
         if (!_themeExplicitlySet)
@@ -669,6 +713,8 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
     public override void _ExitTree()
     {
+        ActiveInstances.Remove(this);
+        _corsairReferenceContainer = null;
         DisconnectLayerChildSignals();
         if (_perfProfileSubscribed)
         {
@@ -1316,23 +1362,104 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     /// vanilla <c>AllyContainer</c> players (<c>-10</c>), while back sunbeams (<c>-15</c>) pass
     /// seamlessly across the sill crop seam without creating a dark vertical cutoff band.
     /// </summary>
-    internal void SetCorsairWindowDepthActive(bool active)
+    internal void SetCorsairWindowDepthActive(bool active, CanvasItem? referenceContainer = null)
     {
+        CanvasItem? targetRef = active ? referenceContainer : null;
+        int desiredLayerZ = ComputeDesiredCorsairLayerZ(active, targetRef);
         if (_corsairWindowDepthActive == active &&
+            ReferenceEquals(_corsairReferenceContainer, targetRef) &&
             _layer00 != null &&
             GodotObject.IsInstanceValid(_layer00) &&
-            _layer00.ZIndex == (active ? NCorsairZiplineCable.BackgroundLayerZIndex : -2))
+            _layer00.ZAsRelative &&
+            _layer00.ZIndex == desiredLayerZ)
         {
             return;
         }
 
         _corsairWindowDepthActive = active;
+        _corsairReferenceContainer = targetRef;
         ApplyCorsairWindowDepth();
+    }
+
+    internal bool TryGetLayer00EffectiveZ(out int effectiveZ)
+    {
+        if (_layer00 != null && GodotObject.IsInstanceValid(_layer00) && _layer00.GetParent() != null)
+        {
+            effectiveZ = BossStateDisplayLayerPatch.ComputeEffectiveZIndex(_layer00);
+            return true;
+        }
+
+        effectiveZ = 0;
+        return false;
+    }
+
+    internal bool IsCorsairWindowDepthSafeFor(CanvasItem container, int minForegroundRelativeZ)
+    {
+        if (container == null || !GodotObject.IsInstanceValid(container))
+            return false;
+
+        if (_layer00 == null || !GodotObject.IsInstanceValid(_layer00))
+            return false;
+
+        if (_layer00.IsInsideTree() && !_layer00.IsVisibleInTree())
+            return false;
+
+        if (!TryGetLayer00EffectiveZ(out int bgEffectiveZ))
+            return false;
+
+        int minForegroundEffectiveZ = BossStateDisplayLayerPatch.ComputeEffectiveZIndex(container) + minForegroundRelativeZ;
+        if (bgEffectiveZ >= minForegroundEffectiveZ)
+            return false;
+
+        // Guard against third-party background patches (e.g. custom character backdrops) that keep
+        // NJourneyTrainBackground in BgContainer while adding a visible sibling backdrop at >= ShipZIndex.
+        Node? bgParent = GetParent();
+        if (bgParent != null &&
+            GodotObject.IsInstanceValid(bgParent) &&
+            string.Equals(bgParent.Name.ToString(), "BgContainer", StringComparison.Ordinal))
+        {
+            int siblingCount = bgParent.GetChildCount();
+            for (int i = 0; i < siblingCount; i++)
+            {
+                Node sibling = bgParent.GetChild(i);
+                if (ReferenceEquals(sibling, this) || sibling is not CanvasItem siblingCanvas || !GodotObject.IsInstanceValid(siblingCanvas))
+                    continue;
+                bool siblingVisible = siblingCanvas.IsInsideTree() ? siblingCanvas.IsVisibleInTree() : siblingCanvas.Visible;
+                if (!siblingVisible)
+                    continue;
+                if (BossStateDisplayLayerPatch.ComputeEffectiveZIndex(siblingCanvas) >= minForegroundEffectiveZ)
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    private int ComputeDesiredCorsairLayerZ(bool active, CanvasItem? referenceContainer)
+    {
+        if (!active)
+            return -2;
+
+        if (_layer00 != null && GodotObject.IsInstanceValid(_layer00) &&
+            referenceContainer != null && GodotObject.IsInstanceValid(referenceContainer))
+        {
+            int targetEffectiveZ = BossStateDisplayLayerPatch.ComputeEffectiveZIndex(referenceContainer) +
+                NCorsairZiplineCable.BackgroundLayerZIndex;
+            int layerParentEffZ = _layer00.GetParent() is CanvasItem lp
+                ? BossStateDisplayLayerPatch.ComputeEffectiveZIndex(lp)
+                : 0;
+            return Math.Clamp(
+                targetEffectiveZ - layerParentEffZ,
+                (int)RenderingServer.CanvasItemZMin,
+                (int)RenderingServer.CanvasItemZMax);
+        }
+
+        return NCorsairZiplineCable.BackgroundLayerZIndex;
     }
 
     private void ApplyCorsairWindowDepth()
     {
-        int layerZ = _corsairWindowDepthActive ? NCorsairZiplineCable.BackgroundLayerZIndex : -2;
+        int layerZ = ComputeDesiredCorsairLayerZ(_corsairWindowDepthActive, _corsairReferenceContainer);
         int atmoZ = _corsairWindowDepthActive ? NCorsairZiplineCable.BackAtmosphereRelativeZIndex : 0;
 
         if (_layer00 != null && GodotObject.IsInstanceValid(_layer00))

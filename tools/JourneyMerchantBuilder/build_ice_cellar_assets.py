@@ -207,8 +207,243 @@ def punch_frosted_carriage_windows(bg_rgb: Image.Image, windows_screen: list[lis
     }
 
 
+def relocate_floor_ice_pit_1920(raw_rgb: Image.Image) -> tuple[Image.Image, dict]:
+    """
+    Surgically relocates the Open Floor Ice-Cellar Pit in raw_carriage_pit_lineless.jpg:
+      - Upper carriage (y < 586: all 5 arched frosted windows, 4 brass sconces, pipes, ceiling,
+        right trunk & brass lantern) remains 100% bit-exact untouched.
+      - Old round hero carpet & old floor ice-pit zone (y = 586..960) are reconstructed into
+        seamless dry weathered wooden carriage floorboards using pure clean plank samples strictly
+        from (y = 586..668, x = 225..990), with zero ghost rug rims and zero dark seam bars.
+      - Foreground props (left wooden crate, corked bottles, rolled scrolls, barrels) are preserved
+        via surgical prop-silhouette masking so they cleanly overlap in front of the floor & rugs.
+      - Left round hero carpet shifts cleanly under 1P-4P heroes (x = 192..696, y = 682..904).
+      - A cozy warm plum-velvet Merchant sitting mat rests on DRY wooden floorboards directly under
+        the live vanilla Merchant (x = 1334, y = 774; spans x = 1176..1492, y = 707..841).
+      - The complete real painted Floor Ice-Cellar Pit + hinged wooden lid + glacier ice + bottles
+        relocates cleanly to the LEFT of the Merchant at x = 736..1196, y = 626..881 (0.84x scale),
+        100% clear of all 4 heroes AND 100% clear of the Merchant!
+    """
+    src = raw_rgb.convert("RGB").resize((1920, 1080), Image.Resampling.LANCZOS)
+    arr = np.array(src, dtype=np.float32)
+    H, W, _ = arr.shape
+    yy, xx = np.mgrid[0:H, 0:W]
+    lum_orig = (0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]) / 255.0
+
+    # 1) Build 100% pure seamless dry wooden plank swatch strictly from snow-free mid-floor
+    #    (y=604..664, x=365..955) — ZERO snow drift, ZERO old round rug, ZERO old ice pit!
+    pure_strip = arr[604:664, 365:955]  # (60, 590, 3)
+    sh, sw, _ = pure_strip.shape
+    # Build wide seamless horizontal strip (1770px = 3x tiled with mirrored middle & cosine seam blends)
+    strip_flip = pure_strip[:, ::-1]
+    wide_wood = np.concatenate([pure_strip, strip_flip, pure_strip], axis=1)  # (60, 1770, 3)
+    for seam_c in (sw, sw * 2):
+        blend_w = 22
+        for dx in range(-blend_w, blend_w + 1):
+            t = 0.5 * (1.0 + np.cos(np.pi * abs(dx) / (blend_w + 1)))
+            col_a = wide_wood[:, seam_c + dx]
+            col_b = pure_strip[:, (sw // 2 + dx) % sw]
+            wide_wood[:, seam_c + dx] = col_a * (1.0 - 0.45 * t) + col_b * (0.45 * t)
+
+    clean_wood = arr.copy()
+
+    # 1a) Upper floor band (y = 586..684): keep left x < 972 original; replace old pit top & collar
+    #     (x = 972..1575) with crisp scaled wood planks smoothly matching left/right floor brightness!
+    upper_wood = np.array(
+        Image.fromarray(np.clip(wide_wood, 0, 255).astype(np.uint8)).resize((1770, 100), Image.Resampling.BICUBIC),
+        dtype=np.float32,
+    )
+    for y in range(586, 686):
+        dy = y - 586
+        l_ref = arr[min(y, 668), 915:965].mean(axis=0)
+        r_ref = arr[y, 1572:1630].mean(axis=0)
+        row_src = upper_wood[dy]
+        src_mean = row_src.mean(axis=0)
+        x_len = 604
+        t_arr = np.linspace(0.0, 1.0, x_len, dtype=np.float32)[:, None]
+        target_row = l_ref[None, :] * (1.0 - t_arr) + r_ref[None, :] * t_arr
+        ratio = np.clip(target_row / np.maximum(src_mean[None, :], 8.0), 0.72, 1.32)
+        wx = np.ones(x_len, dtype=np.float32)
+        wx[:24] = np.linspace(0.0, 1.0, 24)
+        wx[-24:] = np.linspace(1.0, 0.0, 24)
+        wy = min(1.0, dy / 10.0)
+        w_row = (wx * wy)[:, None]
+        px_row = np.clip(row_src[240 : 240 + x_len] * ratio, 0, 255)
+        clean_wood[y, 972 : 972 + x_len] = (
+            clean_wood[y, 972 : 972 + x_len] * (1.0 - w_row) + px_row * w_row
+        )
+
+    # 1b) Mid & lower floor band (y = 666..964, height=298): stack 2 crisp perspective-scaled wood bands
+    #     strictly from pure snow-free `wide_wood` (horizontally rolled on band 2 so zero repetition!)
+    band_a = np.array(
+        Image.fromarray(np.clip(wide_wood, 0, 255).astype(np.uint8)).resize((1770, 148), Image.Resampling.BICUBIC),
+        dtype=np.float32,
+    )
+    band_b_src = np.roll(wide_wood, 530, axis=1)
+    band_b = np.array(
+        Image.fromarray(np.clip(band_b_src, 0, 255).astype(np.uint8)).resize((1770, 166), Image.Resampling.BICUBIC),
+        dtype=np.float32,
+    )
+    overlap = 16
+    wood_lower = np.zeros((148 + 166 - overlap, 1770, 3), dtype=np.float32)  # 298 x 1770
+    wood_lower[: 148 - overlap] = band_a[: 148 - overlap]
+    for k in range(overlap):
+        wt = k / float(overlap - 1)
+        wood_lower[148 - overlap + k] = band_a[148 - overlap + k] * (1.0 - wt) + band_b[k] * wt
+    wood_lower[148:] = band_b[overlap:]
+
+    # Smooth row-by-row tone references strictly from guaranteed bare-wood zones
+    l_ref_base = arr[805:815, 268:352].mean(axis=(0, 1))
+    r_ref_base = arr[840:850, 1572:1670].mean(axis=(0, 1))
+    for dy in range(wood_lower.shape[0]):
+        y = 666 + dy
+        if y >= 964:
+            break
+        if y <= 810:
+            l_ref = arr[y, 268:352].mean(axis=0)
+        else:
+            l_ref = l_ref_base * (0.992 ** ((y - 810) / 8.0))
+        if y <= 848:
+            r_ref = arr[y, 1572:1670].mean(axis=0)
+        else:
+            r_ref = r_ref_base * (0.992 ** ((y - 848) / 8.0))
+
+        src_mean = wood_lower[dy].mean(axis=0)
+        x_start, x_len = 235, 1380
+        t_arr = np.linspace(0.0, 1.0, x_len, dtype=np.float32)[:, None]
+        target_row = l_ref[None, :] * (1.0 - t_arr) + r_ref[None, :] * t_arr
+        ratio = np.clip(target_row / np.maximum(src_mean[None, :], 8.0), 0.68, 1.32)
+
+        wx = np.ones(x_len, dtype=np.float32)
+        wx[:28] = np.linspace(0.0, 1.0, 28)
+        wx[-28:] = np.linspace(1.0, 0.0, 28)
+        wy = 1.0
+        if dy < 16:
+            wy = dy / 16.0
+        elif dy > wood_lower.shape[0] - 24:
+            wy = max(0.0, (wood_lower.shape[0] - 1 - dy) / 23.0)
+        w_row = (wx * wy)[:, None]
+        px_row = np.clip(wood_lower[dy, 120 : 120 + x_len] * ratio, 0, 255)
+        clean_wood[y, x_start : x_start + x_len] = (
+            clean_wood[y, x_start : x_start + x_len] * (1.0 - w_row) + px_row * w_row
+        )
+
+    # 2) Surgical foreground prop mask: keep ONLY genuine foreground props (left crate/curtain,
+    #    bottom glass bottles, rolled scrolls, right barrels) while leaving bare floor (y=860..955)
+    #    100% erased so ZERO ghost arc of old round rug & ZERO bottom pit shadow bar survive!
+    prop_cand = np.zeros((H, W), dtype=bool)
+    prop_cand[956:, :] = True
+    prop_cand[:, :138] = True  # far-left velvet carriage curtain
+    # Left wooden crate & slatted bench (dark diagonal silhouette x=80..286, y=716..960)
+    left_crate = (xx <= 286) & (yy >= 716) & (lum_orig < 0.148)
+    left_crate = ndimage.binary_closing(left_crate, structure=np.ones((7, 7)))
+    left_crate = ndimage.binary_fill_holes(left_crate)
+    prop_cand |= left_crate
+    # Bottom-left open crate box (x=140..548, y=924..960)
+    prop_cand |= (xx <= 548) & (yy >= 924) & (lum_orig < 0.185)
+    # Bottom-center corked bottle neck + dark glass bottle cluster (x=618..922)
+    prop_cand |= (xx >= 712) & (xx <= 788) & (yy >= 855) & (lum_orig < 0.175)
+    prop_cand |= (xx >= 618) & (xx <= 922) & (yy >= 914) & (lum_orig < 0.168)
+    # Bottom-center-right rolled parchment scrolls (x=952..1195, y>=874)
+    prop_cand |= (xx >= 952) & (xx <= 1195) & (yy >= 874) & ((lum_orig < 0.180) | (yy >= 908))
+    # Bottom-right wooden barrels & dark folded cloth (strictly excluding old pit corner at x=1415..1555, y<885!)
+    barrel_diag = np.maximum(808.0, 905.0 - np.maximum(xx - 1430.0, 0.0) * 0.85)
+    prop_cand |= (xx >= 1430) & (yy >= barrel_diag) & ((lum_orig < 0.215) | (yy >= 895))
+    prop_cand |= (xx >= 1185) & (yy >= 892) & ((lum_orig < 0.220) | (yy >= 918))
+
+    # Keep only prop components connected to bottom/left edges so zero isolated mid-floor specks get grabbed
+    prop_seed = np.zeros((H, W), dtype=bool)
+    prop_seed[956:, :] = True
+    prop_seed[:, :130] = True
+    prop_mask_bool = ndimage.binary_propagation(prop_seed, mask=prop_cand)
+    prop_mask_bool = ndimage.binary_closing(prop_mask_bool, structure=np.ones((5, 5)))
+    prop_mask_bool = ndimage.binary_fill_holes(prop_mask_bool)
+    fg_prop_mask = ndimage.gaussian_filter(prop_mask_bool.astype(np.float32), sigma=1.6)
+
+    out = clean_wood * (1.0 - fg_prop_mask[:, :, None]) + arr * fg_prop_mask[:, :, None]
+
+    # 3) Extract the real hand-painted round dark carriage rug (centered at (665, 801), rx=288, ry=124)
+    rug_cx, rug_cy, rug_rx, rug_ry = 665.0, 801.0, 286.0, 123.0
+    ell_d = np.sqrt(((xx - rug_cx) / rug_rx) ** 2 + ((yy - rug_cy) / rug_ry) ** 2)
+    rug_alpha = np.clip((1.00 - ell_d) / 0.045, 0.0, 1.0)
+    rx0, ry0, rx1, ry1 = 368, 672, 962, 930
+    rug_patch = np.dstack([arr[ry0:ry1, rx0:rx1], rug_alpha[ry0:ry1, rx0:rx1] * 255.0]).astype(np.uint8)
+
+    # Place relocated hero round rug under 1P-4P heroes at (192, 682) sized 504x222 -> center (444, 793)
+    rug_w, rug_h = 504, 222
+    rug_x0, rug_y0 = 192, 682
+    rug_img = Image.fromarray(rug_patch, mode="RGBA").resize((rug_w, rug_h), Image.Resampling.LANCZOS)
+    r_arr = np.array(rug_img, dtype=np.float32)
+    r_a0 = r_arr[:, :, 3] / 255.0
+    # Subtle grounded contact shadow beneath hero rug
+    r_shd = ndimage.gaussian_filter(r_a0, sigma=4.5) * (1.0 - fg_prop_mask[rug_y0 : rug_y0 + rug_h, rug_x0 : rug_x0 + rug_w])
+    out[rug_y0 : rug_y0 + rug_h, rug_x0 : rug_x0 + rug_w] *= (1.0 - r_shd[:, :, None] * 0.24)
+    ra = (r_a0 * (1.0 - fg_prop_mask[rug_y0 : rug_y0 + rug_h, rug_x0 : rug_x0 + rug_w]))[:, :, None]
+    out[rug_y0 : rug_y0 + rug_h, rug_x0 : rug_x0 + rug_w] = (
+        out[rug_y0 : rug_y0 + rug_h, rug_x0 : rug_x0 + rug_w] * (1.0 - ra) + r_arr[:, :, :3] * ra
+    )
+
+    # 4) Place a cozy warm plum-burgundy velvet Merchant sitting mat on DRY floorboards directly under
+    #    the live vanilla Merchant at (1334, 774), sized 316x134 -> spans x=1176..1492, y=707..841!
+    mat_w, mat_h = 316, 134
+    mx0, my0 = 1334 - mat_w // 2, 774 - mat_h // 2
+    mat_img = Image.fromarray(rug_patch, mode="RGBA").resize((mat_w, mat_h), Image.Resampling.LANCZOS)
+    m_arr = np.array(mat_img, dtype=np.float32)
+    # Warm plum-burgundy carriage-curtain velvet grade so Merchant mat feels bespoke and cozy
+    m_arr[:, :, 0] = np.clip(m_arr[:, :, 0] * 1.24 + 4.0, 0, 255)
+    m_arr[:, :, 1] = np.clip(m_arr[:, :, 1] * 0.92, 0, 255)
+    m_arr[:, :, 2] = np.clip(m_arr[:, :, 2] * 0.98, 0, 255)
+    m_a0 = m_arr[:, :, 3] / 255.0
+    m_shd = ndimage.gaussian_filter(m_a0, sigma=4.5) * (1.0 - fg_prop_mask[my0 : my0 + mat_h, mx0 : mx0 + mat_w])
+    out[my0 : my0 + mat_h, mx0 : mx0 + mat_w] *= (1.0 - m_shd[:, :, None] * 0.28)
+    ma = (m_a0 * (1.0 - fg_prop_mask[my0 : my0 + mat_h, mx0 : mx0 + mat_w]))[:, :, None]
+    out[my0 : my0 + mat_h, mx0 : mx0 + mat_w] = (
+        out[my0 : my0 + mat_h, mx0 : mx0 + mat_w] * (1.0 - ma) + m_arr[:, :, :3] * ma
+    )
+
+    # 5) Extract the REAL hand-painted Open Square Floor Ice-Cellar Pit + Hinged Wooden Lid + Frost Rim
+    #    and relocate cleanly to the LEFT of the Merchant at x=736..1196, y=626..881 (scaled 0.84x)!
+    pit_poly = [
+        (1055, 592),
+        (1346, 592),
+        (1372, 666),
+        (1558, 868),
+        (1530, 882),
+        (1054, 882),
+        (1030, 666),
+    ]
+    pmask_img = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(pmask_img).polygon(pit_poly, fill=255)
+    pmask = ndimage.gaussian_filter(np.array(pmask_img, dtype=np.float32) / 255.0, sigma=3.0)
+
+    px0, py0, px1, py1 = 1020, 584, 1568, 888
+    pit_rgba = np.dstack([arr[py0:py1, px0:px1], pmask[py0:py1, px0:px1] * 255.0]).astype(np.uint8)
+    pw_new, ph_new = int((px1 - px0) * 0.84), int((py1 - py0) * 0.84)  # 460 x 255
+    pit_scaled = Image.fromarray(pit_rgba, mode="RGBA").resize((pw_new, ph_new), Image.Resampling.LANCZOS)
+    p_arr = np.array(pit_scaled, dtype=np.float32)
+
+    dst_x, dst_y = 736, 626
+    p_a0 = p_arr[:, :, 3] / 255.0
+    p_vis = 1.0 - fg_prop_mask[dst_y : dst_y + ph_new, dst_x : dst_x + pw_new]
+    # Soft grounded collar shadow beneath pit lip
+    p_shd = ndimage.gaussian_filter(p_a0, sigma=4.0) * p_vis
+    out[dst_y : dst_y + ph_new, dst_x : dst_x + pw_new] *= (1.0 - p_shd[:, :, None] * 0.26)
+    pa = (p_a0 * p_vis)[:, :, None]
+    out[dst_y : dst_y + ph_new, dst_x : dst_x + pw_new] = (
+        out[dst_y : dst_y + ph_new, dst_x : dst_x + pw_new] * (1.0 - pa) + p_arr[:, :, :3] * pa
+    )
+
+    reloc_meta = {
+        "relocated_pit_rect_screen": [dst_x, dst_y, pw_new, ph_new],
+        "merchant_mat_center_screen": [1334, 774],
+        "hero_rug_center_screen": [rug_x0 + rug_w // 2, rug_y0 + rug_h // 2],
+    }
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), mode="RGB"), reloc_meta
+
+
 def build_carriage_room_bg() -> tuple[Image.Image, dict]:
-    raw = Image.open(SRC_DIR / "raw_carriage_pit_lineless.jpg").convert("RGB")
+    raw_orig = Image.open(SRC_DIR / "raw_carriage_pit_lineless.jpg").convert("RGB")
+    raw, reloc_meta = relocate_floor_ice_pit_1920(raw_orig)
     arr = np.array(raw, dtype=np.float32) / 255.0
     luma = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
 
@@ -238,10 +473,10 @@ def build_carriage_room_bg() -> tuple[Image.Image, dict]:
     lys, lxs = np.where(lan_mask)
     lantern_pos = [round(float(lxs.mean() + 1540), 1), round(float(lys.mean() + 450), 1)] if len(lxs) > 10 else [1628.3, 520.5]
 
-    pit_box = core_1080[670:875, 1040:1540, :]
+    pit_box = core_1080[685:865, 760:1165, :]
     pit_cyan = (pit_box[:, :, 2] > 125) & ((pit_box[:, :, 2] - pit_box[:, :, 0]) > 14)
     pys, pxs = np.where(pit_cyan)
-    pit_center = [round(float(pxs.mean() + 1040), 1), round(float(pys.mean() + 670), 1)] if len(pxs) > 40 else [1243.8, 779.5]
+    pit_center = [round(float(pxs.mean() + 760), 1), round(float(pys.mean() + 685), 1)] if len(pxs) > 40 else [924.0, 790.2]
 
     win_band = core_1080[225:465, 220:1700, :]
     win_cool = (win_band[:, :, 2] > 82) & ((win_band[:, :, 2] - win_band[:, :, 0]) > 14)
@@ -266,6 +501,7 @@ def build_carriage_room_bg() -> tuple[Image.Image, dict]:
         "trunk_lantern_screen": lantern_pos,
         "floor_pit_center_screen": pit_center,
         "windows_screen": windows,
+        **reloc_meta,
         **cutout_meta,
     }
     return bg_2560_rgba, meta
@@ -984,7 +1220,33 @@ def build_window_vistas_audit(bg: Image.Image, vistas: dict[str, Image.Image], v
     print(f"Saved bespoke window vistas audit -> {out_p}")
 
 
+def save_carriage_room_layout_audit(bg_im: Image.Image, bg_meta: dict):
+    SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
+    # Composite core 1080p over deep arctic sky so cutout windows display nicely in layout audit
+    sky = Image.new("RGBA", (1920, 1080), (36, 56, 86, 255))
+    core = bg_im.crop((320, 48, 2240, 1128)).convert("RGBA")
+    clean = Image.alpha_composite(sky, core).convert("RGB")
+    clean.save(SCRATCH_DIR / "carriage_room_relocated_clean.png", optimize=True)
+
+    guides = clean.copy()
+    d = ImageDraw.Draw(guides)
+    for i, (px, py) in enumerate([(564, 766), (289, 766), (424, 716), (149, 716)]):
+        col = (255, 80, 70) if i == 0 else (255, 175, 60)
+        d.rectangle((px - 68, py - 320, px + 68, py), outline=col, width=2)
+        d.ellipse((px - 14, py - 14, px + 14, py + 14), outline=col, width=4)
+    d.rectangle((1210, 478, 1458, 792), outline=(60, 240, 255), width=4)
+    d.line((1334, 180, 1334, 860), fill=(60, 240, 255), width=2)
+    d.rectangle((1583, 764, 1583 + 269, 764 + 108), outline=(90, 245, 110), width=4)
+    pcx, pcy = bg_meta["floor_pit_center_screen"]
+    d.ellipse((pcx - 10, pcy - 10, pcx + 10, pcy + 10), outline=(120, 245, 255), width=3)
+    guides.save(SCRATCH_DIR / "carriage_room_relocated_guides.png", optimize=True)
+    print(f"Saved relocated carriage room audits -> {SCRATCH_DIR}")
+
+
 def main():
+    import sys
+
+    room_only = "--room-only" in sys.argv
     archive_raw_assets()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -997,6 +1259,20 @@ def main():
                 print(f"  Removed superseded file: {p.name}")
 
     bg_im, bg_meta = build_carriage_room_bg()
+    save_carriage_room_layout_audit(bg_im, bg_meta)
+
+    if room_only:
+        p = OUT_DIR / "ice_cellar_carriage_bg.png"
+        bg_im.save(p, format="PNG", optimize=True)
+        write_png_import(p, generate_mipmaps=False)
+        meta_path = SRC_DIR / "ice_cellar_layout.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+        meta["carriage_room"] = bg_meta
+        meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        print(f"  ice_cellar_carriage_bg.png     {bg_im.width:4d}x{bg_im.height:<4d}  {p.stat().st_size/1024/1024:5.2f} MiB")
+        print(json.dumps(bg_meta, indent=2))
+        return
+
     pit_im, pit_meta = build_ice_pit_shop_tray()
     veil_ims, veil_meta = build_delicate_ice_veils()
     vista_ims, vista_meta = build_bespoke_window_vistas()

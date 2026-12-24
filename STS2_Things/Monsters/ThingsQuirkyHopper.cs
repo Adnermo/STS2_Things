@@ -246,9 +246,13 @@ public sealed class ThingsQuirkyHopper : ThingsMonsterModel
 
     private CardModel? SelectCardToSteal(Player player)
     {
+        // Match vanilla ThievingHopper eligibility: do not exclude Eternal cards (such as Ascender's Bane)
+        // so Curses retain #1 theft priority, while keeping Quest cards protected.
         List<CardModel> candidates = CardPile
             .GetCards(player, PileType.Draw, PileType.Discard)
-            .Where(card => card.DeckVersion is { IsRemovable: true } && card.IsRemovable)
+            .Where(card => card.DeckVersion != null
+                && card.Rarity != CardRarity.Quest
+                && card.DeckVersion.Rarity != CardRarity.Quest)
             .ToList();
         if (candidates.Count == 0)
         {

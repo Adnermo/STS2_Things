@@ -24,7 +24,7 @@ using STS2_Things.Relics;
 public static class STS2_ThingsInit
 {
     public const string HarmonyId = "Adnermo.STS2_Things";
-    public const string ModVersion = "3.3.2";
+    public const string ModVersion = "3.4.0";
     private static bool _initialized;
     private static AbstractModel[]? _quirkyHopperPolicy;
     private static AbstractModel[]? _spentEmberPolicy;
@@ -156,6 +156,7 @@ public static class STS2_ThingsInit
             ModHelper.AddModelToPool<EventRelicPool, ThingsClockworkFinch>();
             ModHelper.AddModelToPool<EventRelicPool, ThingsClockworkFinchOverclocked>();
             ModHelper.AddModelToPool<EventRelicPool, ThingsGildedPass>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsShopStamp>();
             ModHelper.AddModelToPool<EventRelicPool, ThingsOverrunTicket>();
             ModHelper.AddModelToPool<EventRelicPool, ThingsStarRailTimetable>();
             ModHelper.AddModelToPool<EventRelicPool, ThingsLingeringStopper>();

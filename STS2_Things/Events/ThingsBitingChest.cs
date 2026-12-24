@@ -1,5 +1,4 @@
 using MegaCrit.Sts2.Core.Commands;
-using MegaCrit.Sts2.Core.Entities.Gold;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Factories;
@@ -23,9 +22,7 @@ public sealed class ThingsBitingChest : ThingsEventModel
     public const int FirstReachChance = 50;
     public const int SecondReachChance = 75;
     public const int SecondFailChance = 25;
-    public const int WedgeGoldCost = 55;
     public const int WedgeFallbackDamage = 10;
-    public const int LooseGold = 50;
     private const int PageSize = 3;
 
     private bool _previousPotionPermission;
@@ -43,9 +40,7 @@ public sealed class ThingsBitingChest : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new DamageVar("BiteDamage", BiteDamage, ValueProp.Unblockable | ValueProp.Unpowered),
-        new GoldVar("WedgeGold", WedgeGoldCost),
         new DamageVar("WedgeDamage", WedgeFallbackDamage, ValueProp.Unblockable | ValueProp.Unpowered),
-        new GoldVar(LooseGold),
         new IntVar("Chance", FirstReachChance),
         new IntVar("SecondChance", SecondReachChance),
         new IntVar("SecondFailChance", SecondFailChance),
@@ -56,11 +51,10 @@ public sealed class ThingsBitingChest : ThingsEventModel
         runState.Players.Any(p =>
             !p.Creature.IsDead
             && (p.Potions.Any()
-                || p.Gold >= WedgeGoldCost
                 || p.Creature.CurrentHp > WedgeFallbackDamage));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "REACH", "WEDGE_POTION", "COINS");
+        DepthsEventDefaults.DescribeOptions(this, "REACH", "WEDGE_POTION");
 
     protected override Task BeforeEventStarted(bool isPreFinished)
     {
@@ -109,13 +103,6 @@ public sealed class ThingsBitingChest : ThingsEventModel
                 InitialOptionKey("WEDGE_POTION"))
                 .ThatWontSaveToChoiceHistory();
         }
-        else if (EventOwner.Gold >= WedgeGoldCost)
-        {
-            wedgeOption = new EventOption(
-                this,
-                WedgeWithGold,
-                InitialOptionKey("WEDGE_GOLD"));
-        }
         else
         {
             wedgeOption = new EventOption(
@@ -125,12 +112,10 @@ public sealed class ThingsBitingChest : ThingsEventModel
                 .ThatDoesDamage(WedgeFallbackDamage);
         }
 
-        return
-        [
-            reachOption,
-            wedgeOption,
-            new EventOption(this, TakeCoins, InitialOptionKey("COINS")),
-        ];
+        List<EventOption> options = [reachOption, wedgeOption];
+        if (!hasRare && !hasCommon)
+            options.Add(new EventOption(this, LeaveWhenEmpty, InitialOptionKey("LEAVE")));
+        return options;
     }
 
     private bool BeginSettlement()
@@ -285,22 +270,6 @@ public sealed class ThingsBitingChest : ThingsEventModel
         SetEventFinished(L10NLookup("THINGS_BITING_CHEST.pages.WEDGED_POTION.description"));
     }
 
-    private async Task WedgeWithGold()
-    {
-        if (!BeginSettlement())
-            return;
-        if (EventOwner.Gold < WedgeGoldCost || !HasRelic(RelicRarity.Common))
-        {
-            _settling = false;
-            SetEventState(InitialDescription, GenerateInitialOptions());
-            return;
-        }
-
-        await PlayerCmd.LoseGold(WedgeGoldCost, EventOwner, GoldLossType.Spent);
-        await Obtain(RelicRarity.Common);
-        SetEventFinished(L10NLookup("THINGS_BITING_CHEST.pages.WEDGED_GOLD.description"));
-    }
-
     private async Task WedgeWithHp()
     {
         if (!BeginSettlement())
@@ -332,11 +301,11 @@ public sealed class ThingsBitingChest : ThingsEventModel
         await RelicCmd.Obtain(relic.ToMutable(), EventOwner);
     }
 
-    private async Task TakeCoins()
+    private Task LeaveWhenEmpty()
     {
         if (!BeginSettlement())
-            return;
-        await PlayerCmd.GainGold(LooseGold, EventOwner);
-        SetEventFinished(L10NLookup("THINGS_BITING_CHEST.pages.COINS.description"));
+            return Task.CompletedTask;
+        SetEventFinished(L10NLookup("THINGS_BITING_CHEST.pages.LEAVE.description"));
+        return Task.CompletedTask;
     }
 }

@@ -18,12 +18,11 @@ namespace STS2_Things.Events;
 
 /// <summary>
 /// Hive event offering batch duplicate removal (two matching cards + Doubt curse),
-/// Goopy enchantment on a Defend card for Gold, or a small Max HP gain.
+/// or Goopy enchantment on a Defend card for Gold.
 /// </summary>
 public sealed class ThingsAntSortingTable : ThingsEventModel
 {
     public const int GlueGoldCost = 45;
-    public const int ChitinMaxHpGain = 2;
 
     private bool _settling;
 
@@ -36,18 +35,20 @@ public sealed class ThingsAntSortingTable : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new GoldVar(GlueGoldCost),
-        new MaxHpVar("ChitinMaxHp", ChitinMaxHpGain),
         new LocalizedStringVar("Curse", static _ => new LocString("cards", "DOUBT.title").GetFormattedText()),
     ];
 
-    public override bool IsAllowed(IRunState runState) =>
-        runState.Players.Any(player =>
-            !player.Creature.IsDead
-            && (DuplicateRemovableCandidates(player).Count >= 2
-                || (player.Gold >= GlueGoldCost && player.Deck.Cards.Any(CanApplyGoopy))));
+    public override bool IsAllowed(IRunState runState)
+    {
+        List<Player> alive = runState.Players.Where(static player => !player.Creature.IsDead).ToList();
+        return alive.Count > 0
+            && alive.All(static player => player.Gold >= GlueGoldCost)
+            && alive.Any(static player => DuplicateRemovableCandidates(player).Count >= 2
+                                          || player.Deck.Cards.Any(CanApplyGoopy));
+    }
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "CULL", "GLUE", "POWDER");
+        DepthsEventDefaults.DescribeOptions(this, "CULL", "GLUE");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
@@ -104,12 +105,12 @@ public sealed class ThingsAntSortingTable : ThingsEventModel
                 HoverTipFactory.FromEnchantment<Goopy>()),
         };
 
-        return
-        [
-            cullOption,
-            glueOption,
-            new EventOption(this, TakeChitinPowder, InitialOptionKey("POWDER")),
-        ];
+        bool canGlue = hasGoopyCard && hasGold;
+        List<EventOption> options = [cullOption, glueOption];
+        if (!canCull && !canGlue)
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+
+        return options;
     }
 
     private bool BeginSettlement()
@@ -213,12 +214,12 @@ public sealed class ThingsAntSortingTable : ThingsEventModel
         Finish("GLUE.description");
     }
 
-    private async Task TakeChitinPowder()
+    private Task Leave()
     {
         if (!BeginSettlement())
-            return;
-        await CreatureCmd.GainMaxHp(EventOwner.Creature, ChitinMaxHpGain);
-        Finish("POWDER.description");
+            return Task.CompletedTask;
+        Finish("LEAVE.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)
