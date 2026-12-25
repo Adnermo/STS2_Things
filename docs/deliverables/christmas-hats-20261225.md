@@ -1,6 +1,6 @@
-# 2026-12-25 尖塔：琐事 全池怪物圣诞季限定圣诞帽（12/20–1/5 自动生效）全链路交付
+# 2026-12-25 尖塔：琐事 全池怪物圣诞季限定圣诞帽（12/25–12/26 自动生效）全链路交付
 
-> **交付范围与版本**：为 **尖塔：琐事（`STS2_Things v3.3.1`）** 全部 **91 个已实装入池怪物类**（**74 具标准怪物视觉** + **4 大背景式巨型 Boss / 17 类本体与部位**）实装圣诞季（每年 **12 月 20 日 – 1 月 5 日** 本地日期自动激活）原版画风双段可动圣诞帽系统，同步覆盖**战斗场景**与**原生怪物图鉴（`NBestiary`）**。
+> **交付范围与版本**：为 **尖塔：琐事（`STS2_Things v3.3.1`）** 全部 **91 个已实装入池怪物类**（**74 具标准怪物视觉** + **4 大背景式巨型 Boss / 17 类本体与部位**）实装圣诞季（每年 **12 月 25 日 – 12 月 26 日** 本地日期自动激活）原版画风双段可动圣诞帽系统，同步覆盖**战斗场景**与**原生怪物图鉴（`NBestiary`）**。
 > - **零入侵边界**：不新增任何配置键/UI 开关（`ThingsModConfig` / `BaseLib` / `RitsuLib` 零改动），零联机同步/校验和/存档/全局 RNG 影响，业务层零 `#if`、零 `GD.Rand*()`、零 `Line2D`；严格排除未装配入池的 25 个第一幕构装工厂 WIP 怪物及无敌道具锚点 `ThingsCombatPropMonster`；未改动 `dist/` 与 Steam `mods/`。
 
 ---
@@ -73,7 +73,7 @@
 | 模块 | 文件路径 | 核心职责 |
 | --- | --- | --- |
 | 核心双段节点与物理 | [`STS2_Things/Visuals/NThingsChristmasHat.cs`](../../STS2_Things/Visuals/NThingsChristmasHat.cs) | `CreateForSpine` / `CreateStatic` / `CreateDynamic` 三种挂载模式；连接 `world_transforms_changed` + `RunWhenSpineReady` 实现零帧延迟骨骼锁步；免疫非等比缩放与镜像翻转；$ \tau = r \times F $ 欠阻尼弹簧绒球摆动（钳位 `±24.5°`）；宿主/骨骼隐身或销毁时自动隐藏 |
-| 全量位姿目录与日期门控 | [`STS2_Things/Visuals/ThingsChristmasHatCatalog.cs`](../../STS2_Things/Visuals/ThingsChristmasHatCatalog.cs) | 12/20–1/5 日期判定、74 具标准怪物逐怪校准位姿表（含回退骨名、旋转跟随权重与最大倾角限制）、4 大 Boss 位姿规范；兼容 `CreateVisuals` 阶段 `SpineBody == null` 的提前挂载 |
+| 全量位姿目录与日期门控 | [`STS2_Things/Visuals/ThingsChristmasHatCatalog.cs`](../../STS2_Things/Visuals/ThingsChristmasHatCatalog.cs) | 12/25–12/26 日期判定、74 具标准怪物逐怪校准位姿表（含回退骨名、旋转跟随权重与最大倾角限制）、4 大 Boss 位姿规范；兼容 `CreateVisuals` 阶段 `SpineBody == null` 的提前挂载 |
 | 通用挂接补丁 | [`STS2_Things/Hooks/ChristmasHatPatches.cs`](../../STS2_Things/Hooks/ChristmasHatPatches.cs) | `[HarmonyPatch(typeof(MonsterModel), nameof(MonsterModel.CreateVisuals))]` Postfix 零侵入挂接 |
 | 四大背景 Boss & 图鉴集成 | `NCaveGodBossBackground.cs` / `NBestiaryLayoutCaveGod.cs`<br>`NAbyssalInkmawBossBackground.cs` / `NBestiaryLayoutAbyssalInkmaw.cs`<br>`NHumanFaceTowerBossBackground.cs` / `NBestiaryLayoutHumanFaceTower.cs`<br>`NSunAndMoonBossBackground.cs` / `NBestiaryLayoutSunAndMoon.cs` | 战斗背景与原生图鉴双路径同步佩戴圣诞帽 |
 | 美术生产与自动化探针 | [`tools/ChristmasHatArt/build_christmas_hats.py`](../../tools/ChristmasHatArt/build_christmas_hats.py)<br>[`tools/ChristmasHatProbe/`](../../tools/ChristmasHatProbe/)<br>[`scripts/test-christmas-hats.ps1`](../../scripts/test-christmas-hats.ps1) | 贴图切分、全 74 怪 + 11 Boss 态 Vulkan 实渲、66 帧物理动图合成、日期边界与构装工厂负向隔离回归 |

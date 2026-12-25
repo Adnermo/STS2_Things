@@ -9,7 +9,7 @@ using STS2_Things.Visuals;
 namespace STS2_Things.Hooks;
 
 /// <summary>
-/// Automatically mounts seasonal STS2 matte-gouache Santa hats (Dec 20 – Jan 5) onto every pooled
+/// Automatically mounts seasonal STS2 matte-gouache Santa hats (Dec 25 – Dec 26) onto every pooled
 /// <c>STS2_Things</c> creature visual as soon as it is instantiated (covering Combat and Bestiary alike).
 /// Strictly client-side visual ornament: zero gameplay, save, RNG, or multiplayer state changes.
 /// </summary>

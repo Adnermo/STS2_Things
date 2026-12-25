@@ -114,8 +114,16 @@ public sealed class ThingsRelicWorkshop : ThingsEventModel
             options.Add(new EventOption(this, ReforgeCard, InitialOptionKey("REFORGE"),
                 HoverTipFactory.Static(StaticHoverTip.Transform)));
         }
-        options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE"))
-            .ThatDoesDamage(LeaveDamage));
+        bool trappedAtLethalLeave = !canSell && !HasTransformableCard && EventOwner.Creature.CurrentHp <= LeaveDamage;
+        if (trappedAtLethalLeave)
+        {
+            options.Add(new EventOption(this, LeaveSafe, InitialOptionKey("LEAVE_SAFE")));
+        }
+        else
+        {
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE"))
+                .ThatDoesDamage(LeaveDamage));
+        }
         return options;
     }
 
@@ -194,6 +202,14 @@ public sealed class ThingsRelicWorkshop : ThingsEventModel
         }
         await CardCmd.TransformToRandom(selected, Rng, CardPreviewStyle.EventLayout);
         SetEventFinished(L10NLookup("THINGS_RELIC_WORKSHOP.pages.REFORGE.description"));
+    }
+
+    private Task LeaveSafe()
+    {
+        if (IsFinished || _settling) return Task.CompletedTask;
+        _settling = true;
+        SetEventFinished(L10NLookup("THINGS_RELIC_WORKSHOP.pages.LEAVE_SAFE.description"));
+        return Task.CompletedTask;
     }
 
     private async Task Leave()

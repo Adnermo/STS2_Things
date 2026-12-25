@@ -100,7 +100,11 @@ public sealed class ThingsDraftyWindow : ThingsEventModel
                 InitialOptionKey("SEAL_IN_FROST_LOCKED"),
                 HoverTipFactory.FromEnchantment<ThingsPermafrost>(ThingsPermafrost.DefaultThawPlays));
 
-        return [rubbingOption, sealOption];
+        List<EventOption> options = [rubbingOption, sealOption];
+        if ((!canClone && !canFreeze) || (!canFreeze && EventOwner.Creature.CurrentHp <= FrostDamage))
+            options.Add(new EventOption(this, LeaveAsync, InitialOptionKey("LEAVE")));
+
+        return options;
     }
 
     private bool BeginSettlement()
@@ -192,6 +196,14 @@ public sealed class ThingsDraftyWindow : ThingsEventModel
         CardCmd.Preview(selected, 1.4f, CardPreviewStyle.EventLayout);
         await PlayerCmd.GainGold(FallbackGold, player);
         Finish("SEAL_IN_FROST.description");
+    }
+
+    private Task LeaveAsync()
+    {
+        if (!BeginSettlement())
+            return Task.CompletedTask;
+        Finish("ABORTED.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

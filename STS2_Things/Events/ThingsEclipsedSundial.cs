@@ -45,7 +45,9 @@ public sealed class ThingsEclipsedSundial : ThingsEventModel
     ];
 
     public override bool IsAllowed(IRunState runState) =>
-        runState.Players.Any(static player => !player.Creature.IsDead);
+        runState.Players.Any(static player => !player.Creature.IsDead)
+        && (ThingsAbruptDeck.HasReachableUpcomingElite(runState)
+            || runState.Players.Any(static player => !player.Creature.IsDead && player.Creature.MaxHp > BlurMaxHpLoss));
 
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "FACE_ECLIPSE", "BLUR_DIAL");
@@ -73,7 +75,14 @@ public sealed class ThingsEclipsedSundial : ThingsEventModel
                 HoverTipFactory.FromRelic<ThingsBlurSundial>())
             .ThatDecreasesMaxHp(BlurMaxHpLoss);
 
-        return [eclipseOption, blurOption];
+        List<EventOption> options = [eclipseOption, blurOption];
+        // Shared event: derive the anti-lethal fallback strictly from shared RunState so all peers render identical options.
+        bool anyLivingPeerCannotAffordBlur = EventOwner.RunState.Players.Any(
+            static p => !p.Creature.IsDead && p.Creature.MaxHp <= BlurMaxHpLoss);
+        if (!hasUpcomingElite && anyLivingPeerCannotAffordBlur)
+            options.Add(new EventOption(this, LeaveAsync, InitialOptionKey("LEAVE")));
+
+        return options;
     }
 
     private bool BeginSettlement()
@@ -132,6 +141,14 @@ public sealed class ThingsEclipsedSundial : ThingsEventModel
             await PlayerCmd.GainGold(DuplicateRelicFallbackGold, player);
 
         Finish("BLUR_DIAL.description");
+    }
+
+    private Task LeaveAsync()
+    {
+        if (!BeginSettlement())
+            return Task.CompletedTask;
+        Finish("ABORTED.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

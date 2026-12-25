@@ -270,19 +270,38 @@ public partial class DepthsProbeNode : Node
         int potMaxHpGain = Math.Max(0, pWedgePot.Creature.MaxHp - potMaxHp);
         Assert(evWedgePot.IsFinished && !pWedgePot.Potions.Contains(offeredPot) && pWedgePot.Gold == potGold && pWedgePot.Creature.CurrentHp == potHp + potMaxHpGain && pWedgePot.Relics.Count == potRelics + 1 && pWedgePot.Relics.Last().Rarity == RelicRarity.Common, "WEDGE_POTION discards potion for Common relic without HP or Gold loss");
 
-        // Option 1b: WEDGE HP fallback (10 HP -> Common relic whenever no potions held, regardless of Gold)
+        // Option 1b: WEDGE HP fallback (10 HP -> Common relic whenever no potions held, regardless of Gold) + always-safe LEAVE
         var wedgeHpRun = NewEventTestRun("chest-wedge-hp", gold: 100);
         var pWedgeHp = wedgeHpRun.Players[0];
         int wHp = pWedgeHp.Creature.CurrentHp, wMaxHp = pWedgeHp.Creature.MaxHp, wRelics = pWedgeHp.Relics.Count;
         var evWedgeHp = await Begin<ThingsBitingChest>(pWedgeHp);
-        Assert(evWedgeHp.CurrentOptions.Count == 2
+        Assert(evWedgeHp.CurrentOptions.Count == 3
             && evWedgeHp.CurrentOptions[1].TextKey.EndsWith(".WEDGE", StringComparison.Ordinal)
-            && evWedgeHp.CurrentOptions[1].WillKillPlayer != null,
-            "No potions shows 2 options with WEDGE (no WEDGE_GOLD or COINS)");
+            && evWedgeHp.CurrentOptions[1].WillKillPlayer != null
+            && !evWedgeHp.CurrentOptions[2].IsLocked
+            && evWedgeHp.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)
+            && evWedgeHp.CurrentOptions[2].WillKillPlayer == null,
+            "No potions shows REACH, WEDGE, and always-safe 0-damage LEAVE");
         var wedgeHpOpt = evWedgeHp.CurrentOptions[1];
         await wedgeHpOpt.Chosen(); await wedgeHpOpt.Chosen();
         int wMaxHpGain = Math.Max(0, pWedgeHp.Creature.MaxHp - wMaxHp);
         Assert(evWedgeHp.IsFinished && ThingsBitingChest.WedgeFallbackDamage == 10 && pWedgeHp.Creature.CurrentHp == wHp - ThingsBitingChest.WedgeFallbackDamage + wMaxHpGain && pWedgeHp.Gold == 100 && pWedgeHp.Relics.Count == wRelics + 1 && pWedgeHp.Relics.Last().Rarity == RelicRarity.Common, "WEDGE deals 10 HP for Common relic without spending Gold");
+
+        // Low-HP peer (e.g., 7 HP, 0 Gold, 0 Potions in co-op) sees both lethal options PLUS safe 0-damage LEAVE and survives cleanly
+        var lowHpLeaveRun = NewEventTestRun("chest-low-hp-leave", gold: 0);
+        var pLowLeave = lowHpLeaveRun.Players[0];
+        await CreatureCmd.SetCurrentHp(pLowLeave.Creature, 7);
+        var evLowLeave = await Begin<ThingsBitingChest>(pLowLeave);
+        Assert(evLowLeave.CurrentOptions.Count == 3
+            && evLowLeave.CurrentOptions[0].WillKillPlayer!(pLowLeave)
+            && evLowLeave.CurrentOptions[1].WillKillPlayer!(pLowLeave)
+            && !evLowLeave.CurrentOptions[2].IsLocked
+            && evLowLeave.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)
+            && evLowLeave.CurrentOptions[2].WillKillPlayer == null,
+            "Low-HP player (7 HP, 0 potions) always has safe 0-damage LEAVE alongside lethal REACH/WEDGE");
+        await evLowLeave.CurrentOptions[2].Chosen();
+        Assert(evLowLeave.IsFinished && !pLowLeave.Creature.IsDead && pLowLeave.Creature.CurrentHp == 7,
+            "BitingChest safe LEAVE finishes with 0 HP loss");
 
         var emptyRun = NewRun("empty-chest"); var empty = emptyRun.Players[0];
         empty.RelicGrabBag.LoadFromSerializable(new SerializableRelicGrabBag

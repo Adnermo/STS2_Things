@@ -54,7 +54,7 @@ public sealed class ThingsBitingChest : ThingsEventModel
                 || p.Creature.CurrentHp > WedgeFallbackDamage));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "REACH", "WEDGE_POTION");
+        DepthsEventDefaults.DescribeOptions(this, "REACH", "WEDGE_POTION", "LEAVE");
 
     protected override Task BeforeEventStarted(bool isPreFinished)
     {
@@ -112,10 +112,12 @@ public sealed class ThingsBitingChest : ThingsEventModel
                 .ThatDoesDamage(WedgeFallbackDamage);
         }
 
-        List<EventOption> options = [reachOption, wedgeOption];
-        if (!hasRare && !hasCommon)
-            options.Add(new EventOption(this, LeaveWhenEmpty, InitialOptionKey("LEAVE")));
-        return options;
+        return
+        [
+            reachOption,
+            wedgeOption,
+            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
+        ];
     }
 
     private bool BeginSettlement()
@@ -301,7 +303,7 @@ public sealed class ThingsBitingChest : ThingsEventModel
         await RelicCmd.Obtain(relic.ToMutable(), EventOwner);
     }
 
-    private Task LeaveWhenEmpty()
+    private Task Leave()
     {
         if (!BeginSettlement())
             return Task.CompletedTask;

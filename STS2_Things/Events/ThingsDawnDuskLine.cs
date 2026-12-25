@@ -86,7 +86,10 @@ public sealed class ThingsDawnDuskLine : ThingsEventModel
                 null,
                 InitialOptionKey("WALK_THRESHOLD_LOCKED"));
 
-        return [sunOption, moonOption, thresholdOption];
+        List<EventOption> options = [sunOption, moonOption, thresholdOption];
+        if (!hasUpgradable && EventOwner.Creature.MaxHp <= ThresholdMaxHpLoss)
+            options.Add(new EventOption(this, LeaveAsync, InitialOptionKey("LEAVE")));
+        return options;
     }
 
     private bool BeginSettlement()
@@ -185,6 +188,14 @@ public sealed class ThingsDawnDuskLine : ThingsEventModel
         }
 
         Finish("WALK_THRESHOLD.description");
+        return Task.CompletedTask;
+    }
+
+    private Task LeaveAsync()
+    {
+        if (!BeginSettlement())
+            return Task.CompletedTask;
+        Finish("LEAVE.description");
         return Task.CompletedTask;
     }
 

@@ -171,14 +171,17 @@ public partial class ChristmasHatProbeMain : Node
             if (AccessTools.Method(typeof(NButton), nameof(NButton._ExitTree)) is { } btnExit)
                 host.Patch(btnExit, prefix: skipGuard);
 
-            // 1. Verify seasonal date gate math (Dec 20 – Jan 5)
+            // 1. Verify seasonal date gate math (Dec 25 – Dec 26)
             System.Reflection.MethodInfo dateCheck = GetDateCheckMethod();
             Assert((bool)dateCheck.Invoke(null, [new DateTime(2026, 12, 19)])! == false, "Dec 19 must be OFF");
-            Assert((bool)dateCheck.Invoke(null, [new DateTime(2026, 12, 20)])! == true, "Dec 20 must be ON");
+            Assert((bool)dateCheck.Invoke(null, [new DateTime(2026, 12, 20)])! == false, "Dec 20 must be OFF");
+            Assert((bool)dateCheck.Invoke(null, [new DateTime(2026, 12, 24)])! == false, "Dec 24 must be OFF");
             Assert((bool)dateCheck.Invoke(null, [new DateTime(2026, 12, 25)])! == true, "Dec 25 must be ON");
-            Assert((bool)dateCheck.Invoke(null, [new DateTime(2026, 12, 31)])! == true, "Dec 31 must be ON");
-            Assert((bool)dateCheck.Invoke(null, [new DateTime(2027, 1, 1)])! == true, "Jan 1 must be ON");
-            Assert((bool)dateCheck.Invoke(null, [new DateTime(2027, 1, 5)])! == true, "Jan 5 must be ON");
+            Assert((bool)dateCheck.Invoke(null, [new DateTime(2026, 12, 26)])! == true, "Dec 26 must be ON");
+            Assert((bool)dateCheck.Invoke(null, [new DateTime(2026, 12, 27)])! == false, "Dec 27 must be OFF");
+            Assert((bool)dateCheck.Invoke(null, [new DateTime(2026, 12, 31)])! == false, "Dec 31 must be OFF");
+            Assert((bool)dateCheck.Invoke(null, [new DateTime(2027, 1, 1)])! == false, "Jan 1 must be OFF");
+            Assert((bool)dateCheck.Invoke(null, [new DateTime(2027, 1, 5)])! == false, "Jan 5 must be OFF");
             Assert((bool)dateCheck.Invoke(null, [new DateTime(2027, 1, 6)])! == false, "Jan 6 must be OFF");
             Assert((bool)dateCheck.Invoke(null, [new DateTime(2026, 7, 15)])! == false, "Jul 15 must be OFF");
 
@@ -545,7 +548,7 @@ public partial class ChristmasHatProbeMain : Node
             }
         }
 
-        await CaptureFramesAsync(14, 2, "圣诞季全怪戴帽 (12/20–1/5 自动生效)  |  待机骨骼锁步 + 绒球呼吸轻晃");
+        await CaptureFramesAsync(14, 2, "圣诞季全怪戴帽 (12/25–12/26 自动生效)  |  待机骨骼锁步 + 绒球呼吸轻晃");
 
         // Trigger attack lunge -> pom-pom inertia whip!
         foreach (var a in actors)

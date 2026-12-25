@@ -42,7 +42,7 @@ public readonly record struct ThingsChristmasHatDynamicPose(
 /// <summary>
 /// Articulated 2-piece Slay the Spire 2 matte dry-gouache Santa hat with zero-frame-lag Spine bone
 /// lockstep tracking and real <c>r x F</c> spring-pendulum pom-pom inertia.
-/// Strictly client-side seasonal visual ornament (Dec 20 – Jan 5): zero gameplay, RNG, or network impact.
+/// Strictly client-side seasonal visual ornament (Dec 25 – Dec 26): zero gameplay, RNG, or network impact.
 /// </summary>
 [GlobalClass]
 public partial class NThingsChristmasHat : Node2D

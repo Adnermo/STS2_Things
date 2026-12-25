@@ -10,7 +10,7 @@ using STS2_Things.Monsters;
 namespace STS2_Things.Visuals;
 
 /// <summary>
-/// Authoritative seasonal gate (Dec 20 – Jan 5) and per-monster Santa hat placement catalog
+/// Authoritative seasonal gate (Dec 25 – Dec 26) and per-monster Santa hat placement catalog
 /// covering every currently pooled <c>STS2_Things</c> encounter monster and boss (strictly excluding
 /// unpooled Act 1 Construct Factory WIP monsters and Journey destructible background props).
 /// </summary>
@@ -25,8 +25,7 @@ internal static class ThingsChristmasHatCatalog
     internal static bool? DebugForceEnabledOverride { get; set; }
 
     public static bool IsDateInChristmasSeason(DateTime localDate) =>
-        (localDate.Month == 12 && localDate.Day >= 20) ||
-        (localDate.Month == 1 && localDate.Day <= 5);
+        localDate.Month == 12 && (localDate.Day == 25 || localDate.Day == 26);
 
     public static bool IsSeasonActive()
     {

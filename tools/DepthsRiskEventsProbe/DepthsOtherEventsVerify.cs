@@ -591,6 +591,25 @@ public partial class DepthsProbeNode
             && evLeaveLethal.Description != null
             && evLeaveLethal.Description.GetRawText() == new LocString("events", "THINGS_RELIC_WORKSHOP.pages.LEAVE.loss").GetRawText(),
             "RelicWorkshop LEAVE is lethal at HP <= 5 and uses LEAVE.loss");
+
+        // Trapped low-HP peer (0 tradable relics, 0 transformable cards, HP <= 5) receives 0-damage LEAVE_SAFE instead of unavoidable death
+        RunState runTrapped = NewEventTestRun("workshop-trapped-safe-leave");
+        Player pTrapped = runTrapped.Players[0];
+        await CardPileCmd.RemoveFromDeck(pTrapped.Deck.Cards.ToList());
+        foreach (RelicModel r in pTrapped.Relics.Where(r => r.IsTradable).ToList())
+            await RelicCmd.Remove(r);
+        await CreatureCmd.SetCurrentHp(pTrapped.Creature, ThingsRelicWorkshop.LeaveDamage);
+        var evTrapped = await Begin<ThingsRelicWorkshop>(pTrapped);
+        Assert(evTrapped.CurrentOptions.Count == 3
+            && evTrapped.CurrentOptions[0].IsLocked
+            && evTrapped.CurrentOptions[1].IsLocked
+            && !evTrapped.CurrentOptions[2].IsLocked
+            && evTrapped.CurrentOptions[2].TextKey.EndsWith(".LEAVE_SAFE", StringComparison.Ordinal)
+            && evTrapped.CurrentOptions[2].WillKillPlayer == null,
+            "Trapped low-HP peer with no relics/cards gets 0-damage LEAVE_SAFE");
+        await evTrapped.CurrentOptions[2].Chosen();
+        Assert(evTrapped.IsFinished && !pTrapped.Creature.IsDead && pTrapped.Creature.CurrentHp == ThingsRelicWorkshop.LeaveDamage,
+            "RelicWorkshop LEAVE_SAFE exits cleanly with 0 damage");
     }
 
     private async Task VerifyPotionTasting()

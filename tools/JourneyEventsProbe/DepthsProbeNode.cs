@@ -1687,6 +1687,26 @@ public partial class DepthsProbeNode : Node
         Assert(p2.Gold == goldBefore2 + ThingsDraftyWindow.FallbackGold && p2.Relics.Count == relicsBefore,
             $"SealInFrost granted +{ThingsDraftyWindow.FallbackGold} Gold with no Uncommon Relic");
 
+        // Anti-lethal fallback: if all eligible cards are already Permafrost (SEAL_IN_FROST locked) and CurrentHp <= 12, expose 0-damage LEAVE
+        RunState runWinLow = SetupTestRun("win-low-hp");
+        Player pWinLow = runWinLow.Players[0];
+        foreach (CardModel c in pWinLow.Deck.Cards.ToList())
+        {
+            if (ModelDb.Enchantment<ThingsPermafrost>().CanEnchant(c))
+                CardCmd.Enchant<ThingsPermafrost>(c, ThingsPermafrost.DefaultThawPlays);
+        }
+        await CreatureCmd.SetCurrentHp(pWinLow.Creature, ThingsDraftyWindow.FrostDamage);
+        var evWinLow = BeginEventForPlayer<ThingsDraftyWindow>(pWinLow, runWinLow);
+        Assert(evWinLow.CurrentOptions.Count == 3
+            && evWinLow.CurrentOptions[1].IsLocked
+            && !evWinLow.CurrentOptions[2].IsLocked
+            && evWinLow.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)
+            && evWinLow.CurrentOptions[2].WillKillPlayer == null,
+            "DraftyWindow exposes 0-damage LEAVE when SEAL_IN_FROST is locked and CurrentHp <= FrostDamage");
+        await evWinLow.CurrentOptions[2].Chosen();
+        Assert(evWinLow.IsFinished && !pWinLow.Creature.IsDead && pWinLow.Creature.CurrentHp == ThingsDraftyWindow.FrostDamage,
+            "DraftyWindow safe LEAVE finishes with 0 HP loss");
+
         // Verify ThingsPermafrost survives native SerializableCard save/load
         SerializableCard saved = target.ToSerializable();
         Assert(saved.Enchantment != null && saved.Enchantment.Id == ModelDb.Enchantment<ThingsPermafrost>().Id,
@@ -1744,7 +1764,7 @@ public partial class DepthsProbeNode : Node
         MapPoint? beforeElite = run1.Map.GetAllMapPoints().FirstOrDefault(mp => mp.Children.Any(c => c.PointType == MapPointType.Elite));
         Assert(beforeElite != null, "Act 3 map has reachable upcoming Elite");
 
-        // Pre-Boss row (no upcoming Elite) -> Option 1 is locked, Option 2 unlocked (2 options total)
+        // Pre-Boss row (no upcoming Elite) -> Option 1 is locked, Option 2 unlocked (2 options total when MaxHp > 12)
         visitedCoords.Clear();
         visitedCoords.Add(run1.Map.BossMapPoint.parents.First().coord);
         var evNoElite = BeginEventForPlayer<ThingsEclipsedSundial>(run1.Players[0], run1);
@@ -1787,6 +1807,25 @@ public partial class DepthsProbeNode : Node
         await gnomon.AfterSideTurnStart(CombatSide.Player, [cp1.Creature], combat1);
         Assert(cp1.PlayerCombatState.Energy == e1 + 2, "EclipseGnomon does NOT grant Energy on Turn 3");
         DeactivateSyntheticCombat();
+
+        // Shared anti-lethal fallback: no upcoming Elite + any living peer at MaxHp <= 12 exposes shared 0-damage LEAVE
+        RunState runLowMax = SetupTestRun("sun-no-elite-low-maxhp", 1, withAct3Map: true);
+        var visitedLowMax = (List<MapCoord>)AccessTools.Field(typeof(RunState), "_visitedMapCoords").GetValue(runLowMax)!;
+        visitedLowMax.Clear();
+        visitedLowMax.Add(runLowMax.Map.BossMapPoint.parents.First().coord);
+        await STS2_Things.Platform.Sts2VersionSeam.LoseMaxHp(new ThrowingPlayerChoiceContext(), runLowMax.Players[0].Creature, runLowMax.Players[0].Creature.MaxHp - ThingsEclipsedSundial.BlurMaxHpLoss);
+        Assert(!ModelDb.Event<ThingsEclipsedSundial>().IsAllowed(runLowMax),
+            "EclipsedSundial IsAllowed false when no Elite remains and no living player has MaxHp > BlurMaxHpLoss");
+        var evNoEliteLow = BeginEventForPlayer<ThingsEclipsedSundial>(runLowMax.Players[0], runLowMax);
+        Assert(evNoEliteLow.CurrentOptions.Count == 3
+            && evNoEliteLow.CurrentOptions[0].IsLocked
+            && !evNoEliteLow.CurrentOptions[2].IsLocked
+            && evNoEliteLow.CurrentOptions[2].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)
+            && evNoEliteLow.CurrentOptions[2].WillKillPlayer == null,
+            "EclipsedSundial exposes shared 0-damage LEAVE when no Elite remains and a living peer has MaxHp <= BlurMaxHpLoss");
+        await evNoEliteLow.CurrentOptions[2].Chosen();
+        Assert(evNoEliteLow.IsFinished && !runLowMax.Players[0].Creature.IsDead,
+            "EclipsedSundial shared LEAVE exits cleanly without killing low-MaxHp peer");
 
         // Option 2: Lose fixed 12 Max HP -> obtain ThingsBlurSundial (every 12 cards played -> +1 Blur)
         Assert(ThingsEclipsedSundial.BlurMaxHpLoss == 12,
@@ -2068,6 +2107,23 @@ public partial class DepthsProbeNode : Node
             && ev4.CurrentOptions[2].IsLocked
             && ev4.CurrentOptions[2].TextKey.EndsWith(".WALK_THRESHOLD_LOCKED", StringComparison.Ordinal),
             "DawnDuskLine locks WALK_THRESHOLD with WALK_THRESHOLD_LOCKED when 0 upgradable cards remain");
+
+        // Anti-lethal fallback: 0 upgradable cards + MaxHp <= 12 exposes 0-damage LEAVE
+        RunState run5 = SetupTestRun("dawn-5-low-maxhp");
+        Player p5 = run5.Players[0];
+        foreach (CardModel c in p5.Deck.Cards.Where(c => c.IsUpgradable))
+            CardCmd.Upgrade(c);
+        await STS2_Things.Platform.Sts2VersionSeam.LoseMaxHp(new ThrowingPlayerChoiceContext(), p5.Creature, p5.Creature.MaxHp - ThingsDawnDuskLine.ThresholdMaxHpLoss);
+        var ev5 = BeginEventForPlayer<ThingsDawnDuskLine>(p5, run5);
+        Assert(ev5.CurrentOptions.Count == 4
+            && ev5.CurrentOptions[2].IsLocked
+            && !ev5.CurrentOptions[3].IsLocked
+            && ev5.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)
+            && ev5.CurrentOptions[3].WillKillPlayer == null,
+            "DawnDuskLine exposes 0-damage LEAVE when 0 upgradable cards remain and MaxHp <= ThresholdMaxHpLoss");
+        await ev5.CurrentOptions[3].Chosen();
+        Assert(ev5.IsFinished && !p5.Creature.IsDead && p5.Creature.MaxHp == ThingsDawnDuskLine.ThresholdMaxHpLoss,
+            "DawnDuskLine safe LEAVE exits cleanly without killing low-MaxHp player");
     }
 
     private async Task VerifyMoonphaseWellAndDialAsync()

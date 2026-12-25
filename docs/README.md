@@ -30,10 +30,11 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| [2026-12-26 `v3.4.1` 发布说明 (`release-3.4.1.md`)](releases/release-3.4.1.md) · [技术报告](reports/v341-event-safe-exit-and-christmas-window-20261226.md) | 修复《会咬人的宝箱》低血无安全退路及全仓普查定位的另外 4 处事件（《晨昏分界线》《日食下的日晷》《漏风的拱窗》《遗物工坊》）极端低血／缺资源必死或软锁隐患；将全池怪物圣诞帽生效日期窗口调整为 12 月 25–26 日；严格排除构装工厂与算力球 WIP（`v111.1=533` / `v115.0=544`） |
 | [`v3.4.0` 全渠道同步发布回执 (`multichannel-publication-3.4.0-20261225.md`)](releases/multichannel-publication-3.4.0-20261225.md) | 基于 `v3.3.2` (`498f0fa8`) 干净隔离构建发布（严格排除构装工厂与算力球 WIP，`v111.1=533` / `v115.0=544`），合并长廊线《高塔天桥》商店、全池怪物圣诞季圣诞帽、29 项事件精修与《错印的集章册》重构、全 84 篇事件与全量非工厂 Buff/卡牌原版文风精修、F2 修复致谢通知及 6 项缺陷修复；以统一四文件包（`v0.111.0/v0.111.1 + v0.115.0`，`735,755,557` B）完成 **Steam 创意工坊 (`3747607944`) + GitHub Release (`v3.4.0` `Latest`) + `pan.adnermo.online/STS2_Things/v3.4.0/`** 三渠道同步发布与远端摘要验真，附 [`release-3.4.0.md`](releases/release-3.4.0.md) 与 `v0.115.0` 实机验收图 [`v340_live_v0115_verify_20261225.png`](previews/v340_live_v0115_verify_20261225.png) |
 | [2026-12-25 `v3.4.0` 发布说明 (`release-3.4.0.md`)](releases/release-3.4.0.md) | 合并全池怪物圣诞季圣诞帽、第三幕「征程」长廊线《高塔天桥》商店皮肤与冰窖校准、29 项事件精修与《错印的集章册》营火+商店重构、全 84 篇事件与全量非工厂 Buff/卡牌双语文风精修、F2 修复致谢通知系统及 6 项玩家日志/F2 缺陷修复（严格排除构装工厂与算力球 WIP，`v111.1=533` / `v115.0=544`），附 `v0.115.0` 实机验收图 [`v340_live_v0115_verify_20261225.png`](previews/v340_live_v0115_verify_20261225.png) |
 | [2026-12-25 全量非工厂 Buff 与卡牌双阶段原版文风精修交付 (`sts2-things-non-factory-power-card-text-upgrade-20261225.md`)](deliverables/sts2-things-non-factory-power-card-text-upgrade-20261225.md) | 运用双阶段原版文风规范对非工厂 `129` 个 Buff 与 `68` 张卡牌完成双语精修（硬门槛报错 `196 → 0`，`DepthsProbe` 全量双语运行时扫描 `7,501` 断言全绿） |
-| [2026-12-25 全池怪物圣诞季限定圣诞帽交付 (`christmas-hats-20261225.md`)](deliverables/christmas-hats-20261225.md) | 为全部 91 个已实装入池怪物（74 标准怪 + 4 大背景式巨型 Boss）实装 12/20–1/5 自动生效的无线水粉物理摆动圣诞帽（含战斗与怪物图鉴） |
+| [2026-12-25 全池怪物圣诞季限定圣诞帽交付 (`christmas-hats-20261225.md`)](deliverables/christmas-hats-20261225.md) | 为全部 91 个已实装入池怪物（74 标准怪 + 4 大背景式巨型 Boss）实装 12/25–12/26 自动生效的无线水粉物理摆动圣诞帽（含战斗与怪物图鉴） |
 | [2026-12-25 F2 队列与玩家日志 6 项缺陷排查与修复报告 (`f2-and-logs-fixes-20261225.md`)](reports/f2-and-logs-fixes-20261225.md) | 修复碎瓷护剂被噬甲蚯蚓误消耗、怪癖草蜢优先偷取进阶之灾等永恒诅咒、皮草大衣对四体二阶与异彩史莱姆分裂体生效、集章册战斗牌堆残留、列车遭遇第三方背景遮挡及 FMOD/UID 告警 |
 | [2026-12-24 全量 84 篇叙事事件原版文风精修交付 (`sts2-things-events-style-upgrade-20261224.md`)](deliverables/sts2-things-events-style-upgrade-20261224.md) | 对照《杀戮尖塔 2》原版事件文风完成全部已实装事件的中英文重构润色 |
 | [2026-12-16 F2 Bug 修复致谢通知系统交付 (`f2-bug-fix-thankyou-notice-20261216.md`)](deliverables/f2-bug-fix-thankyou-notice-20261216.md) | 实装零隐私追踪的客户端修复致谢通知收件箱、主菜单原生弹窗及 Worker v2 状态查询接口 |
